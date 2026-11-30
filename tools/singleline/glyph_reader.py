@@ -262,10 +262,13 @@ def read_line(G, ids, D):
         pass
     cands = [th0, th0 + math.pi] if len(ids) > 1 else [0.0, math.pi / 2, math.pi, -math.pi / 2]
     best = None
+    def upright(th): return math.cos(th) > 0.05 or (abs(math.cos(th)) <= 0.05 and math.sin(th) < 0)   # reads L->R or up
     def attempt(th):
         nonlocal best
         r = read_at(G, ids, D, th)
-        if best is None or r[0] > best[0]: best = r
+        # 0 6 9 8 ... read the same upside down ("0906" / "9060"): on a near tie the upright reading wins
+        if best is None or r[0] > best[0] + 0.02 or (abs(r[0] - best[0]) <= 0.02 and upright(th) and not upright(best[1])):
+            best = r
     for th in cands: attempt(th)
     if D and (best[0] < 0.85 or len(ids) <= 4):              # centres of a few letters give a rough angle: refine it
         base = best[1]
@@ -324,7 +327,13 @@ def main():
         ang = (-math.degrees(th)) % 360
         P = [G[i]["c"] for i in ids]
         c = (sum(p[0] for p in P) / len(P), sum(p[1] for p in P) / len(P))
+        letters, k_, sp = [], 0, False            # per letter: char, page position, reference position, space before
+        for ch in text:
+            if ch == " ": sp = True; continue
+            gi = fr[k_][3]; gc = G[gi]["c"]; k_ += 1
+            letters.append([ch, round(gc[0], 3), round(gc[1], 3), [round(v, 3) for v in ref(gc)], sp]); sp = False
         res.append({"text": text, "score": round(min(scores), 3), "mean": round(mean, 3), "c": [round(v, 3) for v in c],
+                    "letters": letters,
                     "c_ref": [round(v, 3) for v in ref(c)], "ang": round(ang, 1), "h": round(H, 2),
                     "fill": G[ids[0]]["fill"], "n": len(ids),
                     "bbox": [round(min(G[i]["r"][0] for i in ids), 2), round(min(G[i]["r"][1] for i in ids), 2),

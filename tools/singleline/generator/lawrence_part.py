@@ -841,6 +841,35 @@ LTEXT = {
     98: "1/0 JCN", 183: "1/0 A", 196: "4 A", 215: "4324098E", 264: "1000 JCN C", 274: "1000 JCN C",   # tile review
 }
 LBL = {c["id"]: c for c in LW["labels"]}
+# ---- label TEXT from the glyph reader (2026-11-30). LTEXT above says WHICH clusters become labels (and holds the
+# by-eye readings as the fallback); the letters, their order and the word spaces now come from glyph_reader.py
+# (_analysis/p10_text.json): every letter the reader placed inside the cluster's box, in the reader's order.
+GREAD = json.load(open(r"C:/civ3dmcp/jobs/Singleline/_analysis/p10_text.json"))["lines"]
+def read_cluster(c, fill=(0.0, 0.0, 0.0), pad=1.6, whole=False):
+    """whole=True: every reader line that has a letter in the box, complete (street names: the map's name clusters can
+    cover only part of a name, and names do not merge the way crowded device labels do)"""
+    x0, y0, x1, y1 = c["bbox"]; parts = []
+    for r in GREAD:
+        if tuple(r["fill"]) != tuple(fill): continue
+        ls = [l for l in r["letters"] if x0 - pad <= l[3][0] <= x1 + pad and y0 - pad <= l[3][1] <= y1 + pad]
+        if ls: parts.append((r["letters"] if whole else ls, r))
+    if not parts: return None
+    ang = math.radians(c.get("ang", 0) or 0); ux, uy = math.cos(ang), math.sin(ang)
+    parts.sort(key=lambda z: z[0][0][3][0] * ux + z[0][0][3][1] * uy)
+    out = []
+    for ls, r in parts:
+        w = "".join((" " if (l[4] and k) else "") + l[0] for k, l in enumerate(ls))
+        out.append(w)
+    t = " ".join(out)
+    return None if "?" in t else t
+TEXT_DIFF = []
+for i in list(LTEXT):
+    if i not in LBL: continue
+    rt = read_cluster(LBL[i])
+    if rt is None: TEXT_DIFF.append((i, LTEXT[i], "(unread: kept by-eye)")); continue
+    if rt != LTEXT[i]: TEXT_DIFF.append((i, LTEXT[i], rt))
+    LTEXT[i] = rt
+print("label text from the glyph reader; differs from the by-eye table:", TEXT_DIFF)
 SKIP = {20, 21, 22, 23, 87, 88, 55, 56, 72, 58, 57, 59, 169, 171, 206, 205, 114, 125, 123, 253, 254, 137, 138, 146}
 import re as _re
 PH_TAILS = [(t, a) for t, tip, a in PH_LIST]
@@ -1108,6 +1137,44 @@ def in_p1(pt):
         if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1: c = not c
     return c
 SNC = {c["id"]: c for c in LW["streetnames"]}
+# ---- street names from the glyph reader, written the way Ash writes them ("E CHAPMAN AV" -> "E CHAPMAN AVE.",
+# a bare name gets a trailing period: "NUTWOOD."). SN_GROUPS keeps which name clusters form one street name.
+ASH_SUFFIX = {"AV": "AVE.", "AVE": "AVE.", "ST": "ST.", "DR": "DR.", "LN": "LN.", "PL": "PL.", "WY": "WAY.", "WAY": "WAY.",
+              "RD": "RD.", "CT": "CT.", "BL": "BLVD.", "BLVD": "BLVD.", "CIR": "CIR.", "W": "W.", "E": "E.", "N": "N.", "S": "S."}
+def ash_street(t):
+    w = t.split()
+    if not w: return t
+    for k_, suf in (("AV", "AV"), ("WY", "WY"), ("ST", "ST"), ("DR", "DR"), ("PL", "PL"), ("LN", "LN")):
+        if len(w[-1]) > len(suf) + 2 and w[-1].endswith(suf) and len(w) > 1: w[-1:] = [w[-1][:-len(suf)], suf]; break  # kerned "BERKELEYAV"
+    if w[-1].endswith("CIRW"): w[-1:] = ([w[-1][:-4]] if len(w[-1]) > 4 else []) + ["CIR", "W"]
+    if w[-1] not in ASH_SUFFIX or len(w) == 1:
+        # the map often prints a bare name ("N LAWRENCE"); Ash writes the full one, with the suffix the same street
+        # carries elsewhere on the sheet ("S LAWRENCE AV" -> N LAWRENCE AVE.)
+        base = " ".join(x for x in w if x not in ("N", "S", "E", "W"))
+        if base in SUFFIX_SEEN: w.append(SUFFIX_SEEN[base])
+    if w[-1] in ASH_SUFFIX and len(w) > 1: w[-1] = ASH_SUFFIX[w[-1]]
+    else: w[-1] += "."
+    return " ".join(w)
+SUFFIX_SEEN = {}
+for r in GREAD:
+    if tuple(r["fill"]) != (0.18, 0.18, 0.18): continue
+    w = r["text"].split()
+    for suf in ("AV", "WY", "ST", "DR", "PL", "LN"):
+        if w and len(w[-1]) > len(suf) + 2 and w[-1].endswith(suf): w[-1:] = [w[-1][:-len(suf)], suf]
+    if len(w) > 1 and w[-1] in ASH_SUFFIX and w[-1] not in ("N", "S", "E", "W"):
+        SUFFIX_SEEN.setdefault(" ".join(x for x in w[:-1] if x not in ("N", "S", "E", "W")), w[-1])
+SN_DIFF = []
+for k_, (nm_, ids_) in enumerate(SN_GROUPS):
+    cl_ = [SNC[i] for i in ids_ if i in SNC]
+    if not cl_: continue
+    box_ = {"bbox": [min(c["bbox"][0] for c in cl_), min(c["bbox"][1] for c in cl_), max(c["bbox"][2] for c in cl_), max(c["bbox"][3] for c in cl_)],
+            "ang": cl_[0].get("ang", 0)}
+    rt_ = read_cluster(box_, fill=(0.18, 0.18, 0.18), whole=True)
+    if rt_ is None: SN_DIFF.append((nm_, "(unread)")); continue
+    rt_ = ash_street(rt_)
+    if rt_ != nm_: SN_DIFF.append((nm_, rt_))
+    SN_GROUPS[k_] = (rt_, ids_)
+print("street names from the glyph reader; differ from the by-eye names:", SN_DIFF)
 st_segs = [(Rref(a), Rref(b)) for si, (a, b) in enumerate(LW["streets"]) if math.dist(a, b) > 1.0 and si not in LDROP] + [(u, v) for r in ROADS_L for u, v in zip(r, r[1:])]
 for name, ids in SN_GROUPS:
     cl = [SNC[i] for i in ids if i in SNC]

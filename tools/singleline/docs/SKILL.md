@@ -65,7 +65,11 @@ This file is the core. Read the reference files when their trigger fires:
   outlines, every copy slightly different, so exact shape matching fails there (5th page: 26 of 910 lines). Those need
   a looser second dictionary or image OCR. Elsewhere: an occasional E/F slip on rotated gray street names (NEWELL), and
   tightly kerned words losing their space (E BERKELEYAV). Check the review sheet.
-- The generator still takes its label text from the by-eye table (LTEXT); switching it to the reader's output is next.
+- The generator (Lawrence part) takes label and street-name text from the reader (`_analysis/p10_text.json`):
+  LTEXT / SN_GROUPS only say which map clusters become labels; letters, order and spaces come from the reader's
+  letters inside each cluster (whole reader lines for street names), written in Ash form (AV -> AVE., a bare name
+  takes the suffix the same street carries elsewhere on the sheet). Unread labels keep the by-eye text and are
+  printed. Royer's page-1 labels are still hand-placed strings in build_royer_v6.py.
 
 - A few cross streets on the Royer/Lawrence seam at E Orangethorpe still end on the old north edge line (x≈24900,
   x≈25385) and one short PDF stroke pair forms a V at x≈25260.
