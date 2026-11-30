@@ -1,0 +1,222 @@
+import collections, re
+# Generic circuit page, driven by the map itself (2026-11-30): auto_inventory.py says what each device is and where
+# (from its label and the vector symbols next to it), glyph_reader.py gives every label's text, extract_page.py the
+# geometry. No per-device tables. exec()'d from build_royer_v6.py after Lawrence, so it shares the helpers (ins, pl,
+# tx, box, pothead, on_line, readable, nearest_on, T, WAYX, drop_to, on_conductor ...).
+# PAGE = {"name", "extract", "text", "inventory", "layer", "ties": {tie name: layer}}
+PG = json.load(open(PAGE["extract"])); INV = json.load(open(PAGE["inventory"]))
+PGT = [r for r in json.load(open(PAGE["text"]))["lines"]]
+LY = PAGE["layer"]
+_cl = PG["cloud"]
+def _in_cloud(p):
+    x, y = p; c = False
+    for (x1, y1), (x2, y2) in zip(_cl, _cl[1:] + _cl[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1): c = not c
+    return c
+F = lambda p: T(*p)                                   # page-1 reference point -> drawing feet
+def _psd(p, a, b): return math.dist(p, nearest_on(p, a, b))
+PSTAT = collections.Counter()
+
+# ---- conductors (page geometry); the short strokes of a pole switch's X are symbol lines, not cable
+CHg = [[F(p) for p in c["pts"]] for c in PG["conductors"]]
+# Dashed runs come out one chain per dash on some sheets (Richman's 6.8 pt dashes): join collinear pieces whose ends
+# are within 13 ft and point at each other. META keeps, per joined run, whether it had gaps (dashed) and its ticks.
+META = [{"gaps": 0, "ticks": c.get("ticks", 0), "ug": c["ug"], "src": [ci]} for ci, c in enumerate(PG["conductors"])]
+def _dir(ch, end):
+    a, b = (ch[1], ch[0]) if end == 0 else (ch[-2], ch[-1])
+    L = math.dist(a, b) or 1; return ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+alive = [True] * len(CHg)
+while True:
+    best = None
+    for i in range(len(CHg)):
+        if not alive[i] or len(CHg[i]) < 2: continue
+        for ei in (0, -1):
+            pi_ = CHg[i][ei]; di = _dir(CHg[i], ei)
+            for j in range(len(CHg)):
+                if j == i or not alive[j] or len(CHg[j]) < 2: continue
+                for ej in (0, -1):
+                    pj = CHg[j][ej]; g = math.dist(pi_, pj)
+                    if g > 13 or g < 0.05: continue
+                    dj = _dir(CHg[j], ej)
+                    gx, gy = (pj[0] - pi_[0]) / g, (pj[1] - pi_[1]) / g
+                    if di[0] * gx + di[1] * gy > 0.95 and -(dj[0] * gx + dj[1] * gy) > 0.95 and (best is None or g < best[0]):
+                        best = (g, i, ei, j, ej)
+    if not best: break
+    g, i, ei, j, ej = best
+    a = CHg[i] if ei == -1 else CHg[i][::-1]; b = CHg[j] if ej == 0 else CHg[j][::-1]
+    CHg[i] = a + b; alive[j] = False
+    META[i] = {"gaps": META[i]["gaps"] + META[j]["gaps"] + 1, "ticks": META[i]["ticks"] + META[j]["ticks"],
+               "ug": META[i]["ug"] or META[j]["ug"], "src": META[i]["src"] + META[j]["src"]}
+dropg = {i for i in range(len(CHg)) if not alive[i]}
+PSTAT["dash pieces joined"] = len(dropg)
+for ps in INV["pole_switches"]:
+    lp = F(ps["line_ref"])
+    for ci, ch in enumerate(CHg):
+        L = sum(math.dist(a, b) for a, b in zip(ch, ch[1:]))
+        if L < 30 and min(math.dist(p, lp) for p in ch) < 18: dropg.add(ci)
+for ci, ch in enumerate(CHg):
+    if sum(math.dist(a, b) for a, b in zip(ch, ch[1:])) < 2.0: dropg.add(ci)
+
+# ---- potheads (same rule as Lawrence: the triangle's odd vertex is the tip, on the cable under it)
+_cs = [(a, b) for ci, ch in enumerate(CHg) if ci not in dropg for a, b in zip(ch, ch[1:]) if math.dist(a, b) > 0.5]
+PH_G = []
+for h in INV["potheads"]:
+    P3 = [F(p) for p in h["pts_ref"]]; cen = (sum(p[0] for p in P3) / 3, sum(p[1] for p in P3) / 3)
+    a, b = min(_cs, key=lambda sg: math.dist(cen, nearest_on(cen, *sg)))
+    L = math.dist(a, b); ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+    pr = [p[0] * ux + p[1] * uy for p in P3]
+    k = max(range(3), key=lambda i: abs(pr[i] - (sum(pr) - pr[i]) / 2))
+    sgn = 1 if pr[k] > (sum(pr) - pr[k]) / 2 else -1
+    tp = (a[0] + ((P3[k][0] - a[0]) * ux + (P3[k][1] - a[1]) * uy) * ux, a[1] + ((P3[k][0] - a[0]) * ux + (P3[k][1] - a[1]) * uy) * uy)
+    ang = math.degrees(math.atan2(uy * sgn, ux * sgn))
+    tail = pothead(tp, ang)
+    PH_G.append((tail, tp, ang, h.get("labels", [])))
+for ch in CHg:                                       # cable ends that stop short of / run past a pothead
+    for end in (0, -1):
+        if not PH_G: break
+        q = min((e for t_, tp_, _a, _l in PH_G for e in (t_, tp_)), key=lambda e: math.dist(e, ch[end]))
+        if 0.05 < math.dist(q, ch[end]) < 20 and math.dist(q, ch[-1 if end == 0 else 0]) > 1: ch[end] = q
+PSTAT["potheads"] = len(PH_G)
+
+# ---- gear switches: block from the inventory (ways, RAM/RAG), cables onto their way terminals, ties, vault box
+_CH_save, CH = CH, CHg                               # drop_to works on the global CH
+WAYX.setdefault("SGL_SW_2W_RAM", [3.54, 7.14])        # measured in Ash (GS4613)
+SW_G = {}
+for sw in INV["switches"]:
+    name = f"SGL_SW_{sw['ways']}W_{sw['type']}"
+    if name not in WAYX: PSTAT["switch type missing: " + name] += 1; continue
+    wx = WAYX[name]; c = F(sw["c_ref"])
+    ins_pt = (c[0] - (wx[0] + wx[-1]) / 2, c[1] - 7.0)
+    ties = {int(k): v for k, v in sw["ties"].items()}
+    # tie ways are drawn open (Ash GS4613 way 1: 20 deg RAM / 30 deg RAG)
+    dyn = {a: ((math.radians(20) if sw["type"] == "RAM" else math.radians(30)) if k in ties else 0)
+           for k, a in enumerate(["Angle", "Angle2", "Angle3", "Angle4", "Angle5", "Angle6"][:sw["ways"]])}
+    ins(name, *ins_pt, dyn=dyn)
+    terms = [(ins_pt[0] + wx[k], ins_pt[1]) for k in range(sw["ways"])]
+    SW_G[sw["name"]] = (ins_pt, terms, name)
+    for k, tie in ties.items():
+        tl = PAGE["ties"].get(tie, LY)
+        ins("SGL_SYM_ARR_DC", *terms[k], rot=270, layer=tl)
+        TIE_SEGS.append((terms[k], (terms[k][0], terms[k][1] - 31.2)))
+        words = [r["text"] for r in sorted((r for r in PGT if r["fill"] == [1.0, 0.0, 0.0]), key=lambda r: math.dist(r["c_ref"], sw["c_ref"]))[:3]
+                 if not re.match(r"#?\d", r["text"]) and math.dist(r["c_ref"], sw["c_ref"]) < 40]
+        words = [w for w in words if w in (tie, "FULLERTON", "BASTA") or w == tie][:2]
+        for j, w in enumerate(words): tx(w, terms[k][0] + 3.0 + CW * len(w) / 2, terms[k][1] - 22.0 - 4.6 * j, layer=tl)
+    # cable ends that reach the body go to the nearest free way (by x), straight down out of the body
+    hw, hh = sw["w"] / 2 + 3.0, sw["h"] / 2 + 3.0
+    hits = []
+    for ci, ch in enumerate(CHg):
+        if ci in dropg: continue
+        for end in (0, -1):
+            q = ch[end]; cs = F(sw["c_ref"])
+            if abs(q[0] - cs[0]) <= hw * 3 and abs(q[1] - cs[1]) <= hh * 3: hits.append((q[0], ci, end))
+    free = [k for k in range(sw["ways"]) if k not in ties]
+    wxr = [F(w)[0] for w in sw["way_ref"]]
+    for xq, ci, end in sorted(hits):
+        if not free: break
+        k = min(free, key=lambda k: abs(wxr[k] - xq)); free.remove(k)
+        drop_to(ci, end, terms[k])
+    # vault box round the switch (Ash: a vault box encloses each gear switch), V# above it
+    x0, y0 = ins_pt[0] - 4.0, ins_pt[1] - 4.0
+    x1, y1 = ins_pt[0] + wx[-1] + 4.0, ins_pt[1] + 15.0
+    if ties: y0 = ins_pt[1] - 33.0
+    ins("SGL_BOX", x0 + 10.0, y1 + 7.2 - (y1 - y0) , dyn={"Distance1": round(y1 - y0, 3), "Distance2": round(x1 - x0, 3)})
+    VAULT_BOXES.append((sw["vault"], x0, y0, x1, y1, bool(ties)))
+    if sw["vault"]: tx(sw["vault"], (x0 + x1) / 2, y1 + 3.6)
+    if sw["name"]: tx(sw["name"], ins_pt[0] + (wx[0] + wx[-1]) / 2, ins_pt[1] + 11.0)
+    tx(" ".join(str(k + 1) for k in range(sw["ways"])), ins_pt[0] + (wx[0] + wx[-1]) / 2, ins_pt[1] + 7.4)
+    PSTAT["switches"] += 1
+CH = _CH_save
+
+# ---- structure boxes (V / M / X) on the line, number on the side the map shows
+for bx in INV["boxes"]:
+    c = F(bx["c_ref"]); box(c)
+    lp = F(bx["label_ref"])
+    if abs(lp[0] - c[0]) > 1.5 * abs(lp[1] - c[1]) + 8:
+        sg = 1 if lp[0] > c[0] else -1; tx(bx["name"], c[0] + sg * (6.0 + CW * len(bx["name"]) / 2), c[1])
+    else: tx(bx["name"], c[0], c[1] + (7.0 if lp[1] >= c[1] else -7.0))
+    PSTAT["boxes"] += 1
+
+# ---- pole switches: switch on the line, its PD/PS circle 15 ft below (Ash), the pole at the switch
+for ps in INV["pole_switches"]:
+    lp = F(ps["line_ref"]); a_ = readable(-ps["line_dir"])
+    ins("SGL_SW_CL_POLE" if ps["state"] == "closed" else "SGL_SW_PO_OPEN", *lp, rot=a_ % 360)
+    kind, num = ps["name"].split()
+    ins("SGL_PO_SW", lp[0], lp[1] - 15.0, attrs={"DEVICE_NUMBER": num, "POLE_NUMBER": ps["pole"] or ""},
+        dyn={"Visibility1": kind if kind in ("PD", "PS") else "PS"})
+    PSTAT["pole switches"] += 1
+
+# ---- poles on overhead runs (not the ones a pole switch holds: Ash draws those as the switch alone)
+for po in INV["poles"]:
+    if po.get("on"): continue
+    q = F(po["c_ref"]); ins("SGL_PO_WD_JO_IN", *q); tx(po["name"], q[0], q[1] + 7.0); PSTAT["poles"] += 1
+RISERS = set()
+# pothead numbers beside the tail (Ash), the vertical ones beside, horizontal ones above
+for tail, tp, ang, labs in PH_G:
+    if labs and not (set(labs) & RISERS):           # a numbered pothead is on a riser pole (Ash); one pole per number
+        ins("SGL_PO_WD_JO_IN", *tail); PSTAT["riser poles"] += 1; RISERS.update(labs)
+    for j, lab in enumerate(sorted(set(labs))):
+        if abs(math.sin(math.radians(ang))) > 0.7: tx(lab, tail[0] + 13.0, tail[1] + 1.5 - 4.6 * j)
+        else: tx(lab, tail[0], tail[1] + 7.0 + 4.6 * j)
+
+# ---- tie arrows at the end of a red run (pole-switch ties): pointing away along the run
+for ti in INV["ties"]:
+    if not ti["name"]: continue
+    q = F(ti["arrow_ref"])
+    near_ps = min(INV["pole_switches"], key=lambda p: math.dist(p["line_ref"], ti["arrow_ref"]), default=None)
+    at_switch = any(math.dist(ti["arrow_ref"], s_["c_ref"]) < 25 for s_ in INV["switches"] if s_["ties"])
+    if near_ps and not at_switch and math.dist(near_ps["line_ref"], ti["arrow_ref"]) < 60:
+        o = F(near_ps["line_ref"]); rot = math.degrees(math.atan2(q[1] - o[1], q[0] - o[0])) - 90
+        tl = PAGE["ties"].get(ti["name"], LY)
+        ins("SGL_SYM_ARR_DC", *q, rot=rot % 360, layer=tl)
+        pl([o, q], "SGL-OH3PH", layer=tl)
+        tx(ti["name"], q[0], q[1] + 6.0, layer=tl)
+        PSTAT["tie arrows"] += 1
+
+# ---- cables: linetype from the stroke pattern; solid runs with neutral ring markers are OH3PHwN (Ash Richman)
+RING = [F(p) for p in INV.get("rings_ref", [])] + [F(p) for p in PG.get("dots", [])]   # ring markers: inventory + extractor dots
+for ci, ch in enumerate(CHg):
+    if ci in dropg: continue
+    m_ = META[ci]
+    nd = sum(1 for d in RING if min(_psd(d, a, b) for a, b in zip(ch, ch[1:])) < 4)
+    dashed = m_["gaps"] >= 2 or m_["ug"]
+    if not dashed: lt = "SGL-OH3PHwN" if nd >= 2 else OH
+    elif m_["ticks"] >= 2: lt = UG
+    else: lt = "SGL-OH1PHwN" if nd >= 3 else "SGL-OH1"
+    pl(ch, lt, layer=LY)
+    PSTAT["cables"] += 1
+
+# ---- cable sizes on their run (the reader's text; the Lawrence on_conductor placer)
+_save = (CH, drop, EXTRA)
+CH, drop, EXTRA = CHg, dropg, []
+for r in PGT:
+    if r["fill"] != [0.0, 0.0, 0.0] or not _in_cloud(r["c_ref"]): continue
+    if LINE_TEXT.fullmatch(r["text"]) and "KVA" not in r["text"]:
+        on_conductor(r["text"], F(r["c_ref"])); PSTAT["cable sizes"] += 1
+CH, drop, EXTRA = _save
+
+# ---- streets from the map (clipped to the cloud, doubled strokes removed), names from the reader
+_seen = set(); _sts = []
+for a, b in PG["streets"]:
+    k_ = tuple(sorted(((round(a[0], 2), round(a[1], 2)), (round(b[0], 2), round(b[1], 2)))))
+    if k_ not in _seen and math.dist(a, b) > 0.3: _seen.add(k_); _sts.append((F(a), F(b)))
+# skip what an earlier sheet already drew: pieces inside Royer's cloud, or lying on a street already drawn
+_drawn = [((d["points"][i]["x"] - P(0, 0)["x"], d["points"][i]["y"] - P(0, 0)["y"]),
+           (d["points"][i + 1]["x"] - P(0, 0)["x"], d["points"][i + 1]["y"] - P(0, 0)["y"]))
+          for d in cr if d["type"] == "polyline" and d.get("color") == ROADCOLOR for i in range(len(d["points"]) - 1)]
+_dg = {}
+for u, v in _drawn:
+    for gx in range(int(min(u[0], v[0]) // 20) - 1, int(max(u[0], v[0]) // 20) + 2):
+        for gy in range(int(min(u[1], v[1]) // 20) - 1, int(max(u[1], v[1]) // 20) + 2): _dg.setdefault((gx, gy), []).append((u, v))
+def _on_drawn(p):
+    return any(math.dist(p, nearest_on(p, u, v)) < 3.0 for u, v in _dg.get((int(p[0] // 20), int(p[1] // 20)), []))
+n_skip = 0
+for a, b in _sts:
+    m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    if in_p1(to10_ref(m)) or (_on_drawn(a) and _on_drawn(b) and _on_drawn(m)): n_skip += 1; continue
+    pl([a, b], layer=SL, color=ROADCOLOR)
+PSTAT["street pieces already drawn by another sheet"] = n_skip
+for r in PGT:
+    if r["fill"] != [0.18, 0.18, 0.18] or not _in_cloud(r["c_ref"]) or in_p1(to10_ref(F(r["c_ref"]))): continue
+    tx(ash_street(r["text"]), *F(r["c_ref"]), readable(r["ang"]), color=ROADCOLOR); PSTAT["street names"] += 1
+print(PAGE["name"], "from the inventory:", dict(PSTAT))

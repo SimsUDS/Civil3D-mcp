@@ -230,7 +230,7 @@ def street_side(path):
     return 1 if tot >= 0 else -1
 
 SRC = {
-    "SGL_SUB_SOURCE": "70DB", "SGL_BOX": "708C", "SGL_SW_3W_RAG": "6E07", "SGL_TRAN_FUSED": "6C98", "SGL_CAP": "6D36", "SGL_TRAN": "6C93", "SGL_LBE": "6D2B",
+    "SGL_SUB_SOURCE": "70DB", "SGL_BOX": "708C", "SGL_SW_3W_RAG": "6E07", "SGL_SW_2W_RAM": "6E50", "SGL_TRAN_FUSED": "6C98", "SGL_CAP": "6D36", "SGL_TRAN": "6C93", "SGL_LBE": "6D2B",
     "SGL_PH": "7078", "SGL_PH_FUSED": "707D", "SGL_PO_WD_JO_IN": "6B4B", "SGL_SW_PO_OPEN": "6BF3",
     "SGL_PO_SW": "6BD7", "SGL_SYM_ARR_DC": "6B46", "SGL_TRAN_PM_SW_FUSED": "6D13", "SGL_OH_FI": "6B8C",
     ("SGL_TRAN_DE", "LB-ELBOWS-ON"): "6D09", ("SGL_TRAN_DE", "LB-ELBOWS-OFF"): "7889",
@@ -593,6 +593,15 @@ if DRAW_LAWRENCE:
             if L_ > 1e-6 and abs((c_[0] - a_[0]) * (b_[1] - a_[1]) - (c_[1] - a_[1]) * (b_[0] - a_[0])) / L_ < 0.15                     and (b_[0] - a_[0]) * (c_[0] - b_[0]) + (b_[1] - a_[1]) * (c_[1] - b_[1]) > 0: pts.pop(k_)
             else: k_ += 1
         pl(pts, layer=SL, color=ROADCOLOR)
+
+# =========================================================== Richman (page 4): the generic, map-driven page part
+if DRAW_LAWRENCE and "--no-richman" not in sys.argv:
+    PAGE = {"name": "Richman", "extract": r"C:/civ3dmcp/jobs/Singleline/_analysis/p4_extract.json",
+            "text": r"C:/civ3dmcp/jobs/Singleline/_analysis/p4_text.json",
+            "inventory": r"C:/civ3dmcp/jobs/Singleline/_analysis/p4_inventory.json",
+            "layer": "CIRCUIT-5",                                   # Ash: Richman 4KV is CIRCUIT-5
+            "ties": {"HARVARD": "CIRCUIT-11", "WEALTH": "CIRCUIT-12", "ASH": "CIRCUIT-1"}}   # Ash's tie layers
+    exec(open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/page_part.py").read())
 
 draw_rr(VAULT_BOXES if DRAW_LAWRENCE else ())
 

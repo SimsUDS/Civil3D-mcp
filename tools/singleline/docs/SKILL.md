@@ -46,6 +46,25 @@ This file is the core. Read the reference files when their trigger fires:
    - `tile_check.py`: PDF tiles vs drawing renders, reviewed by parallel agents for anything missing or different;
    - render each spot Kevin raised and compare it with the PDF and with Ash.
 
+## New sheets: map-driven placement (2026-11-30, first tested on Richman, page 4)
+
+`auto_inventory.py <pdf> <page> <extract.json> <text.json> <inventory.json> --to-ref ...` lists every device from
+the map's own labels plus the vector symbols next to them: GS/OS -> switch box with way circles (ways = circles,
+R beside the way numbers = RAG, red stroke off a way = tie, its red name the tie), V/M/X -> box on the line, P ->
+transformer, PD/PS -> the 30-60 sided circle with the X (closed) or bar (open) on the nearest line, ##E -> pole or
+the pothead it labels, red arrows -> ties, ring markers -> the "wN" linetypes. `generator/page_part.py` draws a
+page from that inventory alone (no hand tables): dash pieces joined into runs, linetype from dashes / ticks / ring
+markers, switches with their ways and vault box, boxes, pole switches with the PD/PS circle 15 ft below, riser poles
+at numbered potheads, ties, cable sizes and streets (skipping what another sheet already drew).
+Register a new sheet with its title-block scale and the shared sub circle (Richman: 430/400 = 1.075).
+
+Richman against Ash (blocks): boxes 10/10, PD circles 2/2, open switch 1/1, 2-way RAM 1/1, poles 6/6, potheads 7/10,
+3-way RAG 1/2, closed pole switches 1/2, tie arrows 3/7; fused taps, TAP, junction bar and cap not found yet.
+Cables: 12 runs (Ash 15), linetypes UG3PH 5 / OH3PHwN 3 / OH1PHwN 2 (Ash 6 / 6 / 2 + UG1 1).
+Still missing on Richman: the 7 ft road replacement and street-name placement rules (streets are drawn as the map
+has them), railroads, fused taps (extract_symbols.py sizes are tuned to page 10), label collision handling for
+stacked V#/GS# names, and the vault/line V-box duplicate label.
+
 ## Core rules (details and reasons in docs/drafting-rules.md)
 
 - Cables end exactly on block terminals. Under 2.5 ft off, slide the block onto the line; never add a small jog.
