@@ -20,8 +20,14 @@ This file is the core. Read the reference files when their trigger fires:
 ## Workflow
 
 1. **Read the PDF as vectors.** `extract_page.py <pdf> <page> <out.json>` gives conductors, poles, boxes, triangles,
-   label glyph clusters, street lines and the red cloud. Draw only what is inside the cloud. Text is outlined glyphs:
-   read each label cluster by eye and map it by cluster id.
+   label glyph clusters, street lines and the red cloud. Draw only what is inside the cloud.
+   **Read the text with `glyph_reader.py`**, not by eye. The PDF has no text layer (every letter is an outline), but
+   one font is used throughout, so the reader matches each letter's outline against `glyph_dict.json`:
+   `glyph_reader.py <pdf> <page> <out.json> --dict glyph_dict.json [--to-ref ...] --review review.png`.
+   It gives each line's text, centre, angle and height, and the review sheet shows the least certain lines with what
+   was read, for a quick check by eye. Unknown shapes (a new sheet style): `--learn sheet.png [--learn-below 0.8]`,
+   read each distinct shape ONCE, then `glyph_reader.py --label learn.json glyph_dict.json "<chars>"` (`~` skips).
+   On Lawrence it matches 138 of the 141 labels read by eye; the 3 misses are grouping (two labels merged or split).
 2. **Register extra pages** onto page 1 with a similarity transform seeded from two shared symbols (Lawrence p10 → p1:
    scale 0.853, no rotation). Map page points to drawing feet with `T(x, y) = ((x - 150) * 3, -(y - 290) * 3)` + origin.
 3. **Identify small symbols.** `symbol_census.py --dict symbol_dictionary.json` labels every vector symbol type and lists
@@ -53,7 +59,13 @@ This file is the core. Read the reference files when their trigger fires:
   far edge line is dropped; cross streets are carried onto the road. Dedupe the PDF's doubled street strokes.
 - Draw EXISTING only; Kevin owns sheet panels and circuit numbering beyond CIRCUIT-1.
 
-## Known gaps (2026-11-25)
+## Known gaps (2026-11-30)
+
+- Glyph reader: three sheets of the Ash PDF (the 2nd, 5th and 15th pages) draw small text as stair-stepped traced
+  outlines, every copy slightly different, so exact shape matching fails there (5th page: 26 of 910 lines). Those need
+  a looser second dictionary or image OCR. Elsewhere: an occasional E/F slip on rotated gray street names (NEWELL), and
+  tightly kerned words losing their space (E BERKELEYAV). Check the review sheet.
+- The generator still takes its label text from the by-eye table (LTEXT); switching it to the reader's output is next.
 
 - A few cross streets on the Royer/Lawrence seam at E Orangethorpe still end on the old north edge line (x≈24900,
   x≈25385) and one short PDF stroke pair forms a V at x≈25260.
