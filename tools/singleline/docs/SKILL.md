@@ -99,7 +99,10 @@ cable, rotation from the cable's last run; a filled black dot -> SGL_TRAN_BP wit
 drawn. Device numbers accept the reader's "?" and look-alikes (B=8, O=0, S=5, I=1, Z=2). Bug fixed on the way: a
 pad's zig-zag circles were read as switch ways (P5380415 and P5704449 had been drawn as 2-way gear switches), and
 chevrons are now kept out of the cables. Page 15: 3 pads, 1 dot + elbow, 10 boxes, 1 FI; layout check 43 issues.
-Not yet: the red overhead banks ("F" + kVA box, e.g. 150 at 0036448 / 1005339E), PMEs, BLFs, taps.
+Capacitor banks (Kevin): the red kVAR box (equipment # above, structure # below) with a red letter on its leader is
+SGL_CAPBANK, "Autometed/Switched/Fixed" from the letter: F = Fixed, A = Automatic, S = Switched (Ash 0036448 Fixed,
+0120851 Automatic). Insertion (the "A" tick) 20 ft beside the line point nearest the letter, the map's up/down side
+kept (max 16 ft), mirrored when the bank is right of the line; SingleLine leader to the line. Not yet: PMEs, BLFs, taps.
 Weak points left: linetype from stroke coverage fails on hairline pieces; traced text (1/3 of lines read);
 cables break ~15-20 ft at structure boxes (loose ends);
 no condensing of the layout.

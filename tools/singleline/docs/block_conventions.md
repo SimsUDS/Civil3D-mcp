@@ -136,6 +136,7 @@ Source: Ashsingleline.dwg, EXISTING copy. Every block was measured with block_st
 - A structure box's V# moves clear of trunks and line text like any structure label; a vault's V# never does.
 
 ### SGL_CAPBANK (n = 9)
+- Kevin 2026-12-01: the map's red letter on the bank's leader sets "Autometed/Switched/Fixed": F = Fixed, A = Automatic, S = Switched. Kvar is the number in the red box (150 on the ASH 4KV sheet).
 - When the map runs a cable straight into the bank's "A" (0221838), the insertion (the "A" tick end) sits on that cable end, with no leader. Mirror it when the bank lies right of A.
 - Rotation 0, mirrored when the bank is on the left of the line. Dynamic Automatic/Fixed/Switched.
 - Attributes Equipment #, Kvar, Structure # are filled. The equipment number shows above the box and the structure number below.

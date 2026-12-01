@@ -310,6 +310,32 @@ for fi in INV.get("fis", []):
     ins("SGL_OH_FI", *tip, mirror=q[0] > tip[0], attrs={"STRUCTURE_NUMBER": "", "FI_NUMBER": fi["name"], "CURRENT_RATING": ""})
     pl([tip, q], layer=SL); PSTAT["fault indicators"] += 1
 
+# ---- capacitor banks (Kevin 2026-12-01; Ash 0036448 / 0120851): the map's red kVAR box with its equipment number
+# above and structure number below, and a red letter on the leader to the line: F = Fixed, A = Automatic,
+# S = Switched. SGL_CAPBANK r0, insertion = the block's right-hand "A" tick end (the bank lies 33 ft to its left,
+# mirrored when the line is on the bank's left), set where the map draws the box; a SingleLine leader runs from the
+# insertion to the line point nearest the letter. Attributes Equipment # / Kvar / Structure #.
+_red = [r for r in PGT if r["fill"] == [1.0, 0.0, 0.0] and _in_cloud(r["c_ref"])]
+_KIND = {"F": "Fixed", "A": "Automatic", "S": "Switched"}
+for kv in [r for r in _red if re.fullmatch(r"\d{2,4}", r["text"])]:
+    let = min((r for r in _red if r["text"] in _KIND), key=lambda r: math.dist(r["c_ref"], kv["c_ref"]), default=None)
+    if not let or math.dist(let["c_ref"], kv["c_ref"]) > 30: continue
+    eq = next((r["text"] for r in _red if re.fullmatch(r"[\d?]{7}", r["text"]) and abs(r["c_ref"][0] - kv["c_ref"][0]) < 8
+               and 0 < kv["c_ref"][1] - r["c_ref"][1] < 15), "")
+    st = next((r["text"] for r in _red if re.fullmatch(r"[\d?]{5,8}E", r["text"]) and abs(r["c_ref"][0] - kv["c_ref"][0]) < 8
+               and 0 < r["c_ref"][1] - kv["c_ref"][1] < 15), "")
+    b = F(kv["c_ref"]); lp = F(let["c_ref"])
+    conn = min((nearest_on(lp, u, v) for ci, ch in enumerate(CHg) if ci not in dropg for u, v in zip(ch, ch[1:])),
+               key=lambda z: math.dist(z, lp))
+    right = conn[0] < b[0]                            # line on the bank's left: mirror, bank to the right of the tick
+    # Ash keeps the bank close: its tick 14-23 ft beside the line point, the map's up/down side kept (0036448 (-22.6,
+    # -8.8), 0120851 (-14.3, +16)); the map's own box sits 60+ ft out on the overview sheet
+    dy = max(-16.0, min(16.0, b[1] - conn[1]))
+    ip = (conn[0] + (20.0 if right else -20.0), conn[1] + dy)
+    ins("SGL_CAPBANK", *ip, mirror=right, attrs={"Equipment #": eq, "Kvar": kv["text"], "Structure #": st},
+        dyn={"Autometed/Switched/Fixed": _KIND[let["text"]]})
+    pl([ip, conn], layer=SL); PSTAT["capacitor banks"] += 1
+
 # ---- cables: linetype from the stroke pattern; solid runs with neutral ring markers are OH3PHwN (Ash Richman)
 RING = [F(p) for p in INV.get("rings_ref", [])] + [F(p) for p in PG.get("dots", [])]   # ring markers: inventory + extractor dots
 for ci, ch in enumerate(CHg):
