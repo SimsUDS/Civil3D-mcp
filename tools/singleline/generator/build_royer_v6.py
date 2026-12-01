@@ -147,7 +147,8 @@ def obstacles():
         sg, _c = _block_outline(name, x, y, rot, dyn)
         if sg: segs += sg
     for d in cr:
-        if d["type"] == "polyline" and d["layer"].startswith("CIRCUIT"):
+        # cables, and (layout check, 2026-12-01) roads and street lines: a label on a road was 37 of 51 issues
+        if d["type"] == "polyline" and (d["layer"].startswith("CIRCUIT") or d.get("colorIndex") == ROADCOLOR):
             pts = [(p["x"] - o0["x"], p["y"] - o0["y"]) for p in d["points"]]
             segs += list(zip(pts, pts[1:]))
     return segs

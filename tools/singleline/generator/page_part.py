@@ -79,6 +79,8 @@ for ch in CHg:                                       # cable ends that stop shor
 PSTAT["potheads"] = len(PH_G)
 
 # ---- gear switches: block from the inventory (ways, RAM/RAG), cables onto their way terminals, ties, vault box
+exec(open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/vault_builder.py").read())
+VAULT_OWN = set()                                     # structure boxes drawn as part of a vault instead
 _CH_save, CH = CH, CHg                               # drop_to works on the global CH
 WAYX.setdefault("SGL_SW_2W_RAM", [3.54, 7.14])        # measured in Ash (GS4613)
 SW_G = {}
@@ -94,14 +96,11 @@ for sw in INV["switches"]:
     ins(name, *ins_pt, dyn=dyn)
     terms = [(ins_pt[0] + wx[k], ins_pt[1]) for k in range(sw["ways"])]
     SW_G[sw["name"]] = (ins_pt, terms, name)
+    tie_draw = {}
     for k, tie in ties.items():
-        tl = PAGE["ties"].get(tie, LY)
-        ins("SGL_SYM_ARR_DC", *terms[k], rot=270, layer=tl)
-        TIE_SEGS.append((terms[k], (terms[k][0], terms[k][1] - 31.2)))
-        words = [r["text"] for r in sorted((r for r in PGT if r["fill"] == [1.0, 0.0, 0.0]), key=lambda r: math.dist(r["c_ref"], sw["c_ref"]))[:3]
+        words = [r["text"] for r in sorted((r for r in PGT if r["fill"] == [1.0, 0.0, 0.0]), key=lambda r: math.dist(r["c_ref"], sw["c_ref"]))[:4]
                  if not re.match(r"#?\d", r["text"]) and math.dist(r["c_ref"], sw["c_ref"]) < 40]
-        words = [w for w in words if w in (tie, "FULLERTON", "BASTA") or w == tie][:2]
-        for j, w in enumerate(words): tx(w, terms[k][0] + 3.0 + CW * len(w) / 2, terms[k][1] - 22.0 - 4.6 * j, layer=tl)
+        tie_draw[k] = (PAGE["ties"].get(tie, LY), [w for w in words if w == tie] + [w for w in words if w != tie][:1])
     # cable ends that reach the body go to the nearest free way (by x), straight down out of the body
     hw, hh = sw["w"] / 2 + 3.0, sw["h"] / 2 + 3.0
     hits = []
@@ -111,25 +110,37 @@ for sw in INV["switches"]:
             q = ch[end]; cs = F(sw["c_ref"])
             if abs(q[0] - cs[0]) <= hw * 3 and abs(q[1] - cs[1]) <= hh * 3: hits.append((q[0], ci, end))
     free = [k for k in range(sw["ways"]) if k not in ties]
+    n_drops0 = len(DROPS)
     wxr = [F(w)[0] for w in sw["way_ref"]]
     for xq, ci, end in sorted(hits):
         if not free: break
         k = min(free, key=lambda k: abs(wxr[k] - xq)); free.remove(k)
         drop_to(ci, end, terms[k])
-    # vault box round the switch (Ash: a vault box encloses each gear switch), V# above it
-    x0, y0 = ins_pt[0] - 4.0, ins_pt[1] - 4.0
-    x1, y1 = ins_pt[0] + wx[-1] + 4.0, ins_pt[1] + 15.0
-    if ties: y0 = ins_pt[1] - 33.0
-    ins("SGL_BOX", x0 + 10.0, y1 + 7.2 - (y1 - y0) , dyn={"Distance1": round(y1 - y0, 3), "Distance2": round(x1 - x0, 3)})
-    VAULT_BOXES.append((sw["vault"], x0, y0, x1, y1, bool(ties)))
-    if sw["vault"]: tx(sw["vault"], (x0 + x1) / 2, y1 + 3.6)
-    if sw["name"]: tx(sw["name"], ins_pt[0] + (wx[0] + wx[-1]) / 2, ins_pt[1] + 11.0)
-    tx(" ".join(str(k + 1) for k in range(sw["ways"])), ins_pt[0] + (wx[0] + wx[-1]) / 2, ins_pt[1] + 7.4)
+    # the vault, laid out by the shared builder (Ash's vaults); its own box on the line above is taken inside it
+    own = next((bx for bx in INV["boxes"] if bx.get("vault_of") == sw["name"]), None)
+    inc = None
+    if own:
+        oc = F(own["c_ref"])
+        if math.dist(oc, c) < 60: inc = (oc[0] - 3.75, oc[1] - 2.9, oc[0] + 3.75, oc[1] + 2.9); VAULT_OWN.add(own["name"])
+    # a way cable that runs to the vault's own box on the line is internal (Kevin: a conduit never leaves a vault and
+    # comes back in; Ash's GS4613 way 2 does, and is wrong): the floor drops below it instead of the cable dropping out
+    keep, floor_y = set(), None
+    if inc:
+        for ci_, end_, t_ in DROPS[n_drops0:]:
+            pts_ = CH[ci_]
+            if any(inc[0] - 4 <= p[0] <= inc[2] + 4 and inc[1] - 4 <= p[1] <= inc[3] + 4 for p in pts_):
+                keep.add(ci_); low = min(p[1] for p in pts_ if inc[0] - 30 <= p[0] <= inc[2] + 30)
+                floor_y = low - 3.0 if floor_y is None else min(floor_y, low - 3.0)
+    rect = compose_vault(name, ins_pt, terms, tie_draw, gs_name=sw["name"], v_name=sw["vault"], include_rect=inc, floor_y=floor_y)
+    VAULT_BOXES.append((sw["vault"], *rect, bool(ties)))
+    PSTAT["way legs lowered under the floor"] += lower_way_legs(rect, DROPS[n_drops0:], bool(ties), keep)
+    PSTAT["internal vault cables"] += len(keep)
     PSTAT["switches"] += 1
 CH = _CH_save
 
 # ---- structure boxes (V / M / X) on the line, number on the side the map shows
 for bx in INV["boxes"]:
+    if bx["name"] in VAULT_OWN: continue
     c = F(bx["c_ref"]); box(c)
     lp = F(bx["label_ref"])
     if abs(lp[0] - c[0]) > 1.5 * abs(lp[1] - c[1]) + 8:
@@ -203,7 +214,7 @@ for a, b in PG["streets"]:
 # skip what an earlier sheet already drew: pieces inside Royer's cloud, or lying on a street already drawn
 _drawn = [((d["points"][i]["x"] - P(0, 0)["x"], d["points"][i]["y"] - P(0, 0)["y"]),
            (d["points"][i + 1]["x"] - P(0, 0)["x"], d["points"][i + 1]["y"] - P(0, 0)["y"]))
-          for d in cr if d["type"] == "polyline" and d.get("color") == ROADCOLOR for i in range(len(d["points"]) - 1)]
+          for d in cr if d["type"] == "polyline" and d.get("colorIndex") == ROADCOLOR for i in range(len(d["points"]) - 1)]
 _dg = {}
 for u, v in _drawn:
     for gx in range(int(min(u[0], v[0]) // 20) - 1, int(max(u[0], v[0]) // 20) + 2):

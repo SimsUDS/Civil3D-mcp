@@ -40,7 +40,11 @@ This file is the core. Read the reference files when their trigger fires:
 6. **Diff conductors against the previous build** after any rule that removes or moves geometry, and explain every
    change. Never delete a cable on a guess.
 7. **Apply** with `civil3d_entity apply` (approval bound to the job file hash). Dynamic angles must be exact radians.
-8. **Check:**
+8. **Check (gate):** `layout_check.py <query.json> [--window ...] [--png sheet.png]` on a fresh query after every
+   apply, before showing Kevin anything. It flags text on text / cables / roads / blocks / vault walls, duplicate
+   device labels, way cables leaving a vault anywhere but the floor, cables that leave a vault and come back, and
+   loose ends. Fix what it lists (or say why an item is right, e.g. BS0184's T terminal points up). Then:
+   **Other checks:**
    - `sweep_ends.py <query.json>`: every cable end on a terminal (Lawrence leaves only the 2 the sheet leaves open);
    - `road_check.py` / `road_overlay.py`: PDF streets drawn, replaced or missing; roads with no PDF street;
    - `tile_check.py`: PDF tiles vs drawing renders, reviewed by parallel agents for anything missing or different;
@@ -64,6 +68,16 @@ Cables: 12 runs (Ash 15), linetypes UG3PH 5 / OH3PHwN 3 / OH1PHwN 2 (Ash 6 / 6 /
 Still missing on Richman: the 7 ft road replacement and street-name placement rules (streets are drawn as the map
 has them), railroads, fused taps (extract_symbols.py sizes are tuned to page 10), label collision handling for
 stacked V#/GS# names, and the vault/line V-box duplicate label.
+
+## Vaults: the shared builder
+
+`generator/vault_builder.py` (`compose_vault`, `lower_way_legs`) is the one place a gear-switch vault is laid out,
+from the 41 vaults of the finished Ash drawing (`docs/ash_vaults.json`): the switch block draws its own way numbers
+(no extra "1 2 3"); GS# left-aligned at block top + 1.5; box from 5 ft left of the block to 2.5 ft right, floor 3 ft
+under the switch (32 ft with a tie, the arrow inside), roof block top + 6.5; V# 1.7 ft over the roof; tie names under
+the floor; the vault's own box on a line above the switch is taken inside the vault; way cables turn under the
+floor, nested; a way cable running to the vault's own box stays inside (the floor drops below it). Every page part
+uses it; do not lay out a vault by hand.
 
 ## Core rules (details and reasons in docs/drafting-rules.md)
 

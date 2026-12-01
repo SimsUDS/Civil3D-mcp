@@ -10,6 +10,7 @@ Ash job (Royer page 1 + Lawrence page 10). Start with `docs/SKILL.md`.
 | `extract_symbols.py` | Fuse zig-zags, ground taps and chevrons with attachment points |
 | `auto_inventory.py` | Device inventory of a page from its labels and vector symbols; drives `generator/page_part.py` |
 | `glyph_reader.py` + `glyph_dict.json` | Reads the map's text (outlined letters) by matching each letter's shape; learn mode and review sheet |
+| `layout_check.py` | Layout gate on a drawing query: overlaps, duplicates, vault walls, loose ends (exit 1 on issues) |
 | `tile_check.py` | Tile the cloud, render PDF tiles and the matching drawing windows for review |
 | `sweep_ends.py`, `sweep_sheet.py` | Loose cable ends in a drawing query, and a contact sheet of them |
 | `road_check.py`, `road_overlay.py` | PDF street coverage vs drawn roads, and an overlay image of both |
