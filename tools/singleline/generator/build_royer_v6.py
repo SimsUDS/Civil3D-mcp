@@ -148,7 +148,7 @@ def obstacles():
         if sg: segs += sg
     for d in cr:
         # cables, and (layout check, 2026-12-01) roads and street lines: a label on a road was 37 of 51 issues
-        if d["type"] == "polyline" and (d["layer"].startswith("CIRCUIT") or d.get("colorIndex") == ROADCOLOR):
+        if d["type"] == "polyline" and (d["layer"].startswith("CIRCUIT") or d.get("colorIndex") == ROADCOLOR or d["layer"] == "MISC"):
             pts = [(p["x"] - o0["x"], p["y"] - o0["y"]) for p in d["points"]]
             segs += list(zip(pts, pts[1:]))
     return segs
@@ -985,8 +985,9 @@ def clear_texts():
         a_ = math.radians(rot or 0); ca, sa = math.cos(a_), math.sin(a_)
         cs = [(x + lx * ca - ly * sa, y + lx * sa + ly * ca) for lx, ly in ((rx0, ry0), (rx1, ry0), (rx1, ry1), (rx0, ry1))]
         OBS += list(zip(cs, cs[1:] + cs[:1]))
-    for vb in globals().get("VAULT_BOXES", []):
-        x0_, y0_, x1_, y1_ = vb[1:5]
+    for name, x, y, rot, mir, dyn in INSERTS:          # every vault box placed, any sheet (Royer's too)
+        if name != "SGL_BOX" or dyn.get("Distance2", 0) <= 14 and dyn.get("Distance1", 0) <= 14: continue
+        x0_, y0_ = x - 10.0, y - 7.2; x1_, y1_ = x0_ + dyn.get("Distance2", 7.5), y0_ + dyn.get("Distance1", 5.8)
         cs = [(x0_, y0_), (x1_, y0_), (x1_, y1_), (x0_, y1_)]
         OBS += list(zip(cs, cs[1:] + cs[:1]))
     G = collections.defaultdict(list)
@@ -1012,7 +1013,7 @@ def clear_texts():
         if h0 == 0: continue
         u = (math.cos(a), math.sin(a)); v = (-math.sin(a), math.cos(a))
         if d.get("colorIndex") == ROADCOLOR:                               # street name: along its road
-            cands = [(k * 3.0, 0.0) for k in range(-20, 21) if k]; kind = "street names"
+            cands = [(k * 3.0, 0.0) for k in range(-40, 41) if k]; kind = "street names"
         elif LT and LT.fullmatch(d["text"]):                               # cable size: along its run, or the other side
             cands = [(k * 1.5, 0.0) for k in range(-24, 25) if k] + [(k * 1.5, -5.4) for k in range(-24, 25)]; kind = "cable sizes"
         else:

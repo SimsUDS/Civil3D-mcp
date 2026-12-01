@@ -47,7 +47,10 @@ def seg_x(p, q_, a, b):
 texts = [e for e in E if e["type"] in ("TEXT", "MTEXT") and ext(e) and in_win(ext(e)[:2])]
 polys = [e for e in E if e["type"] == "LWPOLYLINE" and e.get("vertices")]
 cables = [[(v["x"], v["y"]) for v in e["vertices"]] for e in polys if e["layer"].startswith("CIRCUIT")]
-roads = [[(v["x"], v["y"]) for v in e["vertices"]] for e in polys if e["layer"] == "SingleLine" and e.get("colorIndex") == 157]
+# the query returns at most 100 vertices per polyline: a longer cable's listed end is not its real end
+truncated = {k for k, e in enumerate([e for e in polys if e["layer"].startswith("CIRCUIT")])
+             if (e.get("vertexCount") or len(e["vertices"])) > len(e["vertices"])}
+roads = [[(v["x"], v["y"]) for v in e["vertices"]] for e in polys if (e["layer"] == "SingleLine" and e.get("colorIndex") == 157) or e["layer"] == "MISC"]   # roads, streets, railroads
 blocks = [e for e in E if e["type"] == "INSERT" and ext(e)]
 def is_vault(e):
     if e.get("blockName") != "SGL_BOX": return False
@@ -136,7 +139,7 @@ for v in vaults:
             if inside(end) and hits and hits[0][0] != "bottom" and len(hits) == 1:
                 add("vault-exit", end, f"way cable leaves its vault by the {hits[0][0]}")
 # loose ends
-ends = [(pts[0], k) for k, pts in enumerate(cables)] + [(pts[-1], k) for k, pts in enumerate(cables)]
+ends = [(pts[0], k) for k, pts in enumerate(cables)] + [(pts[-1], k) for k, pts in enumerate(cables) if k not in truncated]
 for p, k in ends:
     if not in_win(p): continue
     r = (p[0] - 0.5, p[1] - 0.5, p[0] + 0.5, p[1] + 0.5)

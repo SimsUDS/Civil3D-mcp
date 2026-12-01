@@ -177,7 +177,7 @@ for nm, n, pitch, cen in JBARS:
     for _v, mem in VAULTS:
         sw = [PLACED[m] for m in mem if m in PLACED and m != JNAME[cen]]
         if JNAME[cen] in mem and sw:
-            b = sw[0]; gap = 13.8 if any(m.startswith("BS") for m in mem) else 21.1   # Ash: 13.3 / 20.6 + leg overhang
+            b = sw[0]; gap = 18.0 if any(m.startswith("BS") for m in mem) else 21.1   # Ash: 13.3 / 20.6 + leg overhang; beside a BS switch 18 (Kevin: widen so its cable label fits)
             x = b[2] + gap if ins_pt[0] > b[0] else b[0] - gap - (LEGX0[nm][-1] + 0.6)
             ins_pt = (x, b[3] - 4.45)
     ins(nm, *ins_pt)
