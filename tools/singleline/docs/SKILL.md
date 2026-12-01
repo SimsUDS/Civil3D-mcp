@@ -58,11 +58,11 @@ R beside the way numbers = RAG, red stroke off a way = tie, its red name the tie
 transformer, PD/PS -> the 30-60 sided circle with the X (closed) or bar (open) on the nearest line, ##E -> pole or
 the pothead it labels, red arrows -> ties, ring markers -> the "wN" linetypes. `generator/page_part.py` draws a
 page from that inventory alone (no hand tables): dash pieces joined into runs, linetype from dashes / ticks / ring
-markers, switches with their ways and vault box, boxes, pole switches with the PD/PS circle 15 ft below, riser poles
-at numbered potheads, ties, cable sizes and streets (skipping what another sheet already drew).
+markers, switches with their ways and vault box, boxes, pole switches with the PD/PS circle 15 ft below, potheads (no pole block with a
+numbered pothead), ties, cable sizes and streets (skipping what another sheet already drew).
 Register a new sheet with its title-block scale and the shared sub circle (Richman: 430/400 = 1.075).
 
-Richman against Ash (blocks): boxes 10/10, PD circles 2/2, open switch 1/1, 2-way RAM 1/1, poles 6/6, potheads 7/10,
+Richman against Ash (blocks): boxes 10/10, PD circles 2/2, open switch 1/1, 2-way RAM 1/1, poles 1/6 (by design: no pole block at a numbered pothead), potheads 7/10,
 3-way RAG 1/2, closed pole switches 1/2, tie arrows 3/7; fused taps, TAP, junction bar and cap not found yet.
 Cables: 12 runs (Ash 15), linetypes UG3PH 5 / OH3PHwN 3 / OH1PHwN 2 (Ash 6 / 6 / 2 + UG1 1).
 Still missing on Richman: the 7 ft road replacement and street-name placement rules (streets are drawn as the map

@@ -171,14 +171,16 @@ for ps in INV["pole_switches"]:
     PSTAT["pole switches"] += 1
 
 # ---- poles on overhead runs (not the ones a pole switch holds: Ash draws those as the switch alone)
+_PDF_POLES = [F(p) for p in PG.get("poles", [])]
 for po in INV["poles"]:
     if po.get("on"): continue
+    # a pole only where the map draws one (the blue circled cross), never just because a number sits on the line
+    if not any(math.dist(F(po["c_ref"]), q) < 15 for q in _PDF_POLES): PSTAT["pole numbers without a pole symbol"] += 1; continue
     q = F(po["c_ref"]); ins("SGL_PO_WD_JO_IN", *q); tx(po["name"], q[0], q[1] + 7.0); PSTAT["poles"] += 1
 RISERS = set(); PH_LABELED = set()
 # pothead numbers beside the tail (Ash), the vertical ones beside, horizontal ones above
 for tail, tp, ang, labs in PH_G:
-    if labs and not (set(labs) & RISERS):           # a numbered pothead is on a riser pole (Ash); one pole per number
-        ins("SGL_PO_WD_JO_IN", *tail); PSTAT["riser poles"] += 1; RISERS.update(labs)
+    # a numbered pothead is drawn as the SGL_PH alone: no SGL_PO_WD_JO_IN with it (Kevin, 4346518E, 2026-12-01)
     labs = [l for l in sorted(set(labs)) if l not in PH_LABELED]      # one number per pole, not one per pothead
     PH_LABELED.update(labs)
     for j, lab in enumerate(labs):
