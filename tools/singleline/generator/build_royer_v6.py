@@ -238,7 +238,7 @@ SRC = {
     "SGL_SW_4W_RAG": "6E16", "SGL_SW_3W_RAM": "6E5D", "SGL_SW_4W_RAM": "6E6C", "SGL_SW_5W_RAM": "6E7D", "SGL_SW_5W_RAG": "6E27", "SGL_JBAR_4W": "7011", "SGL_JBAR_3W": "700C",
     "SGL_SW_3W": "6F93", "SGL_BURD_SW_FUSED": "6F89", "SGL_PMH_PME_05": "6D83", "SGL_TRAN_BP": "6C9D",
     "SGL_CG": "70E5", "SGL_PMH_PME_06": "6D8E", "SGL_PMH_PME_09": "6DA6", ("SGL_PMH_PME_01", "LB-ELBOWS-RIGHT"): "79EF",
-    "SGL_PMH_PME_01": "6D58", "SGL_SUB_CUST_PP": "70EA", "SGL_FERRO": "70F6", "SGL_BLF": "6B6F",
+    "SGL_PMH_PME_01": "6D58", "SGL_SUB_CUST_PP": "70EA", "SGL_FERRO": "70F6", "SGL_BLF": "6B6F", "SGL_PRI_MTR": "70AB",
     ("SGL_TRAN_PM", "LB-ELBOWS-OFF"): "77AC", "SGL_TRAN_PM": "6CE6", "SGL_TRAN_PM_1PH_DEDF_NFUSED": "6CA2", "SGL_SYS_PAR": "710A", "SGL_SIG_CRI": "7105", "SGL_SW_CL_POLE": "6BEE", "SGL_CAPBANK": "6B50",
 }
 TPL = {e["handle"]: e for e in json.load(open(r"C:/civ3dmcp/jobs/Singleline/_analysis/template_v2.json"))["entities"]}

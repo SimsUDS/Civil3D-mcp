@@ -128,8 +128,17 @@ Loose ends (page 15: 39 -> 6). Look at each one on the map first (crop sheet at 
 - layout_check --clouds also accepts an end where the sheet's own run ends (an extract conductor ends there and
   nothing carries on within 60 ft ahead) and prints how many; confirm on the raw map, since an extract miss would
   look the same.
-Left on page 15: two T-junctions on the 2.4KV line that stop ~8 ft short, the green "M" circle (no block yet),
-an S-curve symbol on the 1044319E row, and the dotted gap at V5476300.
+Primary meters and line fuses (Kevin): green "M" circle = SGL_PRI_MTR (template 70AB; Ash 4320785E: circle at
+the block's right, the horizontal run ends at local (-7.95, 1.16), a run rising from below at (-19.45, -2.62),
+STRUCTURE_NUM = its pole number, RCOC / FUSED left-aligned at (-10.8, -16.9 / -22.1)). An S-curve (two half-wave
+strokes end to end) away from a meter = SGL_BLF on the line, turned with it, the run broken at +-5.4 ft. The wave
+strokes are kept out of the cables.
+Clean runs (Kevin: "really they must be clean"): Ash's CIRCUIT-1 averages 3.3 vertices a run and 88 ft a segment;
+ours copied every wobble of the traced map (22.5 a run, 183 pieces under 3 ft). Each run is simplified as soon as
+it is read, before anything snaps to it (Douglas-Peucker 2.5 ft, then pieces under 3 ft folded away), and branch
+ends within 6 ft of a run go back onto it. Page 15: 1547 -> 225 run vertices, 3.6 a run, 131 ft a segment.
+Left on page 15 (layout check 7): hop arcs are flattened by the cleaning (should become 4 ft bulges), a few
+T-junctions and the meter's horizontal run end, and the dotted gap at V5476300.
 Weak points left: linetype from stroke coverage fails on hairline pieces;
 no condensing of the layout.
 

@@ -88,6 +88,9 @@ if ANYW:
         if g['type'] != 's' or col(g, 'color') not in ((0, 1, 0), (0, 0, 0)): continue
         kinds_ = [it[0] for it in g['items']]; r = g['rect']; n_l = kinds_.count('l')
         if n_l >= 6 and n_l == len(kinds_) and max(r.width, r.height) < 2.5 * K: SYMBOL_STROKE.add(gi); continue
+        # half-wave strokes of an S-curve (line fuse SGL_BLF, or a primary meter's fuse): 12+ pieces, ~3.4k x 1.4k
+        if n_l >= 12 and n_l == len(kinds_) and 2.5 * K < max(r.width, r.height) < 4.5 * K and 0.8 * K < min(r.width, r.height) < 2.0 * K:
+            SYMBOL_STROKE.add(gi); continue
         if n_l >= 20 and abs(r.width - r.height) < 0.6:
             c0 = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
             rr = [math.dist((it[1].x, it[1].y), c0) for it in g['items'] if it[0] == 'l']

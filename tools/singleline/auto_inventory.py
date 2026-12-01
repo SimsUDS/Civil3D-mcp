@@ -113,6 +113,21 @@ for i_, (p_, q_) in enumerate(_sing):
         dm = ((m2[0] - m1[0]) / math.dist(m1, m2), (m2[1] - m1[1]) / math.dist(m1, m2))
         if abs(dm[0] * u1[0] + dm[1] * u1[1]) > 0.3: continue           # side by side, not end to end
         barpairs.append(((m1[0] + m2[0]) / 2, (m1[1] + m2[1]) / 2))
+# half-wave strokes (one stroke of 12+ short pieces, ~3.4k x 1.4k): two end to end make the map's S-curve. Next to a
+# green "M" circle the S is the primary meter's fuse (SGL_PRI_MTR draws it); anywhere else it is a fuse on the line,
+# SGL_BLF (Kevin 2026-12-01, page 15)
+waves, meter_circles = [], []
+for d in D:
+    r = d["rect"]; kinds = [it[0] for it in d["items"]]; c_ = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
+    if d["type"] == "s" and col(d, "color") in ((0, 1, 0), (0, 0, 0)) and set(kinds) == {"l"} and len(kinds) >= 12:
+        lo, hi = sorted((r.width, r.height))
+        if 2.5 * K < hi < 4.5 * K and 0.8 * K < lo < 2.0 * K: waves.append(c_)
+    if d["type"] in ("s", "fs") and col(d, "color") == (0, 1, 0) and kinds.count("l") >= 20 and             5 * K < r.width < 9 * K and abs(r.width - r.height) < 0.5 * max(K, 0.5):
+        meter_circles.append((c_, r.width / 2))
+s_curves = []
+for i_, a_ in enumerate(waves):
+    for b_ in waves[i_ + 1:]:
+        if math.dist(a_, b_) < 4.5 * K: s_curves.append(((a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2))
 # concentric duplicates (the map draws each way circle twice)
 ways = []
 for c_, w in circles_small:
@@ -263,6 +278,20 @@ for r in TX:
     if r["fill"] in ([1.0, 0.0, 0.0], [0.0, 0.0, 0.0]) and re.fullmatch(r"R?FI[\d?]{5}", r["text"]) and inside(r["c_ref"]):
         ln = nearest_line(r["c"], 25 * K)
         inv["fis"].append({"name": r["text"], "label_ref": r["c_ref"], "line_ref": ref(ln[1]) if ln else None})
+# 3d. primary meters (green "M" circle) and line fuses (S-curves away from a meter)
+inv["meters"], inv["blfs"] = [], []
+for c_, rad in meter_circles:
+    if not inside(ref(c_)) or not any(r["text"] == "M" and math.dist(r["c"], c_) < rad for r in TX): continue
+    num = min((r for r in black if re.fullmatch(r"[\d?]{5,8}[EF]", r["text"])), key=lambda r: math.dist(r["c"], c_), default=None)
+    num = num if num and math.dist(num["c"], c_) < 12 * K else None
+    notes = [r["text"] for r in sorted(black, key=lambda r: r["c"][1]) if r["text"] in ("RCOC", "FUSED", "RO", "FUSE")
+             and math.dist(r["c"], c_) < 18 * K and r["c"][1] > c_[1]]
+    inv["meters"].append({"c_ref": ref(c_), "r": rad * S, "name": (num["text"][:-1] + "E") if num else "", "notes": notes,
+                          "fuse_ref": next((ref(q) for q in s_curves if math.dist(q, c_) < rad + 6 * K), None)})
+for q in s_curves:
+    if any(math.dist(q, c_) < rad + 6 * K for c_, rad in meter_circles) or not inside(ref(q)): continue
+    ln = nearest_line(q, 3 * K)
+    inv["blfs"].append({"c_ref": ref(q), "line_dir": math.degrees(math.atan2(ln[3][1] - ln[2][1], ln[3][0] - ln[2][0])) if ln else 0.0})
 # 4. potheads
 for ti, tr in enumerate(E["triangles"]):
     P3 = tr["pts"]; cen = (sum(p[0] for p in P3) / 3, sum(p[1] for p in P3) / 3)
@@ -288,6 +317,7 @@ inv["rings_ref"] = [ref(c_) for c_ in rings if inside(ref(c_))]
 json.dump(inv, open(out, "w"), indent=1)
 print(f"switches {len(inv['switches'])}, boxes {len(inv['boxes'])}, pole switches {len(inv['pole_switches'])}, "
       f"poles {len(inv['poles'])}, potheads {len(inv['potheads'])}, transformers {len(inv['transformers'])}, fis {len(inv['fis'])}, "
+      f"meters {len(inv['meters'])}, line fuses {len(inv['blfs'])}, "
       f"tie arrows {len(inv['ties'])}, ring markers {len(inv['rings_ref'])}; unmatched labels: {inv['unmatched_labels']}")
 for s in inv["switches"]: print("  switch", s["name"], s["ways"], "ways, ties", s["ties"], "vault", s["vault"])
 for p in inv["pole_switches"]: print("  pole switch", p["name"], p["state"], "pole", p["pole"], "x arms", p["x_arms"])

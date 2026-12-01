@@ -96,6 +96,43 @@ for ps in INV["pole_switches"]:
             if abs(((ch[1][0] - ch[0][0]) * u_[0] + (ch[1][1] - ch[0][1]) * u_[1]) / max(L, 1e-9)) < 0.3: dropg.add(ci)
 for ci, ch in enumerate(CHg):
     if sum(math.dist(a, b) for a, b in zip(ch, ch[1:])) < 2.0: dropg.add(ci)
+# ---- clean runs (Kevin 2026-12-01: "really they must be clean"; Ash CIRCUIT-1 averages 3.3 vertices a run, 88 ft a
+# segment). The traced map wobbles, so each run keeps only its real turns: Douglas-Peucker at 2.5 ft, then any piece
+# under 3 ft is folded into its neighbour. Done before anything snaps to the runs, so blocks land on the clean line.
+def _dp(pts, eps):
+    if len(pts) < 3: return list(pts)
+    a, b = pts[0], pts[-1]
+    k, dm = max(((i, _psd(p, a, b)) for i, p in enumerate(pts[1:-1], 1)), key=lambda z: z[1])
+    if dm <= eps: return [a, b]
+    return _dp(pts[:k + 1], eps)[:-1] + _dp(pts[k:], eps)
+def _clean(ch, eps=2.5, short=3.0):
+    pts = [ch[0]] + [p for p, q in zip(ch[1:], ch) if math.dist(p, q) > 0.05]
+    pts = _dp(pts, eps)
+    changed = True
+    while changed and len(pts) > 2:
+        changed = False
+        for i in range(1, len(pts) - 1):
+            if math.dist(pts[i - 1], pts[i]) < short or math.dist(pts[i], pts[i + 1]) < short:
+                del pts[i]; changed = True; break
+    return pts
+_v0 = sum(len(ch) for ci, ch in enumerate(CHg) if ci not in dropg)
+for ci in range(len(CHg)):
+    if ci not in dropg and len(CHg[ci]) > 2: CHg[ci] = _clean(CHg[ci])
+# a branch that ended on a run before cleaning still ends on it: an end within 6 ft of another run's line (not near
+# that run's own ends) moves onto it (T-junctions)
+for ci in range(len(CHg)):
+    if ci in dropg or len(CHg[ci]) < 2: continue
+    for end in (0, -1):
+        p = CHg[ci][end]
+        best = None
+        for cj, cg in enumerate(CHg):
+            if cj == ci or cj in dropg or len(cg) < 2: continue
+            if min(math.dist(p, cg[0]), math.dist(p, cg[-1])) < 3: best = None; break
+            for a_, b_ in zip(cg, cg[1:]):
+                q = nearest_on(p, a_, b_); d = math.dist(p, q)
+                if 0.05 < d < 6 and (best is None or d < best[0]): best = (d, q)
+        if best: CHg[ci][end] = best[1]; PSTAT["T-junction ends put back on their run"] += 1
+PSTAT["run vertices before / after cleaning"] = f"{_v0} / {sum(len(ch) for ci, ch in enumerate(CHg) if ci not in dropg)}"
 
 # ---- potheads (same rule as Lawrence: the triangle's odd vertex is the tip, on the cable under it)
 _cs = [(a, b) for ci, ch in enumerate(CHg) if ci not in dropg for a, b in zip(ch, ch[1:]) if math.dist(a, b) > 0.5]
@@ -232,7 +269,7 @@ for ps in INV["pole_switches"]:
 # reader found within 35 ft that a pothead or a PD/PS circle has not claimed; a pole with no readable number is still
 # drawn (page 15: 96 symbols, only 9 numbers matched before -- poles were drawn only when their number read).
 _PDF_POLES = [F(p) for p in PG.get("poles", [])]
-_claimed = {p["pole"] for p in INV["pole_switches"] if p.get("pole")} | {l for h in INV["potheads"] for l in h.get("labels", [])}
+_claimed = {p["pole"] for p in INV["pole_switches"] if p.get("pole")} | {l for h in INV["potheads"] for l in h.get("labels", [])} | {m["name"] for m in INV.get("meters", []) if m["name"]}
 _ps_pts = [F(p["line_ref"]) for p in INV["pole_switches"]]
 _nums = [(r["text"], F(r["c_ref"])) for r in PGT if r["fill"] == [0.0, 0.0, 0.0] and re.fullmatch(r"\d{5,8}E", r["text"])
          and _in_cloud(r["c_ref"]) and r["text"] not in _claimed]
@@ -333,7 +370,7 @@ def _snap_end(ci, end, t):
     j = 0
     while j + 1 < len(seq) and (abs(seq[j + 1][0] - seq[j][0]) < 0.35 * abs(seq[j + 1][1] - seq[j][1]) + 0.3 if vert
                                 else abs(seq[j + 1][1] - seq[j][1]) < 0.35 * abs(seq[j + 1][0] - seq[j][0]) + 0.3): j += 1
-    if j + 1 < len(seq): seq = [((t[0], p[1]) if vert else (p[0], t[1])) for p in seq[:j + 1]] + seq[j + 1:]
+    seq = [((t[0], p[1]) if vert else (p[0], t[1])) for p in seq[:j + 1]] + seq[j + 1:]   # a straight piece moves whole
     seq[0] = t
     CHg[ci] = seq if end == 0 else seq[::-1]
 for tr in INV.get("transformers", []):
@@ -412,6 +449,59 @@ for kv in [r for r in _red if re.fullmatch(r"\d{2,4}", r["text"])]:
     ins("SGL_CAPBANK", *ip, mirror=right, attrs={"Equipment #": eq, "Kvar": kv["text"], "Structure #": st},
         dyn={"Autometed/Switched/Fixed": _KIND[let["text"]]})
     pl([ip, conn], layer=SL); PSTAT["capacitor banks"] += 1
+
+# ---- primary meters and line fuses (Kevin 2026-12-01: green "M" circle = SGL_PRI_MTR, S-curve = SGL_BLF)
+# SGL_PRI_MTR (Ash 4320785E, the same meter): r0; its circle is the block's right end (local centre ~(7.4, 0)), its fuse
+# squiggle runs left of it; the horizontal run ends at local (-7.95, 1.16), the run coming up from below at the
+# block's left edge (-19.45, -2.62); STRUCTURE_NUM = the pole number; RCOC / FUSED left-aligned at (-10.8, -16.9 / -22.1)
+def _ends_near(q, r):
+    out = []
+    for ci, ch in enumerate(CHg):
+        if ci in dropg or len(ch) < 2: continue
+        for end in (0, -1):
+            if math.dist(ch[end], q) < r: out.append((math.dist(ch[end], q), ci, end))
+    return sorted(out)
+for mt in INV.get("meters", []):
+    c = F(mt["c_ref"]); ip = (c[0] - 7.4, c[1])
+    t_h, t_v = (ip[0] - 7.95, ip[1] + 1.16), (ip[0] - 19.45, ip[1] - 2.62)
+    used = set()
+    for d_, ci, end in _ends_near((ip[0] - 15, ip[1]), 70):
+        if (ci, end) in used or ci in {u[0] for u in used}: continue
+        sq = CHg[ci] if end == 0 else CHg[ci][::-1]
+        k_ = 1
+        while k_ + 1 < len(sq) and math.dist(sq[0], sq[k_]) < 0.5: k_ += 1
+        horiz = abs(sq[k_][0] - sq[0][0]) >= abs(sq[k_][1] - sq[0][1])
+        t = t_h if horiz else t_v
+        if t in [u[2] for u in used]: continue
+        if math.dist(sq[0], t) > (70 if horiz else 25): continue    # the lower terminal takes only a run rising to it
+        _snap_end(ci, end, t); used.add((ci, end, t))
+        if len(used) == 2: break
+    ins("SGL_PRI_MTR", *ip, attrs={"STRUCTURE_NUM": mt["name"]})
+    for t_, dy in zip(mt.get("notes", []), (-16.9, -22.1)): _left_text(t_, ip[0] - 10.8, ip[1] + dy)
+    PSTAT["primary meters"] += 1
+# SGL_BLF: on the line, turned with it, the run broken at its +-5.4 ft terminals (Ash, 25 fuses)
+for bf in INV.get("blfs", []):
+    q0 = F(bf["c_ref"])
+    seg = min(((a_, b_) for ci, ch in enumerate(CHg) if ci not in dropg for a_, b_ in zip(ch, ch[1:]) if math.dist(a_, b_) > 1),
+              key=lambda sg: math.dist(q0, nearest_on(q0, *sg)), default=None)
+    if not seg or math.dist(q0, nearest_on(q0, *seg)) > 20: q = q0; th = 0.0
+    else: q = nearest_on(q0, *seg); th = math.atan2(seg[1][1] - seg[0][1], seg[1][0] - seg[0][0])
+    a_deg = readable(math.degrees(th)); u = (math.cos(math.radians(a_deg)), math.sin(math.radians(a_deg)))
+    terms = [(q[0] - 5.4 * u[0], q[1] - 5.4 * u[1]), (q[0] + 5.4 * u[0], q[1] + 5.4 * u[1])]
+    for ci in range(len(CHg)):                        # a run straight through the fuse is broken at its terminals
+        ch = CHg[ci]
+        if ci in dropg or len(ch) < 2: continue
+        (dq, sq_, kq, qq), Ltot = _chain_param(ch, q)
+        if dq > 1.0 or sq_ < 6 or sq_ > Ltot - 6: continue
+        t_a, t_b = (terms[0], terms[1]) if math.dist(ch[kq], terms[0]) < math.dist(ch[kq], terms[1]) else (terms[1], terms[0])
+        CHg[ci] = ch[:kq + 1] + [t_a]; CHg.append([t_b] + ch[kq + 1:]); META.append(dict(META[ci]))
+        PSTAT["runs broken at a line fuse"] += 1
+        break
+    for t in terms:
+        near = [z for z in _ends_near(t, 25) if math.dist(CHg[z[1]][z[2]], q) > 0.1]
+        if near: _snap_end(near[0][1], near[0][2], t)
+    ins("SGL_BLF", *q, rot=a_deg % 360, attrs={"STRUCTURE_NUM": "", "LINE_DEVICE": "", "FUSE_SIZE": ""})
+    PSTAT["line fuses (BLF)"] += 1
 
 # ---- cables: linetype from the stroke pattern; solid runs with neutral ring markers are OH3PHwN (Ash Richman)
 RING = [F(p) for p in INV.get("rings_ref", [])] + [F(p) for p in PG.get("dots", [])]   # ring markers: inventory + extractor dots
