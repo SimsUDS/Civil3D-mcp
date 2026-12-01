@@ -25,6 +25,12 @@ META = [{"gaps": 0, "ticks": c.get("ticks", 0), "ug": c["ug"], "src": [ci]} for 
 def _dir(ch, end):
     a, b = (ch[1], ch[0]) if end == 0 else (ch[-2], ch[-1])
     L = math.dist(a, b) or 1; return ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+# a chain that starts or ends with a short stub running back on itself (Richman main west of the sub: 1.6 ft) has its
+# end pointing the wrong way and would never join: drop such stubs first
+for ch in CHg:
+    for _ in range(2):
+        if len(ch) >= 3 and math.dist(ch[0], ch[1]) < 3 and                 (ch[1][0] - ch[0][0]) * (ch[2][0] - ch[1][0]) + (ch[1][1] - ch[0][1]) * (ch[2][1] - ch[1][1]) < 0: del ch[0]
+        if len(ch) >= 3 and math.dist(ch[-1], ch[-2]) < 3 and                 (ch[-1][0] - ch[-2][0]) * (ch[-2][0] - ch[-3][0]) + (ch[-1][1] - ch[-2][1]) * (ch[-2][1] - ch[-3][1]) < 0: del ch[-1]
 alive = [True] * len(CHg)
 while True:
     best = None
@@ -39,7 +45,9 @@ while True:
                     if g > 13 or g < 0.05: continue
                     dj = _dir(CHg[j], ej)
                     gx, gy = (pj[0] - pi_[0]) / g, (pj[1] - pi_[1]) / g
-                    if di[0] * gx + di[1] * gy > 0.95 and -(dj[0] * gx + dj[1] * gy) > 0.95 and (best is None or g < best[0]):
+                    aligned = di[0] * gx + di[1] * gy > 0.95 and -(dj[0] * gx + dj[1] * gy) > 0.95
+                    touching = g < 2.5 and di[0] * -dj[0] + di[1] * -dj[1] > 0.9      # ends almost meeting, same direction
+                    if (aligned or touching) and (best is None or g < best[0]):
                         best = (g, i, ei, j, ej)
     if not best: break
     g, i, ei, j, ej = best
@@ -161,12 +169,14 @@ for ps in INV["pole_switches"]:
 for po in INV["poles"]:
     if po.get("on"): continue
     q = F(po["c_ref"]); ins("SGL_PO_WD_JO_IN", *q); tx(po["name"], q[0], q[1] + 7.0); PSTAT["poles"] += 1
-RISERS = set()
+RISERS = set(); PH_LABELED = set()
 # pothead numbers beside the tail (Ash), the vertical ones beside, horizontal ones above
 for tail, tp, ang, labs in PH_G:
     if labs and not (set(labs) & RISERS):           # a numbered pothead is on a riser pole (Ash); one pole per number
         ins("SGL_PO_WD_JO_IN", *tail); PSTAT["riser poles"] += 1; RISERS.update(labs)
-    for j, lab in enumerate(sorted(set(labs))):
+    labs = [l for l in sorted(set(labs)) if l not in PH_LABELED]      # one number per pole, not one per pothead
+    PH_LABELED.update(labs)
+    for j, lab in enumerate(labs):
         if abs(math.sin(math.radians(ang))) > 0.7: tx(lab, tail[0] + 13.0, tail[1] + 1.5 - 4.6 * j)
         else: tx(lab, tail[0], tail[1] + 7.0 + 4.6 * j)
 
@@ -181,7 +191,7 @@ for ti in INV["ties"]:
         tl = PAGE["ties"].get(ti["name"], LY)
         ins("SGL_SYM_ARR_DC", *q, rot=rot % 360, layer=tl)
         pl([o, q], "SGL-OH3PH", layer=tl)
-        tx(ti["name"], q[0], q[1] + 6.0, layer=tl)
+        tx(ti["name"], q[0], q[1] - 8.0, layer=tl)            # under the arrow, not on it
         PSTAT["tie arrows"] += 1
 
 # ---- cables: linetype from the stroke pattern; solid runs with neutral ring markers are OH3PHwN (Ash Richman)
@@ -196,15 +206,6 @@ for ci, ch in enumerate(CHg):
     else: lt = "SGL-OH1PHwN" if nd >= 3 else "SGL-OH1"
     pl(ch, lt, layer=LY)
     PSTAT["cables"] += 1
-
-# ---- cable sizes on their run (the reader's text; the Lawrence on_conductor placer)
-_save = (CH, drop, EXTRA)
-CH, drop, EXTRA = CHg, dropg, []
-for r in PGT:
-    if r["fill"] != [0.0, 0.0, 0.0] or not _in_cloud(r["c_ref"]): continue
-    if LINE_TEXT.fullmatch(r["text"]) and "KVA" not in r["text"]:
-        on_conductor(r["text"], F(r["c_ref"])); PSTAT["cable sizes"] += 1
-CH, drop, EXTRA = _save
 
 # ---- streets from the map (clipped to the cloud, doubled strokes removed), names from the reader
 _seen = set(); _sts = []
@@ -230,4 +231,13 @@ PSTAT["street pieces already drawn by another sheet"] = n_skip
 for r in PGT:
     if r["fill"] != [0.18, 0.18, 0.18] or not _in_cloud(r["c_ref"]) or in_p1(to10_ref(F(r["c_ref"]))): continue
     tx(ash_street(r["text"]), *F(r["c_ref"]), readable(r["ang"]), color=ROADCOLOR); PSTAT["street names"] += 1
+# ---- cable sizes on their run (the reader's text; the Lawrence on_conductor placer)
+_save = (CH, drop, EXTRA)
+CH, drop, EXTRA = CHg, dropg, []
+for r in PGT:
+    if r["fill"] != [0.0, 0.0, 0.0] or not _in_cloud(r["c_ref"]): continue
+    if LINE_TEXT.fullmatch(r["text"]) and "KVA" not in r["text"]:
+        on_conductor(r["text"], F(r["c_ref"])); PSTAT["cable sizes"] += 1
+CH, drop, EXTRA = _save
+
 print(PAGE["name"], "from the inventory:", dict(PSTAT))

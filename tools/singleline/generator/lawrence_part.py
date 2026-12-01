@@ -973,6 +973,7 @@ ORDER = [i for i in ORDER if LTEXT[i] in FORCE_POLE] + [i for i in ORDER if LTEX
 LATER = []
 for i in ORDER:
     txt = LTEXT[i]
+    if txt in POLES_ON_SWITCH: continue                # the PS/PD circle already shows this pole number (PS 0365)
     c = LBL.get(i)
     if c is None: lab_warn.append(i); continue
     n = len(txt.replace(" ", ""))

@@ -14,6 +14,8 @@ Checks:
   vault-exit     a cable ending inside a vault leaves it through a side or the top (way cables leave by the floor)
   vault-reenter  a cable crosses one vault's walls 3+ times (a conduit never leaves a vault and comes back)
   loose-end      a cable end touching no other cable and no block (0.5 ft)
+--clouds a.json,b.json  ends within 15 ft of a sheet's red cloud are not loose (the drawing stops there)
+--accept accepted.json  reviewed items ([{"kind", "at", "why"}]) are listed apart, not counted
 Exit status 1 when anything is found (so a build script can stop on it).
 """
 import json, math, re, sys, collections
@@ -142,9 +144,33 @@ for p, k in ends:
     touch = touch or any(rint(r, ext(b)) for b in blocks if not is_vault(b))
     if not touch: add("loose-end", p, "cable end touches nothing")
 
+# cable ends at a sheet's red cloud are where the drawing stops, not loose (--clouds: extract_page.py outputs)
+if arg("--clouds"):
+    T = lambda p: (24600 + (p[0] - 150) * 3, 14900 - (p[1] - 290) * 3)
+    edges = []
+    for f_ in arg("--clouds").split(","):
+        poly = [T(p) for p in json.load(open(f_))["cloud"]]
+        edges += list(zip(poly, poly[1:] + poly[:1]))
+    def near_cloud(p):
+        for a, b in edges:
+            dx, dy = b[0] - a[0], b[1] - a[1]; L2 = dx * dx + dy * dy
+            t = 0 if L2 == 0 else max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2))
+            if math.dist(p, (a[0] + t * dx, a[1] + t * dy)) < 15: return True
+        return False
+    issues = [i for i in issues if not (i["kind"] == "loose-end" and near_cloud(i["at"]))]
+# items reviewed and accepted, each with its reason (--accept accepted.json: [{"kind", "at", "why"}])
+accepted = []
+if arg("--accept"):
+    ACC = json.load(open(arg("--accept")))
+    keep = []
+    for i in issues:
+        a = next((a for a in ACC if a["kind"] == i["kind"] and math.dist(a["at"], i["at"]) < 3), None)
+        (accepted if a else keep).append(dict(i, why=a["why"]) if a else i)
+    issues = keep
 S = collections.Counter(i["kind"] for i in issues)
 print(f"layout check: {len(issues)} issues", dict(S))
 for i in issues[:int(arg("--max", "40"))]: print(f"  {i['kind']:14s} {i['at']}  {i['what']}")
+if accepted: print(f"accepted (reviewed, with reasons): {len(accepted)}")
 if arg("--out"): json.dump({"summary": S, "issues": issues}, open(arg("--out"), "w"), indent=1)
 if arg("--png"):
     import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt

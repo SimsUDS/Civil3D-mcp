@@ -243,6 +243,7 @@ SRC = {
 }
 TPL = {e["handle"]: e for e in json.load(open(r"C:/civ3dmcp/jobs/Singleline/_analysis/template_v2.json"))["entities"]}
 
+POLES_ON_SWITCH = set()
 def ins(name, x, y, rot=0.0, layer=SL, attrs=None, dyn=None, mirror=False):
     """mirror=True flips the block about the vertical through its insertion (Ash: x-scale -40), e.g. an FI pennant
     that points left; the copy keeps attribute text readable (MIRRTEXT 0)."""
@@ -253,6 +254,7 @@ def ins(name, x, y, rot=0.0, layer=SL, attrs=None, dyn=None, mirror=False):
     copies.append({"id": cid, "handles": [h], "dx": round(t["x"] - s["position"]["x"], 4), "dy": round(t["y"] - s["position"]["y"], 4)})
     if mirror: copies[-1]["mirrorX"] = t["x"]
     INSERTS.append((name, x, y, rot, mirror, dyn or {}))
+    if attrs and attrs.get("POLE_NUMBER"): POLES_ON_SWITCH.add(attrs["POLE_NUMBER"])   # shown by the PS/PD circle
     e = {"ref": f"{cid}:{h}"}
     if rot: e["rotationDeg"] = round(rot % 360, 4)
     if layer != s["layer"]: e["layer"] = layer
@@ -961,6 +963,72 @@ def relocate_labels():
         d["position"] = P(cands[best][0] - w / 2, cands[best][1] - H / 2); d["rotationDeg"] = 0; moved += 1
     print(f"labels moved clear: {moved} of {len(texts)}")
 relocate_labels()
+
+# ---- final clear pass for EVERY label (layout check, 2026-12-01): what relocate_labels leaves on a cable, road, block,
+# vault wall or another label moves to the nearest free spot of its kind -- a street name slides along its road, a cable
+# size along its run or to the other side of it, anything else a few feet in one of eight directions (up to 12 ft).
+import collections
+def clear_texts():
+    o0 = P(0, 0); OBS = obstacles()
+    # real block sizes, measured from the previous drawing query (the rough outlines miss switch bodies, FI pennants,
+    # PMEs), and every vault's walls (the outline helper leaves vaults out)
+    REL = {}
+    if len(sys.argv) > 2:
+        for e in json.load(open(sys.argv[2]))["entities"]:
+            if e["type"] == "INSERT" and e.get("extents") and not (e.get("rotationDeg") or 0) and e["blockName"] not in REL                     and e["blockName"] != "SGL_BOX" and (e.get("scale") or {}).get("x", 40) > 0:
+                x_ = e["extents"]; p_ = e["position"]
+                REL[e["blockName"]] = (x_["min"]["x"] - p_["x"], x_["min"]["y"] - p_["y"], x_["max"]["x"] - p_["x"], x_["max"]["y"] - p_["y"])
+    for name, x, y, rot, mir, dyn in INSERTS:
+        if name not in REL: continue
+        rx0, ry0, rx1, ry1 = REL[name]
+        if mir: rx0, rx1 = -rx1, -rx0
+        a_ = math.radians(rot or 0); ca, sa = math.cos(a_), math.sin(a_)
+        cs = [(x + lx * ca - ly * sa, y + lx * sa + ly * ca) for lx, ly in ((rx0, ry0), (rx1, ry0), (rx1, ry1), (rx0, ry1))]
+        OBS += list(zip(cs, cs[1:] + cs[:1]))
+    for vb in globals().get("VAULT_BOXES", []):
+        x0_, y0_, x1_, y1_ = vb[1:5]
+        cs = [(x0_, y0_), (x1_, y0_), (x1_, y1_), (x0_, y1_)]
+        OBS += list(zip(cs, cs[1:] + cs[:1]))
+    G = collections.defaultdict(list)
+    for u, v in OBS:
+        for gx in range(int(min(u[0], v[0]) // 30), int(max(u[0], v[0]) // 30) + 1):
+            for gy in range(int(min(u[1], v[1]) // 30), int(max(u[1], v[1]) // 30) + 1): G[(gx, gy)].append((u, v))
+    def segs_at(c):
+        out = set()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1): out.update(G.get((int(c[0] // 30) + dx, int(c[1] // 30) + dy), []))
+        return list(out)
+    texts = [d for d in cr if d["type"] == "text"]
+    LT = globals().get("LINE_TEXT")
+    moved = collections.Counter()
+    for d in texts:
+        a = math.radians(d.get("rotationDeg", 0) or 0); w = CW * len(d["text"]); h = d.get("height", H)
+        x, y = d["position"]["x"] - o0["x"], d["position"]["y"] - o0["y"]
+        c0 = (x + math.cos(a) * w / 2 - math.sin(a) * h / 2, y + math.sin(a) * w / 2 + math.cos(a) * h / 2)
+        others = [_rect_of(e, o0, pad=0.3) for e in texts if e is not d and
+                  abs(e["position"]["x"] - d["position"]["x"]) < 45 and abs(e["position"]["y"] - d["position"]["y"]) < 45]
+        def hits(c): return n_hits(text_rect(d["text"], c[0], c[1], d.get("rotationDeg", 0) or 0, pad=0.3), segs_at(c), others)
+        h0 = hits(c0)
+        if h0 == 0: continue
+        u = (math.cos(a), math.sin(a)); v = (-math.sin(a), math.cos(a))
+        if d.get("colorIndex") == ROADCOLOR:                               # street name: along its road
+            cands = [(k * 3.0, 0.0) for k in range(-20, 21) if k]; kind = "street names"
+        elif LT and LT.fullmatch(d["text"]):                               # cable size: along its run, or the other side
+            cands = [(k * 1.5, 0.0) for k in range(-24, 25) if k] + [(k * 1.5, -5.4) for k in range(-24, 25)]; kind = "cable sizes"
+        else:
+            cands = [(r * math.cos(t), r * math.sin(t)) for r in (3.0, 5.0, 7.0, 9.0, 12.0, 15.0, 18.0)
+                     for t in [k * math.pi / 4 for k in range(8)]]; kind = "other labels"
+        best = None
+        for du, dv in cands:
+            c = (c0[0] + du * u[0] + dv * v[0], c0[1] + du * u[1] + dv * v[1])
+            key = (hits(c), math.hypot(du, dv))
+            if best is None or key < best[0]: best = (key, c)
+        if best and best[0][0] < h0:
+            c = best[1]
+            d["position"] = P(c[0] - math.cos(a) * w / 2 + math.sin(a) * h / 2, c[1] - math.sin(a) * w / 2 - math.cos(a) * h / 2)
+            moved[kind] += 1
+    print("final label clear pass:", dict(moved))
+clear_texts()
 
 
 # =========================================================== title
