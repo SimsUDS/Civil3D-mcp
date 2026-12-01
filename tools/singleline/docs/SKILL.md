@@ -92,8 +92,17 @@ Poles: every pole symbol the map draws (blue circled cross) gets SGL_PO_WD_JO_IN
 12 ft, except within 15 ft of a pole switch (the switch stands alone there). Numbers go greedy-nearest within 35 ft,
 skipping numbers a pothead or PD/PS owns; an unread number leaves the pole unlabelled. Page 15: 96 poles (Ash 111),
 11 numbered, layout check 53 issues (50 loose ends, down from 78: poles now hold run ends).
+Devices from the map's symbols (auto_inventory.py): a pad transformer is a box with the fuse zig-zag inside (one
+stroke of 8+ short pieces) -> SGL_TRAN_DE, ELBOWS-ON when ">>" chevrons sit at the box, feed (0,6)/(0,4) on its
+cable, rotation from the cable's last run; a filled black dot -> SGL_TRAN_BP with SGL_LBE at R(th)(4.2,-4.4), rot th
+(37 Ash dots); FI number -> SGL_OH_FI tip at the number, leader to the line; unlabelled boxes / pads / dots are still
+drawn. Device numbers accept the reader's "?" and look-alikes (B=8, O=0, S=5, I=1, Z=2). Bug fixed on the way: a
+pad's zig-zag circles were read as switch ways (P5380415 and P5704449 had been drawn as 2-way gear switches), and
+chevrons are now kept out of the cables. Page 15: 3 pads, 1 dot + elbow, 10 boxes, 1 FI; layout check 43 issues.
+Not yet: the red overhead banks ("F" + kVA box, e.g. 150 at 0036448 / 1005339E), PMEs, BLFs, taps.
 Weak points left: linetype from stroke coverage fails on hairline pieces; traced text (1/3 of lines read);
-the generic page part has no transformer / PME / BLF / LBE / tap / FI placement; no condensing of the layout.
+cables break ~15-20 ft at structure boxes (loose ends);
+no condensing of the layout.
 
 ## Core rules (details and reasons in docs/drafting-rules.md)
 

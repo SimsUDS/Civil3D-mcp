@@ -92,6 +92,12 @@ if ANYW:
             c0 = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
             rr = [math.dist((it[1].x, it[1].y), c0) for it in g['items'] if it[0] == 'l']
             if rr and max(rr) - min(rr) < 0.1 * max(rr): SYMBOL_STROKE.add(gi); continue
+        # the ">>" elbow chevrons: one stroke of two short pieces meeting at a point (Kevin, page 15 P5735796 took a
+        # chevron for its cable)
+        if kinds_ == ['l', 'l']:
+            (p1, p2), (p3, p4) = [((it[1].x, it[1].y), (it[2].x, it[2].y)) for it in g['items']]
+            if math.dist(p2, p3) < 0.05 and 0.6 * K < math.dist(p1, p2) < 3.2 * K and 0.6 * K < math.dist(p3, p4) < 3.2 * K                     and 0.4 * K < math.dist(p1, p4) < 1.9 * max(math.dist(p1, p2), math.dist(p3, p4)):
+                SYMBOL_STROKE.add(gi); continue
         if len(kinds_) == 1 and kinds_[0] == 'l':
             a_, b_ = (g['items'][0][1].x, g['items'][0][1].y), (g['items'][0][2].x, g['items'][0][2].y)
             if 1.2 * K < math.dist(a_, b_) < 10 * K: singles.append((gi, a_, b_))

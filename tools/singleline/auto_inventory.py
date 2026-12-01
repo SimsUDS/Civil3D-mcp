@@ -70,6 +70,19 @@ for d in D:
         for it in d["items"]:
             if it[0] == "l" and 1.0 * K < math.dist((it[1].x, it[1].y), (it[2].x, it[2].y)) < 6 * K:
                 bars.append(((it[1].x, it[1].y), (it[2].x, it[2].y)))
+# device symbols (Kevin 2026-12-01, page 15 vs Ash): a pad transformer is a box with the fuse squiggle (curved strokes)
+# inside it; elbows are the ">>" chevrons (two-stroke V's) on its cable; a 1-phase BURD/PM is a filled black dot
+squiggles, chevrons, dots1p = [], [], []
+for d in D:
+    r = d["rect"]; kinds = [it[0] for it in d["items"]]; c_ = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
+    # the fuse zig-zag: one stroke of 8+ short straight pieces (a gear switch's circles and blades never look like it)
+    if d["type"] == "s" and col(d, "color") == (0, 0, 0) and set(kinds) == {"l"} and len(kinds) >= 8 and             max(r.width, r.height) < 2.5 * K and min(r.width, r.height) < 1.0 * K:
+        squiggles.append(c_)
+    if d["type"] == "s" and col(d, "color") == (0, 0, 0) and kinds == ["l", "l"]:
+        (a1, b1), (a2, b2) = [((it[1].x, it[1].y), (it[2].x, it[2].y)) for it in d["items"]]
+        if math.dist(b1, a2) < 0.05 and 0.6 * K < math.dist(a1, b1) < 3.2 * K and 0.6 * K < math.dist(a2, b2) < 3.2 * K                 and math.dist(a1, b2) > 0.4 * K: chevrons.append(b1)
+    if d["type"] == "fs" and col(d, "fill") == (0, 0, 0) and kinds.count("l") + kinds.count("c") >= 8 and             3.5 * K < r.width < 6.5 * K and abs(r.width - r.height) < 0.3 * max(K, 0.5):
+        dots1p.append(c_)
 # concentric duplicates (the map draws each way circle twice)
 ways = []
 for c_, w in circles_small:
@@ -95,8 +108,13 @@ def nearest_line(p, maxd):
         if d < maxd and (best is None or d < best[0]): best = (d, q, a, b)
     return best
 
+for b in boxes:
+    b["pad"] = any(abs(q[0] - b["c"][0]) < b["w"] / 2 and abs(q[1] - b["c"][1]) < b["h"] / 2 for q in squiggles)
+    b["elbows"] = sum(1 for q in chevrons if abs(q[0] - b["c"][0]) < b["w"] / 2 + 4 * K and abs(q[1] - b["c"][1]) < b["h"] / 2 + 4 * K)
+DOTS = [{"c": c_, "c_ref": ref(c_), "elbows": sum(1 for q in chevrons if math.dist(q, c_) < 8 * K)} for c_ in dots1p if inside(ref(c_))]
+used_dots = set()
 inv = {"k": K, "page": pi, "switches": [], "boxes": [], "pole_switches": [], "poles": [], "potheads": [], "ties": [],
-       "transformers": [], "unmatched_labels": [], "rings_ref": []}
+       "transformers": [], "fis": [], "unmatched_labels": [], "rings_ref": []}
 used_boxes = set()
 def box_near(p, maxd=14 * K, pred=lambda b: True):
     best = None
@@ -111,7 +129,7 @@ def in_box(p, b, m=0.4 * K): return abs(p[0] - b["c"][0]) <= b["w"] / 2 + m and 
 sw_labels = [r for r in black_all if re.fullmatch(r"(GS|OS)\d{4}", r["text"])]
 for k, b in enumerate(boxes):
     w_in = sorted([c_ for c_, _w in ways if in_box(c_, b)], key=lambda q: q[0])
-    if len(w_in) < 2: continue
+    if len(w_in) < 2 or b["pad"]: continue           # a pad's fuse squiggle has little circles too (P5380415)
     lab = min(sw_labels, key=lambda r: math.dist(r["c"], b["c"]), default=None)
     if lab and math.dist(lab["c"], b["c"]) >= 25 * K: lab = None
     name = lab["text"] if lab else None
@@ -153,25 +171,48 @@ for c_, rad in circles_big:
                                  "pole": pole["text"] if pole and math.dist(pole["c"], c_) < rad + 8 * K else None,
                                  "x_arms": len(xarms)})
 # 3. structure boxes and vaults (V / M / X), transformers (P)
+_LOOK = str.maketrans("BOSIZ", "80512")
 for r in black:
     t = r["text"]
-    if re.fullmatch(r"[VMX]\d{7}", t) and not any(s["vault"] == t for s in inv["switches"]):
-        k = box_near(r["c"], 14 * K, lambda b: max(b["w"], b["h"]) < 12 * K)
+    if re.fullmatch(r"[VMXP][\dBOSIZ?]{7}", t): t = r["text"] = t[0] + t[1:].translate(_LOOK)
+    if re.fullmatch(r"[VMX][\d?]{7}", t) and not any(s["vault"] == t for s in inv["switches"]):
+        k = box_near(r["c"], 14 * K, lambda b: max(b["w"], b["h"]) < 12 * K and not b["pad"])
         if k is None: inv["unmatched_labels"].append(t); continue
         used_boxes.add(k)
         inv["boxes"].append({"name": t, "c_ref": boxes[k]["c_ref"], "w": boxes[k]["w"] * S, "h": boxes[k]["h"] * S,
                              "label_ref": r["c_ref"]})
-    elif re.fullmatch(r"V\d{7}", t):   # the vault of a switch: its own box on the line, if drawn
+    elif re.fullmatch(r"V[\d?]{7}", t):   # the vault of a switch: its own box on the line, if drawn
         k = box_near(r["c"], 14 * K, lambda b: max(b["w"], b["h"]) < 12 * K)
         if k is not None:
             used_boxes.add(k)
             inv["boxes"].append({"name": t, "c_ref": boxes[k]["c_ref"], "w": boxes[k]["w"] * S, "h": boxes[k]["h"] * S,
                                  "label_ref": r["c_ref"], "vault_of": next(s["name"] for s in inv["switches"] if s["vault"] == t)})
-    elif re.fullmatch(r"P\d{7}", t):
-        k = box_near(r["c"], 14 * K)
-        inv["transformers"].append({"name": t, "c_ref": boxes[k]["c_ref"] if k is not None else r["c_ref"],
-                                    "label_ref": r["c_ref"], "box": k is not None})
+    elif re.fullmatch(r"P[\d?]{7}", t):
+        # the pad box or 1-phase dot nearest the label (never a plain structure box: X5742957 sits beside P5742958)
+        k = box_near(r["c"], 16 * K, lambda b: b["pad"])
+        dk = min((i for i in range(len(DOTS)) if i not in used_dots), key=lambda i: math.dist(DOTS[i]["c"], r["c"]), default=None)
+        if dk is not None and math.dist(DOTS[dk]["c"], r["c"]) < 16 * K and                 (k is None or math.dist(DOTS[dk]["c"], r["c"]) < math.dist(boxes[k]["c"], r["c"])):
+            used_dots.add(dk)
+            inv["transformers"].append({"name": t, "kind": "1p", "c_ref": DOTS[dk]["c_ref"], "label_ref": r["c_ref"],
+                                        "elbows": DOTS[dk]["elbows"]}); continue
+        inv["transformers"].append({"name": t, "kind": "pad" if k is not None else "label only",
+                                    "c_ref": boxes[k]["c_ref"] if k is not None else r["c_ref"],
+                                    "label_ref": r["c_ref"], "box": k is not None, "elbows": boxes[k]["elbows"] if k is not None else 0})
         if k is not None: used_boxes.add(k)
+# 3b. symbols whose label did not read: still drawn, unnamed (the map draws them)
+for k, b in enumerate(boxes):
+    if k in used_boxes or not inside(b["c_ref"]): continue
+    if b["pad"]:
+        used_boxes.add(k); inv["transformers"].append({"name": "", "kind": "pad", "c_ref": b["c_ref"], "label_ref": None, "box": True, "elbows": b["elbows"]})
+    elif max(b["w"], b["h"]) < 12 * K and nearest_line(b["c"], 1.5 * K):
+        used_boxes.add(k); inv["boxes"].append({"name": "", "c_ref": b["c_ref"], "w": b["w"] * S, "h": b["h"] * S, "label_ref": None})
+for i, dt in enumerate(DOTS):
+    if i not in used_dots: inv["transformers"].append({"name": "", "kind": "1p", "c_ref": dt["c_ref"], "label_ref": None, "elbows": dt["elbows"]})
+# 3c. fault indicators: the red FI number (its red pill and leader point at the line)
+for r in TX:
+    if r["fill"] in ([1.0, 0.0, 0.0], [0.0, 0.0, 0.0]) and re.fullmatch(r"R?FI[\d?]{5}", r["text"]) and inside(r["c_ref"]):
+        ln = nearest_line(r["c"], 25 * K)
+        inv["fis"].append({"name": r["text"], "label_ref": r["c_ref"], "line_ref": ref(ln[1]) if ln else None})
 # 4. potheads
 for ti, tr in enumerate(E["triangles"]):
     P3 = tr["pts"]; cen = (sum(p[0] for p in P3) / 3, sum(p[1] for p in P3) / 3)
@@ -196,7 +237,7 @@ for a in red_arrows:
 inv["rings_ref"] = [ref(c_) for c_ in rings if inside(ref(c_))]
 json.dump(inv, open(out, "w"), indent=1)
 print(f"switches {len(inv['switches'])}, boxes {len(inv['boxes'])}, pole switches {len(inv['pole_switches'])}, "
-      f"poles {len(inv['poles'])}, potheads {len(inv['potheads'])}, transformers {len(inv['transformers'])}, "
+      f"poles {len(inv['poles'])}, potheads {len(inv['potheads'])}, transformers {len(inv['transformers'])}, fis {len(inv['fis'])}, "
       f"tie arrows {len(inv['ties'])}, ring markers {len(inv['rings_ref'])}; unmatched labels: {inv['unmatched_labels']}")
 for s in inv["switches"]: print("  switch", s["name"], s["ways"], "ways, ties", s["ties"], "vault", s["vault"])
 for p in inv["pole_switches"]: print("  pole switch", p["name"], p["state"], "pole", p["pole"], "x arms", p["x_arms"])

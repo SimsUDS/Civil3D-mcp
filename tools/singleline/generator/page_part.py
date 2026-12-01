@@ -150,11 +150,12 @@ CH = _CH_save
 for bx in INV["boxes"]:
     if bx["name"] in VAULT_OWN: continue
     c = F(bx["c_ref"]); box(c)
+    PSTAT["boxes"] += 1
+    if not bx.get("label_ref"): PSTAT["boxes with no readable number"] += 1; continue
     lp = F(bx["label_ref"])
     if abs(lp[0] - c[0]) > 1.5 * abs(lp[1] - c[1]) + 8:
         sg = 1 if lp[0] > c[0] else -1; tx(bx["name"], c[0] + sg * (6.0 + CW * len(bx["name"]) / 2), c[1])
     else: tx(bx["name"], c[0], c[1] + (7.0 if lp[1] >= c[1] else -7.0))
-    PSTAT["boxes"] += 1
 
 PS_PLACED = {}                                        # pole switch -> (line point, line angle, arm length)
 # ---- pole switches: switch on the line, its PD/PS circle 15 ft below (Ash), the pole at the switch
@@ -232,6 +233,82 @@ for ti in INV["ties"]:
         c_ = (tip[0] + d[0] * (wl / 2 + 1.0), tip[1] + d[1] * (wl / 2 + 1.0) + 1.6 - 4.6 * j - 1.6)
         tx(w, *c_, layer=tl)
     PSTAT["tie arrows"] += 1
+
+# ---- transformers and devices from the map's symbols (auto_inventory: pad box with the fuse zig-zag, ">>" elbows,
+# filled 1-phase dot, FI number). Blocks and offsets as Ash draws them (block_conventions.md):
+#   pad  SGL_TRAN_DE, rotation a multiple of 90 with the feed (0, 6) ON / (0, 4) OFF facing its cable; ELBOWS-ON when
+#        the map draws the chevrons. P# horizontal: r0 beside at (+-12.5, +9), r180 above +9.3, r90/r270 above +7.3
+#   1p   SGL_TRAN_BP; the cable stops on the dot's 4.8 ft edge; SGL_LBE where it enters (insertion R(th)(4.2, -4.4),
+#        rotation th = the cable's direction away from the dot; measured on 37 Ash dots). P# 7.5 above
+#   FI   SGL_OH_FI pennant tip at the map's FI number, a SingleLine leader to the line (Ash FI07808)
+def _near_end(q, r):
+    best = None
+    for ci, ch in enumerate(CHg):
+        if ci in dropg or len(ch) < 2: continue
+        for end in (0, -1):
+            d = math.dist(ch[end], q)
+            if d < r and (best is None or d < best[0]): best = (d, ci, end)
+    return best
+def _snap_end(ci, end, t):
+    """move a cable end onto t; its last straight run slides sideways so the cable stays square"""
+    seq = CHg[ci] if end == 0 else CHg[ci][::-1]
+    vert = abs(seq[0][0] - seq[1][0]) <= abs(seq[0][1] - seq[1][1])
+    j = 0
+    while j + 1 < len(seq) and (abs(seq[j + 1][0] - seq[j][0]) < 0.35 * abs(seq[j + 1][1] - seq[j][1]) + 0.3 if vert
+                                else abs(seq[j + 1][1] - seq[j][1]) < 0.35 * abs(seq[j + 1][0] - seq[j][0]) + 0.3): j += 1
+    if j + 1 < len(seq): seq = [((t[0], p[1]) if vert else (p[0], t[1])) for p in seq[:j + 1]] + seq[j + 1:]
+    seq[0] = t
+    CHg[ci] = seq if end == 0 else seq[::-1]
+for tr in INV.get("transformers", []):
+    c = F(tr["c_ref"]); nm = tr["name"]
+    ne = _near_end(c, 40)
+    if tr["kind"] == "pad":
+        on = tr.get("elbows", 0) > 0
+        if ne:
+            sq = CHg[ne[1]] if ne[2] == 0 else CHg[ne[1]][::-1]
+            k_ = 1
+            while k_ + 1 < len(sq) and math.dist(sq[0], sq[k_]) < 0.5: k_ += 1
+            d_ = (sq[k_][0] - sq[0][0], sq[k_][1] - sq[0][1])          # the cable's last run, pointing away from the box
+        else: d_ = (0, 1)
+        rot = round((math.degrees(math.atan2(d_[1], d_[0])) - 90) / 90) * 90 % 360
+        a_ = math.radians(rot + 90); off = 6.0 if on else 4.0
+        feed = (c[0] + off * math.cos(a_), c[1] + off * math.sin(a_))
+        if ne:                                        # keep the cable square: slide the box onto the run's line
+            sq = CHg[ne[1]] if ne[2] == 0 else CHg[ne[1]][::-1]
+            if rot in (0, 180): sh = (sq[0][0] - feed[0], 0.0)
+            else: sh = (0.0, sq[0][1] - feed[1])
+            if math.hypot(*sh) < 8: c = (c[0] + sh[0], c[1] + sh[1]); feed = (feed[0] + sh[0], feed[1] + sh[1])
+            _snap_end(ne[1], ne[2], feed)
+        ins("SGL_TRAN_DE", *c, rot=rot, dyn={"Visibility1": "LB-ELBOWS-ON" if on else "LB-ELBOWS-OFF"})
+        if nm:
+            if rot == 0: tx(nm, c[0] + 12.5, c[1] + 9.0)
+            elif rot == 180: tx(nm, c[0], c[1] + 9.3)
+            else: tx(nm, c[0], c[1] + 7.3)
+        PSTAT["pad transformers"] += 1
+    elif tr["kind"] == "1p":
+        ins("SGL_TRAN_BP", *c)
+        if ne:
+            sq = CHg[ne[1]] if ne[2] == 0 else CHg[ne[1]][::-1]
+            k_ = 1
+            while k_ + 1 < len(sq) and math.dist(sq[0], sq[k_]) < 0.5: k_ += 1
+            th = math.atan2(sq[k_][1] - sq[0][1], sq[k_][0] - sq[0][0])     # the cable's last run, away from the dot
+            snap = round(math.degrees(th) / 90) * 90
+            if abs(math.degrees(th) - snap) < 20: th = math.radians(snap)
+            edge = (c[0] + 4.8 * math.cos(th), c[1] + 4.8 * math.sin(th)); _snap_end(ne[1], ne[2], edge)
+            if tr.get("elbows", 0) > 0:
+                lx, ly = 4.2, -4.4
+                ins("SGL_LBE", c[0] + lx * math.cos(th) - ly * math.sin(th), c[1] + lx * math.sin(th) + ly * math.cos(th),
+                    rot=math.degrees(th) % 360); PSTAT["elbows"] += 1
+        if nm: tx(nm, c[0], c[1] + 7.5)
+        PSTAT["1-phase dots"] += 1
+    else: PSTAT["transformer labels with no symbol"] += 1
+    if not nm and tr["kind"] in ("pad", "1p"): PSTAT["transformers with no readable number"] += 1
+for fi in INV.get("fis", []):
+    if not fi.get("line_ref"): continue
+    tip = F(fi["label_ref"]); c0 = F(fi["line_ref"])
+    q = min((nearest_on(c0, u, v) for ci, ch in enumerate(CHg) if ci not in dropg for u, v in zip(ch, ch[1:])), key=lambda z: math.dist(z, c0))
+    ins("SGL_OH_FI", *tip, mirror=q[0] > tip[0], attrs={"STRUCTURE_NUMBER": "", "FI_NUMBER": fi["name"], "CURRENT_RATING": ""})
+    pl([tip, q], layer=SL); PSTAT["fault indicators"] += 1
 
 # ---- cables: linetype from the stroke pattern; solid runs with neutral ring markers are OH3PHwN (Ash Richman)
 RING = [F(p) for p in INV.get("rings_ref", [])] + [F(p) for p in PG.get("dots", [])]   # ring markers: inventory + extractor dots
