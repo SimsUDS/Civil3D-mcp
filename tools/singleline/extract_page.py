@@ -75,8 +75,53 @@ def hop_of(g):
     apex = max(P, key=lambda q: abs((b[0] - a[0]) * (a[1] - q[1]) - (a[0] - q[0]) * (b[1] - a[1])))
     return {'a': a, 'b': b, 'apex': apex}
 
+# On hairline sheets every symbol outline is stroked like a cable, so take the symbols out first (Kevin, page 15:
+# PD circles, ring markers and closed-switch X strokes were being chained into cable runs):
+#   ring markers   small polygons of 6+ straight pieces (the ring's inner shape, ~0.5 pt)
+#   PD/PS circles  20+ piece polygons whose points sit at one radius
+#   X arms         two short single strokes crossing each other near both their middles
+#   box interiors  strokes whose middle lies inside a small black box (switch ways, transformer fuse marks)
+SYMBOL_STROKE = set()
+if ANYW:
+    singles = []
+    for gi, g in enumerate(dr):
+        if g['type'] != 's' or col(g, 'color') not in ((0, 1, 0), (0, 0, 0)): continue
+        kinds_ = [it[0] for it in g['items']]; r = g['rect']; n_l = kinds_.count('l')
+        if n_l >= 6 and n_l == len(kinds_) and max(r.width, r.height) < 2.5 * K: SYMBOL_STROKE.add(gi); continue
+        if n_l >= 20 and abs(r.width - r.height) < 0.6:
+            c0 = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
+            rr = [math.dist((it[1].x, it[1].y), c0) for it in g['items'] if it[0] == 'l']
+            if rr and max(rr) - min(rr) < 0.1 * max(rr): SYMBOL_STROKE.add(gi); continue
+        if len(kinds_) == 1 and kinds_[0] == 'l':
+            a_, b_ = (g['items'][0][1].x, g['items'][0][1].y), (g['items'][0][2].x, g['items'][0][2].y)
+            if 1.2 * K < math.dist(a_, b_) < 10 * K: singles.append((gi, a_, b_))
+    def _x(p, q, r_, t_):
+        d = (q[0] - p[0]) * (t_[1] - r_[1]) - (q[1] - p[1]) * (t_[0] - r_[0])
+        if abs(d) < 1e-9: return None
+        u = ((r_[0] - p[0]) * (t_[1] - r_[1]) - (r_[1] - p[1]) * (t_[0] - r_[0])) / d
+        v = ((r_[0] - p[0]) * (q[1] - p[1]) - (r_[1] - p[1]) * (q[0] - p[0])) / d
+        return u, v
+    grid_ = collections.defaultdict(list)
+    for e in singles:
+        m = ((e[1][0] + e[2][0]) / 2, (e[1][1] + e[2][1]) / 2); grid_[(int(m[0] // 5), int(m[1] // 5))].append(e)
+    for e in singles:
+        m = ((e[1][0] + e[2][0]) / 2, (e[1][1] + e[2][1]) / 2)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for f_ in grid_.get((int(m[0] // 5) + dx, int(m[1] // 5) + dy), ()):
+                    if f_[0] <= e[0]: continue
+                    uv = _x(e[1], e[2], f_[1], f_[2])
+                    if uv and 0.25 < uv[0] < 0.75 and 0.25 < uv[1] < 0.75: SYMBOL_STROKE.update((e[0], f_[0]))
+    boxes_r = [g['rect'] for g in dr if g['type'] == 's' and col(g, 'color') == (0, 0, 0) and len(g['items']) == 1
+               and g['items'][0][0] in ('re', 'qu') and 3 * K < g['rect'].width < 14 * K and 3 * K < g['rect'].height < 14 * K]
+    for gi, g in enumerate(dr):
+        if gi in SYMBOL_STROKE or g['type'] != 's' or col(g, 'color') not in ((0, 1, 0), (0, 0, 0)): continue
+        r = g['rect']; m = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
+        if any(b.x0 < m[0] < b.x1 and b.y0 < m[1] < b.y1 for b in boxes_r) and max(r.width, r.height) < 14 * K: SYMBOL_STROKE.add(gi)
+    print(f"symbol strokes kept out of the cables: {len(SYMBOL_STROKE)}")
 cs = []; hops = []
-for g in dr:
+for gi, g in enumerate(dr):
+    if gi in SYMBOL_STROKE: continue
     kinds_ = [it[0] for it in g['items']]
     is_shape = (len(kinds_) == 1 and kinds_[0] in ('re', 'qu')) or (kinds_ and all(k_ == 'c' for k_ in kinds_) and len(kinds_) == 4)
     if g['type'] == 's' and col(g, 'color') in ((0, 1, 0), (0, 0, 0)) and             (round(g.get('width') or 0, 2) == 1.2 or (ANYW and not is_shape and max(g['rect'].width, g['rect'].height) > 0.05)):
@@ -103,7 +148,7 @@ def chains(segs, tol):
         for fwd in (True, False):
             while True:
                 tip = ch[-1] if fwd else ch[0]; prev = ch[-2] if fwd else ch[1]; best = None
-                for j in cand(tip):
+                for j in sorted(cand(tip)):
                     if used[j]: continue
                     a, b = segs[j]
                     for nr, o in ((a, b), (b, a)):
