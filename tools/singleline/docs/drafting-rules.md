@@ -152,3 +152,5 @@ Rules Kevin gave on 2026-11-24 while we built a single line skill. Example job: 
   the run's line instead of bending the cable.
 - Road pass 2 (2026-11-25): replace whole PDF streets (chained, deduped: the PDF strokes each street twice) by their own
   shape moved 7 ft off the cable; drop the parallel far edge. Check with singleline_tools/road_check.py and road_overlay.py.
+
+- **Hops** (Kevin 2026-12-01, reference polyline B1F at 28105, 17596): a semicircle (bulge 1) 5.33 ft across, centred on the run it crosses; several in a row sit 1.33 ft apart with straight line between. It bulges to the side the map's arc does.

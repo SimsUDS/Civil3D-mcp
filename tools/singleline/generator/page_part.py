@@ -504,6 +504,7 @@ for bf in INV.get("blfs", []):
     PSTAT["line fuses (BLF)"] += 1
 
 # ---- cables: linetype from the stroke pattern; solid runs with neutral ring markers are OH3PHwN (Ash Richman)
+_HOPS_G = [(F(h["a"]), F(h["b"]), F(h["apex"])) for h in PG.get("hops", [])]
 RING = [F(p) for p in INV.get("rings_ref", [])] + [F(p) for p in PG.get("dots", [])]   # ring markers: inventory + extractor dots
 for ci, ch in enumerate(CHg):
     if ci in dropg: continue
@@ -513,7 +514,14 @@ for ci, ch in enumerate(CHg):
     if not dashed: lt = "SGL-OH3PHwN" if nd >= 2 else OH
     elif m_["ticks"] >= 2: lt = UG
     else: lt = "SGL-OH1PHwN" if nd >= 3 else "SGL-OH1"
-    pl(ch, lt, layer=LY)
+    # hops where the map draws one (extract hops): a semicircle on this run centred on the run it jumps
+    others = [(a_, b_) for cj, cg in enumerate(CHg) if cj != ci and cj not in dropg for a_, b_ in zip(cg, cg[1:])]
+    n_before = len(cr)
+    has_hop = any(min(_psd(((a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2), u_, v_) for u_, v_ in zip(ch, ch[1:])) < 1.5
+                  for a_, b_, _x in _HOPS_G)
+    if has_hop: pl_hopped(ch, lt, LY, _HOPS_G, others)        # (its vertex tidying shifts runs: only where a hop is)
+    else: pl(ch, lt, layer=LY)
+    if len(cr) > n_before and any("bulge" in p_ for p_ in cr[-1]["points"]): PSTAT["hops drawn"] += sum("bulge" in p_ for p_ in cr[-1]["points"])
     PSTAT["cables"] += 1
 
 # ---- streets from the map (clipped to the cloud, doubled strokes removed), names from the reader

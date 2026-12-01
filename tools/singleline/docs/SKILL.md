@@ -137,8 +137,11 @@ Clean runs (Kevin: "really they must be clean"): Ash's CIRCUIT-1 averages 3.3 ve
 ours copied every wobble of the traced map (22.5 a run, 183 pieces under 3 ft). Each run is simplified as soon as
 it is read, before anything snaps to it (Douglas-Peucker 2.5 ft, then pieces under 3 ft folded away), and branch
 ends within 6 ft of a run go back onto it. Page 15: 1547 -> 225 run vertices, 3.6 a run, 131 ft a segment.
-Left on page 15 (layout check 7): hop arcs are flattened by the cleaning (should become 4 ft bulges), a few
-T-junctions and the meter's horizontal run end, and the dotted gap at V5476300.
+Hops (Kevin's reference polyline B1F at 28105, 17596 in the template drawing): a semicircle, bulge +-1, 5.33 ft
+chord centred on the crossing, consecutive hops 1.33 ft apart, straight between; it bulges to the side the map's
+arc does. HOP = 5.3333 in build_royer_v6.py (was 4.0), so the Royer / Lawrence sheets change too. The page part
+draws a run through pl_hopped only when an extract hop sits on it (its vertex tidying would move other runs).
+Left on page 15 (layout check 7): a few T-junctions, the meter's horizontal run end, the dotted gap at V5476300.
 Weak points left: linetype from stroke coverage fails on hairline pieces;
 no condensing of the layout.
 

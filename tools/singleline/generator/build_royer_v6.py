@@ -32,7 +32,8 @@ def pl(pts, lt=None, layer=C1, color=None, bulges=None):
     if color is not None: d["colorIndex"] = color
     cr.append(d)
 
-HOP = 4.0                           # hop chord in feet (Ash: 4 ft semicircle)
+HOP = 5.3333                        # hop chord in feet: a semicircle (bulge 1) 5.33 ft across, hops 1.33 ft apart
+                                    # (Kevin's reference polyline B1F at 28105, 17596; was 4.0 from Ash)
 def pl_hopped(pts, lt, layer, hops, others):
     """Polyline with a semicircle hop (bulge +/-1, HOP ft across) wherever a PDF hop sits on it.
     hops: [(a, b, apex)] in feet; others: segments of the other conductors, used to centre the hop on the crossing."""
