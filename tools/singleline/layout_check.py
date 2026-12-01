@@ -154,7 +154,9 @@ for b in blocks:
     th = math.radians(b.get("rotationDeg") or 0); sx = 1 if (b.get("scale") or {}).get("x", 1) >= 0 else -1
     o = (b["position"]["x"], b["position"]["y"])
     arms = [(o[0] + k * L * math.cos(th), o[1] + k * L * math.sin(th)) for k in (-1, 1)]
-    if not all(on_cable(p) for p in arms):
+    tie_at = lambda p: any(e.get("blockName") == "SGL_SYM_ARR_DC" and math.dist(p, (e["position"]["x"], e["position"]["y"])) < 1.0
+                           for e in blocks)                    # a tie arrow at the arm end (PD 0025 / WEALTH, as Ash)
+    if not all(on_cable(p) or tie_at(p) for p in arms):
         add("off-line", o, f"{b['blockName']} not on / not turned with its cable")
 # loose ends
 ends = [(pts[0], k) for k, pts in enumerate(cables)] + [(pts[-1], k) for k, pts in enumerate(cables) if k not in truncated]

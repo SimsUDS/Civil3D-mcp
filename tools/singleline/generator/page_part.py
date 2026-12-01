@@ -156,6 +156,7 @@ for bx in INV["boxes"]:
     else: tx(bx["name"], c[0], c[1] + (7.0 if lp[1] >= c[1] else -7.0))
     PSTAT["boxes"] += 1
 
+PS_PLACED = {}                                        # pole switch -> (line point, line angle, arm length)
 # ---- pole switches: switch on the line, its PD/PS circle 15 ft below (Ash), the pole at the switch
 for ps in INV["pole_switches"]:
     # sit ON the drawn circuit, turned with the segment it lands on (never with a stroke of the map's X symbol)
@@ -165,6 +166,7 @@ for ps in INV["pole_switches"]:
     lp = nearest_on(lp0, *seg)
     a_ = readable(math.degrees(math.atan2(seg[1][1] - seg[0][1], seg[1][0] - seg[0][0])))
     ins("SGL_SW_CL_POLE" if ps["state"] == "closed" else "SGL_SW_PO_OPEN", *lp, rot=a_ % 360)
+    PS_PLACED[ps["name"]] = (lp, math.radians(a_), 13.5 if ps["state"] == "closed" else 8.0)
     kind, num = ps["name"].split()
     ins("SGL_PO_SW", lp[0], lp[1] - 15.0, attrs={"DEVICE_NUMBER": num, "POLE_NUMBER": ps["pole"] or ""},
         dyn={"Visibility1": kind if kind in ("PD", "PS") else "PS"})
@@ -187,19 +189,30 @@ for tail, tp, ang, labs in PH_G:
         if abs(math.sin(math.radians(ang))) > 0.7: tx(lab, tail[0] + 13.0, tail[1] + 1.5 - 4.6 * j)
         else: tx(lab, tail[0], tail[1] + 7.0 + 4.6 * j)
 
-# ---- tie arrows at the end of a red run (pole-switch ties): pointing away along the run
+# ---- pole-switch ties, as Ash draws them (PD 0025 / WEALTH BASTA): the tie arrow sits at the switch's arm end on the
+# tie's side and points away along the line (SGL_SYM_ARR_DC rotation = the direction it points); no extra tie cable;
+# the tie's name lines (the map's red text, not its red cable size) stack at the arrow's tip, ending at it
+CABLE_TXT = re.compile(r"#?\d+(/\d+)?\s*(A|C|JCN|CLP|JCN C)$")
 for ti in INV["ties"]:
     if not ti["name"]: continue
-    q = F(ti["arrow_ref"])
-    near_ps = min(INV["pole_switches"], key=lambda p: math.dist(p["line_ref"], ti["arrow_ref"]), default=None)
     at_switch = any(math.dist(ti["arrow_ref"], s_["c_ref"]) < 25 for s_ in INV["switches"] if s_["ties"])
-    if near_ps and not at_switch and math.dist(near_ps["line_ref"], ti["arrow_ref"]) < 60:
-        o = F(near_ps["line_ref"]); rot = math.degrees(math.atan2(q[1] - o[1], q[0] - o[0])) - 90
-        tl = PAGE["ties"].get(ti["name"], LY)
-        ins("SGL_SYM_ARR_DC", *q, rot=rot % 360, layer=tl)
-        pl([o, q], "SGL-OH3PH", layer=tl)
-        tx(ti["name"], q[0], q[1] - 8.0, layer=tl)            # under the arrow, not on it
-        PSTAT["tie arrows"] += 1
+    near_ps = min(INV["pole_switches"], key=lambda p: math.dist(p["line_ref"], ti["arrow_ref"]), default=None)
+    if at_switch or not near_ps or math.dist(near_ps["line_ref"], ti["arrow_ref"]) > 60 or near_ps["name"] not in PS_PLACED: continue
+    lp, th, arm = PS_PLACED[near_ps["name"]]
+    u = (math.cos(th), math.sin(th)); q = F(ti["arrow_ref"])
+    sg = 1 if (q[0] - lp[0]) * u[0] + (q[1] - lp[1]) * u[1] > 0 else -1          # which way the tie leaves
+    d = (sg * u[0], sg * u[1])
+    a0 = (lp[0] + arm * d[0], lp[1] + arm * d[1]); tip = (a0[0] + 31.2 * d[0], a0[1] + 31.2 * d[1])
+    tl = PAGE["ties"].get(ti["name"], LY)
+    ins("SGL_SYM_ARR_DC", *a0, rot=math.degrees(math.atan2(d[1], d[0])) % 360, layer=tl)
+    words = sorted((r for r in PGT if r["fill"] == [1.0, 0.0, 0.0] and not CABLE_TXT.match(r["text"])
+                    and math.dist(r["c_ref"], ti["arrow_ref"]) < 25), key=lambda r: r["c_ref"][1])
+    words = [ti["name"]] + [r["text"] for r in words if r["text"] != ti["name"]][:1]
+    for j, w in enumerate(words):
+        wl = CW * len(w)
+        c_ = (tip[0] + d[0] * (wl / 2 + 1.0), tip[1] + d[1] * (wl / 2 + 1.0) + 1.6 - 4.6 * j - 1.6)
+        tx(w, *c_, layer=tl)
+    PSTAT["tie arrows"] += 1
 
 # ---- cables: linetype from the stroke pattern; solid runs with neutral ring markers are OH3PHwN (Ash Richman)
 RING = [F(p) for p in INV.get("rings_ref", [])] + [F(p) for p in PG.get("dots", [])]   # ring markers: inventory + extractor dots
