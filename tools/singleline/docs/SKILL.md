@@ -88,8 +88,11 @@ cables 342 runs / 37,100 ft vs 90 / 17,900; UG 297 vs 13; poles 9 vs 111; pothea
 labels 79 vs 232; transformers, taps, LBE, BLF, FI, PME none vs 30; layout check 449 issues (439 loose ends).
 After the symbol-stroke filter (rings, PD/PS circles, X arms and box interiors kept out of the cables): 74 runs /
 22,100 ft, linetypes UG 20 / OH1PHwN 20 / OH3PHwN 12 / OH1 14 / OH3PH 8, layout check 81 issues (78 loose ends).
-Weak points left: linetype from stroke coverage on hairline pieces; linetype from stroke
-coverage fails on hairline pieces; poles drawn only when their number reads; traced text (1/3 of lines read);
+Poles: every pole symbol the map draws (blue circled cross) gets SGL_PO_WD_JO_IN, snapped onto its cable within
+12 ft, except within 15 ft of a pole switch (the switch stands alone there). Numbers go greedy-nearest within 35 ft,
+skipping numbers a pothead or PD/PS owns; an unread number leaves the pole unlabelled. Page 15: 96 poles (Ash 111),
+11 numbered, layout check 53 issues (50 loose ends, down from 78: poles now hold run ends).
+Weak points left: linetype from stroke coverage fails on hairline pieces; traced text (1/3 of lines read);
 the generic page part has no transformer / PME / BLF / LBE / tap / FI placement; no condensing of the layout.
 
 ## Core rules (details and reasons in docs/drafting-rules.md)

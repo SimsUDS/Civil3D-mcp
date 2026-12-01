@@ -172,13 +172,32 @@ for ps in INV["pole_switches"]:
         dyn={"Visibility1": kind if kind in ("PD", "PS") else "PS"})
     PSTAT["pole switches"] += 1
 
-# ---- poles on overhead runs (not the ones a pole switch holds: Ash draws those as the switch alone)
+# ---- poles: one SGL_PO_WD_JO_IN at every pole symbol the map draws (the blue circled cross), snapped onto its cable,
+# except where a pole switch stands (Ash draws the switch alone there). Each pole takes the nearest pole number the
+# reader found within 35 ft that a pothead or a PD/PS circle has not claimed; a pole with no readable number is still
+# drawn (page 15: 96 symbols, only 9 numbers matched before -- poles were drawn only when their number read).
 _PDF_POLES = [F(p) for p in PG.get("poles", [])]
-for po in INV["poles"]:
-    if po.get("on"): continue
-    # a pole only where the map draws one (the blue circled cross), never just because a number sits on the line
-    if not any(math.dist(F(po["c_ref"]), q) < 15 for q in _PDF_POLES): PSTAT["pole numbers without a pole symbol"] += 1; continue
-    q = F(po["c_ref"]); ins("SGL_PO_WD_JO_IN", *q); tx(po["name"], q[0], q[1] + 7.0); PSTAT["poles"] += 1
+_claimed = {p["pole"] for p in INV["pole_switches"] if p.get("pole")} | {l for h in INV["potheads"] for l in h.get("labels", [])}
+_ps_pts = [F(p["line_ref"]) for p in INV["pole_switches"]]
+_nums = [(r["text"], F(r["c_ref"])) for r in PGT if r["fill"] == [0.0, 0.0, 0.0] and re.fullmatch(r"\d{5,8}E", r["text"])
+         and _in_cloud(r["c_ref"]) and r["text"] not in _claimed]
+_cs_live = [(a_, b_) for ci, ch in enumerate(CHg) if ci not in dropg for a_, b_ in zip(ch, ch[1:]) if math.dist(a_, b_) > 0.5]
+POLES_G = []
+for q0 in _PDF_POLES:
+    if any(math.dist(q0, p_) < 15 for p_ in _ps_pts): continue
+    best = min(((math.dist(q0, nearest_on(q0, a_, b_)), nearest_on(q0, a_, b_)) for a_, b_ in _cs_live), default=None)
+    q = best[1] if best and best[0] < 12 else q0
+    if any(math.dist(q, p_) < 2 for p_ in POLES_G): continue
+    POLES_G.append(q)
+pairs = sorted((math.dist(q, c_), i, t_) for i, q in enumerate(POLES_G) for t_, c_ in _nums if math.dist(q, c_) < 35)
+_used_p, _used_t, POLE_NUM = set(), set(), {}
+for d_, i, t_ in pairs:
+    if i in _used_p or t_ in _used_t: continue
+    _used_p.add(i); _used_t.add(t_); POLE_NUM[i] = t_
+for i, q in enumerate(POLES_G):
+    ins("SGL_PO_WD_JO_IN", *q); PSTAT["poles"] += 1
+    if i in POLE_NUM: tx(POLE_NUM[i], q[0], q[1] + 7.0); PSTAT["pole numbers placed"] += 1
+PSTAT["pole numbers read but not placed"] = len({t_ for t_, _c in _nums} - _used_t)
 RISERS = set(); PH_LABELED = set()
 # pothead numbers beside the tail (Ash), the vertical ones beside, horizontal ones above
 for tail, tp, ang, labs in PH_G:
