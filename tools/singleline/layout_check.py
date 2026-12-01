@@ -14,6 +14,7 @@ Checks:
   vault-exit     a cable ending inside a vault leaves it through a side or the top (way cables leave by the floor)
   vault-reenter  a cable crosses one vault's walls 3+ times (a conduit never leaves a vault and comes back)
   loose-end      a cable end touching no other cable and no block (0.5 ft)
+  off-line       an in-line block (closed / open pole switch, BLF) whose arm ends are not both on a cable
 --clouds a.json,b.json  ends within 15 ft of a sheet's red cloud are not loose (the drawing stops there)
 --accept accepted.json  reviewed items ([{"kind", "at", "why"}]) are listed apart, not counted
 Exit status 1 when anything is found (so a build script can stop on it).
@@ -138,6 +139,23 @@ for v in vaults:
         for end in (pts[0], pts[-1]):
             if inside(end) and hits and hits[0][0] != "bottom" and len(hits) == 1:
                 add("vault-exit", end, f"way cable leaves its vault by the {hits[0][0]}")
+# in-line blocks sit ON their cable and turn with it: both arm ends must land on a cable (Kevin, PD 6397 skewed)
+ARMS = {"SGL_SW_CL_POLE": 13.5, "SGL_SW_PO_OPEN": 8.0, "SGL_BLF": 5.0}
+def on_cable(p, tol=1.0):
+    r = (p[0] - tol, p[1] - tol, p[0] + tol, p[1] + tol)
+    for a, b, _l in segs_near(CG, r):
+        dx, dy = b[0] - a[0], b[1] - a[1]; L2 = dx * dx + dy * dy
+        t = 0 if L2 == 0 else max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2))
+        if math.dist(p, (a[0] + t * dx, a[1] + t * dy)) < tol: return True
+    return False
+for b in blocks:
+    L = ARMS.get(b.get("blockName"))
+    if not L or not in_win((b["position"]["x"], b["position"]["y"])): continue
+    th = math.radians(b.get("rotationDeg") or 0); sx = 1 if (b.get("scale") or {}).get("x", 1) >= 0 else -1
+    o = (b["position"]["x"], b["position"]["y"])
+    arms = [(o[0] + k * L * math.cos(th), o[1] + k * L * math.sin(th)) for k in (-1, 1)]
+    if not all(on_cable(p) for p in arms):
+        add("off-line", o, f"{b['blockName']} not on / not turned with its cable")
 # loose ends
 ends = [(pts[0], k) for k, pts in enumerate(cables)] + [(pts[-1], k) for k, pts in enumerate(cables) if k not in truncated]
 for p, k in ends:
@@ -186,7 +204,7 @@ if arg("--png"):
         r = ext(t); ax.add_patch(plt.Rectangle(r[:2], r[2] - r[0], r[3] - r[1], fill=False, ec="#999900", lw=0.4))
     for v in vaults: ax.add_patch(plt.Rectangle(v[:2], v[2] - v[0], v[3] - v[1], fill=False, ec="#aa8800", lw=0.8))
     colors = {"text-text": "red", "text-cable": "orange", "text-road": "gold", "text-block": "magenta", "text-vault": "purple",
-              "duplicate": "black", "vault-exit": "green", "vault-reenter": "darkgreen", "loose-end": "cyan"}
+              "duplicate": "black", "off-line": "blue", "vault-exit": "green", "vault-reenter": "darkgreen", "loose-end": "cyan"}
     for i in issues:
         ax.plot(*i["at"], "o", ms=9, mfc="none", mec=colors.get(i["kind"], "red"), mew=1.5)
     ax.set_xlim(w[0], w[2]); ax.set_ylim(w[1], w[3]); ax.set_aspect("equal")

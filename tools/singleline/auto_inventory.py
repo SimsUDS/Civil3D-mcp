@@ -78,7 +78,10 @@ red = [r for r in TX if r["fill"] == [1.0, 0.0, 0.0] and not CABLE_TXT.match(r["
 to_page = lambda p: (BX + (p[0] - AX) / S, BY + (p[1] - AY) / S)
 boxes = [{"c": to_page(b["c"]), "w": b["w"] / S, "h": b["h"] / S, "c_ref": b["c"]} for b in E["boxes"]]
 conds = [[to_page(p) for p in c["pts"]] for c in E["conductors"]]
-csegs = [(a, b) for c in conds for a, b in zip(c, c[1:]) if math.dist(a, b) > 0.2]
+# the short strokes of a pole switch's X are symbol lines, not the circuit: leave chains under 9 pt out when looking
+# for "the line" (PD 6397 took its angle from an X arm and sat skewed off the run)
+csegs = [(a, b) for c in conds if sum(math.dist(p, q) for p, q in zip(c, c[1:])) >= 9
+         for a, b in zip(c, c[1:]) if math.dist(a, b) > 0.2]
 def nearest_line(p, maxd):
     best = None
     for a, b in csegs:

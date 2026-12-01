@@ -158,7 +158,12 @@ for bx in INV["boxes"]:
 
 # ---- pole switches: switch on the line, its PD/PS circle 15 ft below (Ash), the pole at the switch
 for ps in INV["pole_switches"]:
-    lp = F(ps["line_ref"]); a_ = readable(-ps["line_dir"])
+    # sit ON the drawn circuit, turned with the segment it lands on (never with a stroke of the map's X symbol)
+    lp0 = F(ps["line_ref"])
+    seg = min(((a, b) for ci, ch in enumerate(CHg) if ci not in dropg for a, b in zip(ch, ch[1:]) if math.dist(a, b) > 1),
+              key=lambda sg: math.dist(lp0, nearest_on(lp0, *sg)))
+    lp = nearest_on(lp0, *seg)
+    a_ = readable(math.degrees(math.atan2(seg[1][1] - seg[0][1], seg[1][0] - seg[0][0])))
     ins("SGL_SW_CL_POLE" if ps["state"] == "closed" else "SGL_SW_PO_OPEN", *lp, rot=a_ % 360)
     kind, num = ps["name"].split()
     ins("SGL_PO_SW", lp[0], lp[1] - 15.0, attrs={"DEVICE_NUMBER": num, "POLE_NUMBER": ps["pole"] or ""},
