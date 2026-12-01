@@ -13,7 +13,7 @@ Output (all coordinates in reference-page points):
   streets / rr: grey street and dark rail segments clipped to the cloud
 """
 import sys, json, math, collections
-import pymupdf
+import pymupdf, collections
 
 pdf, pi, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 s, ax, ay, bx, by = 1.0, 0.0, 0.0, 0.0, 0.0
@@ -27,6 +27,14 @@ def col(g, k):
     c = g.get(k); return tuple(round(v, 2) for v in c) if c else None
 
 cloud = next(g for g in dr if col(g, 'color') == (0.86, 0.2, 0.15) and round(g.get('width') or 0) == 2)
+# Symbol scale k (2026-12-01, ASH 4KV overview sheet): small-scale sheets draw every symbol ~2.5-3.5x smaller and every
+# line as a 0.12 hairline, so line weight says nothing. k = this sheet's pole-circle size / a normal sheet's (3.7 pt);
+# all size limits scale by k, and with k < 0.8 cables are found by colour and chaining, not by line weight.
+_pc = sorted(g['rect'].width for g in dr if col(g, 'color') == (0, 0.58, 1) and g['type'] == 's' and abs(g['rect'].width - g['rect'].height) < 0.3 and g['rect'].width > 0.5)
+K = float(sys.argv[sys.argv.index('--sym') + 1]) if '--sym' in sys.argv else (round(_pc[len(_pc) // 2] / 3.7, 3) if _pc else 1.0)
+if 0.8 <= K <= 1.25: K = 1.0                 # a normal sheet: keep the tuned limits exactly
+ANYW = K < 0.8
+print(f"symbol scale k = {K}" + (" (cables by colour, any line weight)" if ANYW else ""))
 poly = [X((it[1].x, it[1].y)) for it in cloud['items']]
 def inside(pt):
     x, y = pt; c = False; n = len(poly)
@@ -69,7 +77,9 @@ def hop_of(g):
 
 cs = []; hops = []
 for g in dr:
-    if g['type'] == 's' and round(g.get('width') or 0, 2) == 1.2 and col(g, 'color') in ((0, 1, 0), (0, 0, 0)):
+    kinds_ = [it[0] for it in g['items']]
+    is_shape = (len(kinds_) == 1 and kinds_[0] in ('re', 'qu')) or (kinds_ and all(k_ == 'c' for k_ in kinds_) and len(kinds_) == 4)
+    if g['type'] == 's' and col(g, 'color') in ((0, 1, 0), (0, 0, 0)) and             (round(g.get('width') or 0, 2) == 1.2 or (ANYW and not is_shape and max(g['rect'].width, g['rect'].height) > 0.05)):
         h = hop_of(g)
         if h and inside(h['apex']):
             hops.append(h); cs.append((h['a'], h['b'])); continue
@@ -78,15 +88,24 @@ for g in dr:
 
 def chains(segs, tol):
     used = [False] * len(segs); res = []
+    G_ = collections.defaultdict(list)
+    for j_, (a_, b_) in enumerate(segs):
+        for p_ in (a_, b_): G_[(int(p_[0] // tol), int(p_[1] // tol))].append(j_)
+    def cand(tip):
+        out = set()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1): out.update(G_.get((int(tip[0] // tol) + dx, int(tip[1] // tol) + dy), ()))
+        return out
     for i in range(len(segs)):
         if used[i]: continue
         used[i] = True; ch = [segs[i][0], segs[i][1]]; cover = math.dist(*segs[i])
-        L0 = math.dist(*segs[i]); ticks = 1 if L0 < 1.0 * s else 0; dashes = 1 if L0 > 2.0 * s else 0
+        L0 = math.dist(*segs[i]); ticks = 1 if L0 < 1.0 * s * K else 0; dashes = 1 if L0 > 2.0 * s * K else 0
         for fwd in (True, False):
             while True:
                 tip = ch[-1] if fwd else ch[0]; prev = ch[-2] if fwd else ch[1]; best = None
-                for j, (a, b) in enumerate(segs):
+                for j in cand(tip):
                     if used[j]: continue
+                    a, b = segs[j]
                     for nr, o in ((a, b), (b, a)):
                         d = math.dist(nr, tip)
                         if d > tol: continue
@@ -98,7 +117,7 @@ def chains(segs, tol):
                         if best is None or score < best[0]: best = (score, j, nr, o)
                 if not best: break
                 _, j, nr, o = best; used[j] = True; cover += math.dist(nr, o)
-                Lj = math.dist(nr, o); ticks += Lj < 1.0 * s; dashes += Lj > 2.0 * s
+                Lj = math.dist(nr, o); ticks += Lj < 1.0 * s * K; dashes += Lj > 2.0 * s * K
                 if fwd: ch += ([nr, o] if math.dist(nr, tip) > 0.05 else [o])
                 else: ch[:0] = ([o, nr] if math.dist(nr, tip) > 0.05 else [o])
         L = sum(math.dist(ch[k], ch[k + 1]) for k in range(len(ch) - 1))
@@ -106,16 +125,16 @@ def chains(segs, tol):
     return res
 
 conductors = []
-for ch, cov, ticks, dashes in chains(cs, 2.6 * s):
+for ch, cov, ticks, dashes in chains(cs, 2.6 * s * K):
     L = sum(math.dist(ch[k], ch[k + 1]) for k in range(len(ch) - 1))
-    if L < 2: continue
+    if L < (2 if K >= 0.8 else 4.0 * s * K): continue
     conductors.append({'pts': ch, 'len': round(L, 1), 'cover': round(cov, 2), 'ug': cov < 0.93, 'ticks': ticks, 'dashes': dashes})
 
 poles = []
 for g in dr:
     if col(g, 'color') == (0, 0.58, 1) and g['type'] == 's':
         r = g['rect']
-        if 2.5 < r.width < 5 and 2.5 < r.height < 5:
+        if 2.5 * K < r.width < 5 * K and 2.5 * K < r.height < 5 * K:
             c = X((r.x0 + r.width / 2, r.y0 + r.height / 2))
             if inside(c) and not any(math.dist(c, p) < 1 for p in poles): poles.append(c)
 
@@ -123,15 +142,15 @@ dots = []
 for g in dr:
     if (col(g, 'fill') == (0, 0, 0) or col(g, 'color') == (0, 0, 0)) and len(g['items']) == 4 and all(it[0] == 'c' for it in g['items']):
         r = g['rect']
-        if 1.3 < r.width < 2.6 and 1.3 < r.height < 2.6:
+        if 1.3 * K < r.width < 2.6 * K and 1.3 * K < r.height < 2.6 * K:
             c = X(((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2))
             if inside(c): dots.append(c)
 
 boxes = []
 for g in dr:
-    if g['type'] == 's' and col(g, 'color') == (0, 0, 0) and round(g.get('width') or 0, 2) == 0.48 and len(g['items']) == 1 and g['items'][0][0] in ('re', 'qu'):
+    if g['type'] == 's' and col(g, 'color') == (0, 0, 0) and (round(g.get('width') or 0, 2) == 0.48 or ANYW) and len(g['items']) == 1 and g['items'][0][0] in ('re', 'qu'):
         r = g['rect']
-        if 3 < r.width < 14 and 3 < r.height < 14:
+        if 3 * K < r.width < 14 * K and 3 * K < r.height < 14 * K:
             q = g['items'][0][1]
             if g['items'][0][0] == 're':
                 pts = [X((q.x0, q.y0)), X((q.x1, q.y1))]
@@ -144,7 +163,7 @@ tris = []
 for g in dr:
     if g['type'] == 'f' and col(g, 'fill') in ((0, 0, 0), (0, 1, 0)) and len(g['items']) == 3 and all(it[0] == 'l' for it in g['items']):
         r = g['rect']
-        if 2 < max(r.width, r.height) < 7:
+        if 2 * K < max(r.width, r.height) < 7 * K:
             pts = [X((it[1].x, it[1].y)) for it in g['items']]
             c = (sum(p[0] for p in pts) / 3, sum(p[1] for p in pts) / 3)
             if inside(c): tris.append({'c': c, 'pts': pts, 'fill': col(g, 'fill')})

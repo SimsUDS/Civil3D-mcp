@@ -79,6 +79,17 @@ the floor; the vault's own box on a line above the switch is taken inside the va
 floor, nested; a way cable running to the vault's own box stays inside (the floor drops below it). Every page part
 uses it; do not lay out a vault by hand.
 
+## Stress test: ASH 4KV overview sheet (page 15), generic path only (2026-12-01)
+
+`generator/build_page.py <job> <query> <page.json>` draws one sheet with the generic page part alone. Small-scale
+sheets (page 15: scale bar 600 ft = 30.7 pt, symbols ~0.42x, every line a 0.12 hairline) need `--sym k`
+(auto from the pole-circle size) in extract_page.py / auto_inventory.py. Result against Ash's ASH 4KV:
+cables 342 runs / 37,100 ft vs 90 / 17,900; UG 297 vs 13; poles 9 vs 111; potheads 13 vs 19; boxes 4 vs 13;
+labels 79 vs 232; transformers, taps, LBE, BLF, FI, PME none vs 30; layout check 449 issues (439 loose ends).
+Weak points, in order: symbol outlines become cables when line weight carries no meaning; linetype from stroke
+coverage fails on hairline pieces; poles drawn only when their number reads; traced text (1/3 of lines read);
+the generic page part has no transformer / PME / BLF / LBE / tap / FI placement; no condensing of the layout.
+
 ## Core rules (details and reasons in docs/drafting-rules.md)
 
 - Cables end exactly on block terminals. Under 2.5 ft off, slide the block onto the line; never add a small jog.

@@ -37,32 +37,38 @@ def col(d, k):
 
 # raw primitives (page coordinates)
 D = page.get_drawings()
+# symbol scale (see extract_page.py): small-scale sheets draw symbols ~k times the normal size, all in hairlines
+_pc = sorted(d["rect"].width for d in D if d.get("color") and tuple(round(v, 2) for v in d["color"]) == (0, 0.58, 1)
+             and d["type"] == "s" and abs(d["rect"].width - d["rect"].height) < 0.3 and d["rect"].width > 0.5)
+K = round(_pc[len(_pc) // 2] / 3.7, 3) if _pc else 1.0
+if 0.8 <= K <= 1.25: K = 1.0
+ANYW = K < 0.8
 circles_small, circles_big, red_strokes, red_arrows, bars, rings = [], [], [], [], [], []
 for d in D:
     r = d["rect"]; kinds = [it[0] for it in d["items"]]
     c_ = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
     if d["type"] == "s" and kinds and all(k == "c" for k in kinds) and len(kinds) == 4 and col(d, "color") == (0, 0, 0):
-        if 0.4 < r.width < 1.4: circles_small.append((c_, r.width))
-        elif 5 < r.width < 22: circles_big.append((c_, r.width / 2))
+        if 0.4 * K < r.width < 1.4 * K: circles_small.append((c_, r.width))
+        elif 5 * K < r.width < 22 * K: circles_big.append((c_, r.width / 2))
     # pole-switch circles are drawn as 30-60 sided polygons
-    if d["type"] == "s" and col(d, "color") == (0, 0, 0) and kinds.count("l") >= 24 and 6 < r.width < 22 and abs(r.width - r.height) < 0.6:
+    if d["type"] == "s" and col(d, "color") == (0, 0, 0) and kinds.count("l") >= 24 and 6 * K < r.width < 22 * K and abs(r.width - r.height) < 0.6 * max(K, 0.5):
         pts = [(it[1].x, it[1].y) for it in d["items"] if it[0] == "l"]
         rr = [math.dist(p, c_) for p in pts]
         if max(rr) - min(rr) < 0.08 * r.width: circles_big.append((c_, r.width / 2))
-    if d["type"] == "s" and col(d, "color") == (1, 0, 0) and 0.7 < (d.get("width") or 0) < 1.3:
+    if d["type"] == "s" and col(d, "color") == (1, 0, 0) and (0.7 < (d.get("width") or 0) < 1.3 or ANYW):
         for it in d["items"]:
             if it[0] == "l": red_strokes.append(((it[1].x, it[1].y), (it[2].x, it[2].y)))
     # neutral ring markers along a run (green or black filled dots): the "wN" of OH3PHwN / OH1PHwN
-    if d["type"] in ("f", "fs") and col(d, "fill") in ((0, 1, 0), (0, 0, 0)) and kinds.count("c") >= 4 and             0.8 < r.width < 2.4 and abs(r.width - r.height) < 0.3:
+    if d["type"] in ("f", "fs") and col(d, "fill") in ((0, 1, 0), (0, 0, 0)) and kinds.count("c") >= 4 and             0.8 * K < r.width < 2.4 * K and abs(r.width - r.height) < 0.3:
         rings.append(c_)
     # ... or stroked rings in the cable colour, heavier than a switch's way circle (0.72 pt line vs 0.48)
-    if d["type"] == "s" and kinds == ["c"] * 4 and col(d, "color") in ((0, 1, 0), (0, 0, 0)) and             (d.get("width") or 0) >= 0.6 and 1.0 < r.width < 2.4 and abs(r.width - r.height) < 0.3:
+    if d["type"] == "s" and kinds == ["c"] * 4 and col(d, "color") in ((0, 1, 0), (0, 0, 0)) and             ((d.get("width") or 0) >= 0.6 or ANYW) and 1.0 * K < r.width < 2.4 * K and abs(r.width - r.height) < 0.3:
         rings.append(c_)
-    if d["type"] == "fs" and col(d, "fill") == (1, 0, 0) and 1.5 < max(r.width, r.height) < 5:   # arrows (letters are fill only)
+    if d["type"] == "fs" and col(d, "fill") == (1, 0, 0) and 1.5 * K < max(r.width, r.height) < 5 * K:   # arrows (letters are fill only)
         red_arrows.append(c_)
-    if d["type"] == "s" and col(d, "color") == (0, 0, 0) and (d.get("width") or 0) >= 0.9:
+    if d["type"] == "s" and col(d, "color") == (0, 0, 0) and ((d.get("width") or 0) >= 0.9 or ANYW):
         for it in d["items"]:
-            if it[0] == "l" and 1.0 < math.dist((it[1].x, it[1].y), (it[2].x, it[2].y)) < 6:
+            if it[0] == "l" and 1.0 * K < math.dist((it[1].x, it[1].y), (it[2].x, it[2].y)) < 6 * K:
                 bars.append(((it[1].x, it[1].y), (it[2].x, it[2].y)))
 # concentric duplicates (the map draws each way circle twice)
 ways = []
@@ -80,7 +86,7 @@ boxes = [{"c": to_page(b["c"]), "w": b["w"] / S, "h": b["h"] / S, "c_ref": b["c"
 conds = [[to_page(p) for p in c["pts"]] for c in E["conductors"]]
 # the short strokes of a pole switch's X are symbol lines, not the circuit: leave chains under 9 pt out when looking
 # for "the line" (PD 6397 took its angle from an X arm and sat skewed off the run)
-csegs = [(a, b) for c in conds if sum(math.dist(p, q) for p, q in zip(c, c[1:])) >= 9
+csegs = [(a, b) for c in conds if sum(math.dist(p, q) for p, q in zip(c, c[1:])) >= 9 * K
          for a, b in zip(c, c[1:]) if math.dist(a, b) > 0.2]
 def nearest_line(p, maxd):
     best = None
@@ -89,17 +95,17 @@ def nearest_line(p, maxd):
         if d < maxd and (best is None or d < best[0]): best = (d, q, a, b)
     return best
 
-inv = {"page": pi, "switches": [], "boxes": [], "pole_switches": [], "poles": [], "potheads": [], "ties": [],
+inv = {"k": K, "page": pi, "switches": [], "boxes": [], "pole_switches": [], "poles": [], "potheads": [], "ties": [],
        "transformers": [], "unmatched_labels": [], "rings_ref": []}
 used_boxes = set()
-def box_near(p, maxd=14, pred=lambda b: True):
+def box_near(p, maxd=14 * K, pred=lambda b: True):
     best = None
     for k, b in enumerate(boxes):
         if k in used_boxes or not pred(b): continue
         d = math.dist(p, b["c"])
         if d < maxd and (best is None or d < best[0]): best = (d, k)
     return best[1] if best else None
-def in_box(p, b, m=0.4): return abs(p[0] - b["c"][0]) <= b["w"] / 2 + m and abs(p[1] - b["c"][1]) <= b["h"] / 2 + m
+def in_box(p, b, m=0.4 * K): return abs(p[0] - b["c"][0]) <= b["w"] / 2 + m and abs(p[1] - b["c"][1]) <= b["h"] / 2 + m
 
 # 1. gear switches: boxes holding way circles; named by the nearest GS / OS label
 sw_labels = [r for r in black_all if re.fullmatch(r"(GS|OS)\d{4}", r["text"])]
@@ -107,22 +113,22 @@ for k, b in enumerate(boxes):
     w_in = sorted([c_ for c_, _w in ways if in_box(c_, b)], key=lambda q: q[0])
     if len(w_in) < 2: continue
     lab = min(sw_labels, key=lambda r: math.dist(r["c"], b["c"]), default=None)
-    if lab and math.dist(lab["c"], b["c"]) >= 25: lab = None
+    if lab and math.dist(lab["c"], b["c"]) >= 25 * K: lab = None
     name = lab["text"] if lab else None
     used_boxes.add(k)
     ties = {}
     for wi, wc in enumerate(w_in):
-        leg = [s for s in red_strokes if min(math.dist(wc, s[0]), math.dist(wc, s[1])) < 1.2]
+        leg = [s for s in red_strokes if min(math.dist(wc, s[0]), math.dist(wc, s[1])) < 1.2 * K]
         if leg:
             far = max((p for s in leg for p in s), key=lambda p: math.dist(p, wc))
             tn = min(red, key=lambda r: math.dist(r["c"], far), default=None)
-            ties[wi] = tn["text"] if tn and math.dist(tn["c"], far) < 30 else "TIE"
+            ties[wi] = tn["text"] if tn and math.dist(tn["c"], far) < 30 * K else "TIE"
     vlab = None
     if lab:   # a V# stacked with the switch's label (same label stack) is its vault
-        v = [r for r in black_all if re.fullmatch(r"V\d{7}", r["text"]) and abs(r["c"][0] - lab["c"][0]) < 8 and 0 < lab["c"][1] - r["c"][1] < 5]
+        v = [r for r in black_all if re.fullmatch(r"V\d{7}", r["text"]) and abs(r["c"][0] - lab["c"][0]) < 8 * K and 0 < lab["c"][1] - r["c"][1] < 5 * K]
         vlab = v[0]["text"] if v else None
     # RAG gear: the map writes R (A G) beside the way numbers; otherwise RAM
-    rag = any(("R" in r["text"].split() or r["text"] in ("RAG",)) and math.dist(r["c"], b["c"]) < 14 for r in black_all)
+    rag = any(("R" in r["text"].split() or r["text"] in ("RAG",)) and math.dist(r["c"], b["c"]) < 14 * K for r in black_all)
     inv["switches"].append({"name": name, "ways": len(w_in), "c_ref": ref(b["c"]), "w": b["w"] * S, "h": b["h"] * S,
                             "type": "RAG" if rag else "RAM",
                             "way_ref": [ref(q) for q in w_in], "ties": ties, "vault": vlab,
@@ -133,36 +139,36 @@ for c_, rad in circles_big:
     words = " ".join(r["text"] for r in sorted(t_in, key=lambda r: r["c"][1]))
     m = re.match(r"(PD|PS)\s*(\d{3,4})", words)
     if not m: continue
-    ln = nearest_line(c_, rad + 12)
+    ln = nearest_line(c_, rad + 12 * K)
     pt = ln[1] if ln else c_
     # closed: two short crossing strokes (an X) at the line point; open: a bar across the line or a break there
-    near_bars = [s for s in bars if sd(pt, *s)[0] < 2.0]
-    xarms = [cc for cc in conds if sum(math.dist(a, b) for a, b in zip(cc, cc[1:])) < 9 and
-             min(math.dist(p, pt) for p in cc) < 6]
+    near_bars = [s for s in bars if sd(pt, *s)[0] < 2.0 * K]
+    xarms = [cc for cc in conds if sum(math.dist(a, b) for a, b in zip(cc, cc[1:])) < 9 * K and
+             min(math.dist(p, pt) for p in cc) < 6 * K]
     state = "closed" if len(xarms) >= 2 else "open"          # closed: the X (two arms) across the line
     pole = min((r for r in black if re.fullmatch(r"\d{5,8}E", r["text"])), key=lambda r: math.dist(r["c"], c_), default=None)
     inv["pole_switches"].append({"name": f"{m.group(1)} {m.group(2)}", "circle_ref": ref(c_), "r": rad * S,
                                  "line_ref": ref(pt), "state": state,
                                  "line_dir": math.degrees(math.atan2(ln[3][1] - ln[2][1], ln[3][0] - ln[2][0])) if ln else 0,
-                                 "pole": pole["text"] if pole and math.dist(pole["c"], c_) < rad + 8 else None,
+                                 "pole": pole["text"] if pole and math.dist(pole["c"], c_) < rad + 8 * K else None,
                                  "x_arms": len(xarms)})
 # 3. structure boxes and vaults (V / M / X), transformers (P)
 for r in black:
     t = r["text"]
     if re.fullmatch(r"[VMX]\d{7}", t) and not any(s["vault"] == t for s in inv["switches"]):
-        k = box_near(r["c"], 14, lambda b: max(b["w"], b["h"]) < 12)
+        k = box_near(r["c"], 14 * K, lambda b: max(b["w"], b["h"]) < 12 * K)
         if k is None: inv["unmatched_labels"].append(t); continue
         used_boxes.add(k)
         inv["boxes"].append({"name": t, "c_ref": boxes[k]["c_ref"], "w": boxes[k]["w"] * S, "h": boxes[k]["h"] * S,
                              "label_ref": r["c_ref"]})
     elif re.fullmatch(r"V\d{7}", t):   # the vault of a switch: its own box on the line, if drawn
-        k = box_near(r["c"], 14, lambda b: max(b["w"], b["h"]) < 12)
+        k = box_near(r["c"], 14 * K, lambda b: max(b["w"], b["h"]) < 12 * K)
         if k is not None:
             used_boxes.add(k)
             inv["boxes"].append({"name": t, "c_ref": boxes[k]["c_ref"], "w": boxes[k]["w"] * S, "h": boxes[k]["h"] * S,
                                  "label_ref": r["c_ref"], "vault_of": next(s["name"] for s in inv["switches"] if s["vault"] == t)})
     elif re.fullmatch(r"P\d{7}", t):
-        k = box_near(r["c"], 14)
+        k = box_near(r["c"], 14 * K)
         inv["transformers"].append({"name": t, "c_ref": boxes[k]["c_ref"] if k is not None else r["c_ref"],
                                     "label_ref": r["c_ref"], "box": k is not None})
         if k is not None: used_boxes.add(k)
@@ -178,15 +184,15 @@ for r in black:
         p = next(p for p in inv["pole_switches"] if p["pole"] == r["text"])
         inv["poles"].append({"name": r["text"], "c_ref": p["line_ref"], "label_ref": r["c_ref"], "on": p["name"]}); continue
     ph = min((h for h in inv["potheads"]), key=lambda h: math.dist(ref(r["c"]), h["c_ref"]), default=None)
-    if ph and math.dist(r["c_ref"], ph["c_ref"]) < 12: ph.setdefault("labels", []).append(r["text"]); continue
-    ln = nearest_line(r["c"], 10)
+    if ph and math.dist(r["c_ref"], ph["c_ref"]) < 12 * K * S: ph.setdefault("labels", []).append(r["text"]); continue
+    ln = nearest_line(r["c"], 10 * K)
     if ln: inv["poles"].append({"name": r["text"], "c_ref": ref(ln[1]), "label_ref": r["c_ref"]})
     else: inv["unmatched_labels"].append(r["text"])
 # 6. ties drawn as red arrows at the end of a red run (pole-switch ties, cable ties)
 for a in red_arrows:
     if not inside(ref(a)): continue
     tn = min(red, key=lambda r: math.dist(r["c"], a), default=None)
-    inv["ties"].append({"arrow_ref": ref(a), "name": tn["text"] if tn and math.dist(tn["c"], a) < 30 else None})
+    inv["ties"].append({"arrow_ref": ref(a), "name": tn["text"] if tn and math.dist(tn["c"], a) < 30 * K else None})
 inv["rings_ref"] = [ref(c_) for c_ in rings if inside(ref(c_))]
 json.dump(inv, open(out, "w"), indent=1)
 print(f"switches {len(inv['switches'])}, boxes {len(inv['boxes'])}, pole switches {len(inv['pole_switches'])}, "
