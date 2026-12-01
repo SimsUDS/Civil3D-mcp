@@ -83,6 +83,36 @@ for d in D:
         if math.dist(b1, a2) < 0.05 and 0.6 * K < math.dist(a1, b1) < 3.2 * K and 0.6 * K < math.dist(a2, b2) < 3.2 * K                 and math.dist(a1, b2) > 0.4 * K: chevrons.append(b1)
     if d["type"] == "fs" and col(d, "fill") == (0, 0, 0) and kinds.count("l") + kinds.count("c") >= 8 and             3.5 * K < r.width < 6.5 * K and abs(r.width - r.height) < 0.3 * max(K, 0.5):
         dots1p.append(c_)
+# closed pole switches: an X = two short single strokes crossing near both their middles (any cable colour). On
+# hairline sheets the X is kept out of the conductors, and an open switch's two parallel bars ("| |") came out as two
+# short chains, so counting short chains read PD 0034 / PD 0010 closed and PD 0087 open (Ash: the reverse)
+_sing = []
+for d in D:
+    if d["type"] == "s" and col(d, "color") in ((0, 1, 0), (0, 0, 0)) and len(d["items"]) == 1 and d["items"][0][0] == "l":
+        a_, b_ = (d["items"][0][1].x, d["items"][0][1].y), (d["items"][0][2].x, d["items"][0][2].y)
+        if 1.2 * K < math.dist(a_, b_) < 10 * K: _sing.append((a_, b_))
+xcentres = []
+for i_, (p_, q_) in enumerate(_sing):
+    m_ = ((p_[0] + q_[0]) / 2, (p_[1] + q_[1]) / 2)
+    for r_, t_ in _sing[i_ + 1:]:
+        if math.dist(m_, ((r_[0] + t_[0]) / 2, (r_[1] + t_[1]) / 2)) > 6 * K: continue
+        dd = (q_[0] - p_[0]) * (t_[1] - r_[1]) - (q_[1] - p_[1]) * (t_[0] - r_[0])
+        if abs(dd) < 1e-9: continue
+        u = ((r_[0] - p_[0]) * (t_[1] - r_[1]) - (r_[1] - p_[1]) * (t_[0] - r_[0])) / dd
+        v = ((r_[0] - p_[0]) * (q_[1] - p_[1]) - (r_[1] - p_[1]) * (q_[0] - p_[0])) / dd
+        if 0.25 < u < 0.75 and 0.25 < v < 0.75: xcentres.append((p_[0] + u * (q_[0] - p_[0]), p_[1] + u * (q_[1] - p_[1])))
+# open pole switches: two short parallel strokes side by side ("| |") across a run
+barpairs = []
+for i_, (p_, q_) in enumerate(_sing):
+    L1 = math.dist(p_, q_); u1 = ((q_[0] - p_[0]) / L1, (q_[1] - p_[1]) / L1); m1 = ((p_[0] + q_[0]) / 2, (p_[1] + q_[1]) / 2)
+    for r_, t_ in _sing[i_ + 1:]:
+        L2 = math.dist(r_, t_); m2 = ((r_[0] + t_[0]) / 2, (r_[1] + t_[1]) / 2)
+        if not (0.2 * K < math.dist(m1, m2) < 4.5 * K) or abs(L1 - L2) > 0.3 * max(L1, L2): continue
+        u2 = ((t_[0] - r_[0]) / L2, (t_[1] - r_[1]) / L2)
+        if abs(u1[0] * u2[1] - u1[1] * u2[0]) > 0.1: continue           # not parallel
+        dm = ((m2[0] - m1[0]) / math.dist(m1, m2), (m2[1] - m1[1]) / math.dist(m1, m2))
+        if abs(dm[0] * u1[0] + dm[1] * u1[1]) > 0.3: continue           # side by side, not end to end
+        barpairs.append(((m1[0] + m2[0]) / 2, (m1[1] + m2[1]) / 2))
 # concentric duplicates (the map draws each way circle twice)
 ways = []
 for c_, w in circles_small:
@@ -158,12 +188,31 @@ for c_, rad in circles_big:
     m = re.match(r"(PD|PS)\s*(\d{3,4})", words)
     if not m: continue
     ln = nearest_line(c_, rad + 12 * K)
+    if ANYW:
+        # the switch is where its X or "| |" is drawn, not on whichever run passes nearest the circle (PD 0008's
+        # circle sits nearer the X5735794 row than the vertical run its bars cross)
+        # a single bar square across a run (PD 0021's open switch beside its red tie)
+        bars1 = []
+        for p_, q_ in _sing:
+            m_ = ((p_[0] + q_[0]) / 2, (p_[1] + q_[1]) / 2)
+            if math.dist(m_, c_) > rad + 14 * K: continue
+            ln_ = nearest_line(m_, 0.5 * K)
+            if not ln_: continue
+            a_, b_ = ln_[2], ln_[3]; La, Lb = math.dist(a_, b_), math.dist(p_, q_)
+            if La > 0 and abs(((b_[0] - a_[0]) * (q_[0] - p_[0]) + (b_[1] - a_[1]) * (q_[1] - p_[1])) / (La * Lb)) < 0.2: bars1.append(m_)
+        sym = min(xcentres + barpairs, key=lambda q: math.dist(q, c_), default=None)
+        if sym is None or math.dist(sym, c_) >= rad + 14 * K:
+            sym = min(bars1, key=lambda q: math.dist(q, c_), default=None)
+        if sym and math.dist(sym, c_) < rad + 14 * K:
+            ln2 = nearest_line(sym, 3 * K)
+            if ln2: ln = ln2
     pt = ln[1] if ln else c_
     # closed: two short crossing strokes (an X) at the line point; open: a bar across the line or a break there
     near_bars = [s for s in bars if sd(pt, *s)[0] < 2.0 * K]
     xarms = [cc for cc in conds if sum(math.dist(a, b) for a, b in zip(cc, cc[1:])) < 9 * K and
              min(math.dist(p, pt) for p in cc) < 6 * K]
-    state = "closed" if len(xarms) >= 2 else "open"          # closed: the X (two arms) across the line
+    if ANYW: state = "closed" if any(math.dist(xc, pt) < 8 * K for xc in xcentres) else "open"
+    else: state = "closed" if len(xarms) >= 2 else "open"          # closed: the X (two arms) across the line
     pole = min((r for r in black if re.fullmatch(r"\d{5,8}E", r["text"])), key=lambda r: math.dist(r["c"], c_), default=None)
     inv["pole_switches"].append({"name": f"{m.group(1)} {m.group(2)}", "circle_ref": ref(c_), "r": rad * S,
                                  "line_ref": ref(pt), "state": state,

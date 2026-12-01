@@ -15,7 +15,8 @@ Checks:
   vault-reenter  a cable crosses one vault's walls 3+ times (a conduit never leaves a vault and comes back)
   loose-end      a cable end touching no other cable and no block (0.5 ft)
   off-line       an in-line block (closed / open pole switch, BLF) whose arm ends are not both on a cable
---clouds a.json,b.json  ends within 15 ft of a sheet's red cloud are not loose (the drawing stops there)
+--clouds a.json,b.json  ends within 15 ft of a sheet's red cloud are not loose (the drawing stops there), nor
+                        ends where the sheet's own run ends (extract conductor ends there, nothing ahead in 60 ft)
 --accept accepted.json  reviewed items ([{"kind", "at", "why"}]) are listed apart, not counted
 Exit status 1 when anything is found (so a build script can stop on it).
 """
@@ -181,6 +182,29 @@ if arg("--clouds"):
             if math.dist(p, (a[0] + t * dx, a[1] + t * dy)) < 15: return True
         return False
     issues = [i for i in issues if not (i["kind"] == "loose-end" and near_cloud(i["at"]))]
+    # ... and an end where the map's own run ends: the extract has a conductor ending there and nothing of the
+    # cable carries on ahead of it within 60 ft (+-25 deg). Page 15: dead ends past the last pole or at a ring marker
+    XC = []
+    for f_ in arg("--clouds").split(","):
+        XC += [[T(p) for p in c["pts"]] for c in json.load(open(f_)).get("conductors", [])]
+    end_dir = {}
+    for k_, pts in enumerate(cables):
+        for e_, nb in ((pts[0], pts[1:3]), (pts[-1], pts[-2:-4:-1])):
+            q_ = next((x for x in nb if math.dist(x, e_) > 0.5), None)
+            if q_: L_ = math.dist(e_, q_); end_dir[(round(e_[0], 1), round(e_[1], 1))] = ((e_[0] - q_[0]) / L_, (e_[1] - q_[1]) / L_)
+    def map_run_ends(p):
+        if not any(min(math.dist(p, c[0]), math.dist(p, c[-1])) < 6 for c in XC): return False
+        u = end_dir.get((round(p[0], 1), round(p[1], 1)))
+        if not u: return False
+        for c in XC:
+            for a, b in zip(c, c[1:]):
+                for t in (0, 0.25, 0.5, 0.75, 1):
+                    x = (a[0] + t * (b[0] - a[0]) - p[0], a[1] + t * (b[1] - a[1]) - p[1]); d = math.hypot(*x)
+                    if 3 < d < 60 and (x[0] * u[0] + x[1] * u[1]) > d * math.cos(math.radians(25)): return False
+        return True
+    n_dead = sum(1 for i in issues if i["kind"] == "loose-end" and map_run_ends(i["at"]))
+    issues = [i for i in issues if not (i["kind"] == "loose-end" and map_run_ends(i["at"]))]
+    print(f"cable ends where the map's run ends (not loose): {n_dead}")
 # items reviewed and accepted, each with its reason (--accept accepted.json: [{"kind", "at", "why"}])
 accepted = []
 if arg("--accept"):

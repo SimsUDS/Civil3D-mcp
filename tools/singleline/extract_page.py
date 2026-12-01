@@ -118,6 +118,14 @@ if ANYW:
                     if f_[0] <= e[0]: continue
                     uv = _x(e[1], e[2], f_[1], f_[2])
                     if uv and 0.25 < uv[0] < 0.75 and 0.25 < uv[1] < 0.75: SYMBOL_STROKE.update((e[0], f_[0]))
+                    # an open pole switch's "| |": two equal parallel strokes side by side, close together
+                    L1, L2 = math.dist(e[1], e[2]), math.dist(f_[1], f_[2])
+                    m1 = ((e[1][0] + e[2][0]) / 2, (e[1][1] + e[2][1]) / 2); m2 = ((f_[1][0] + f_[2][0]) / 2, (f_[1][1] + f_[2][1]) / 2)
+                    dm = math.dist(m1, m2)
+                    if 0.2 * K < dm < 4.5 * K and abs(L1 - L2) < 0.3 * max(L1, L2):
+                        u1 = ((e[2][0] - e[1][0]) / L1, (e[2][1] - e[1][1]) / L1); u2 = ((f_[2][0] - f_[1][0]) / L2, (f_[2][1] - f_[1][1]) / L2)
+                        if abs(u1[0] * u2[1] - u1[1] * u2[0]) < 0.1 and abs(((m2[0] - m1[0]) * u1[0] + (m2[1] - m1[1]) * u1[1]) / dm) < 0.3:
+                            SYMBOL_STROKE.update((e[0], f_[0]))
     boxes_r = [g['rect'] for g in dr if g['type'] == 's' and col(g, 'color') == (0, 0, 0) and len(g['items']) == 1
                and g['items'][0][0] in ('re', 'qu') and 3 * K < g['rect'].width < 14 * K and 3 * K < g['rect'].height < 14 * K]
     for gi, g in enumerate(dr):
@@ -258,7 +266,16 @@ for g in dr:
     elif col(g, 'color') == (0.24, 0.26, 0.36):
         for a, b in segs_of(g): rr += clip(a, b)
 
-json.dump({'cloud': poly, 'dots': dots, 'hops': hops, 'conductors': conductors, 'poles': poles, 'boxes': boxes, 'triangles': tris,
+# the dots of a dotted UG run: zero-length strokes (round caps print a dot) in a cable colour. Not cable themselves;
+# the generator uses them to bridge the run's gaps (Kevin, page 15: V5476301's ". . ." left two loose ends)
+ugdots = []
+for g in dr:
+    if g['type'] == 's' and col(g, 'color') in ((0, 1, 0), (0, 0, 0)) and len(g['items']) == 1 and g['items'][0][0] == 'l':
+        it = g['items'][0]
+        if math.dist((it[1].x, it[1].y), (it[2].x, it[2].y)) < 0.05:
+            c = X((it[1].x, it[1].y))
+            if inside(c): ugdots.append(c)
+json.dump({'ugdots': ugdots, 'cloud': poly, 'dots': dots, 'hops': hops, 'conductors': conductors, 'poles': poles, 'boxes': boxes, 'triangles': tris,
            'labels': labels, 'streetnames': streetnames, 'streets': streets, 'rr': rr}, open(out, 'w'))
 print(f"hops {len(hops)}, conductors {len(conductors)} (ug {sum(c['ug'] for c in conductors)}), poles {len(poles)}, boxes {len(boxes)}, "
       f"triangles {len(tris)}, label clusters {len(labels)}, street names {len(streetnames)}, streets {len(streets)}, rr {len(rr)}")

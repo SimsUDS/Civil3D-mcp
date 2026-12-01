@@ -116,6 +116,20 @@ traced E reads as F): F -> E. Pole numbers: reach scales with the sheet (35 ft, 
 and one best overall assignment (scipy linear_sum_assignment), not nearest-first; on a vertical run the number
 goes beside the pole on the map's side. Page 15 v10: 80 pole numbers placed (86 of 90 numbers on the sheet match
 Ash; 4 are one digit off), none crossing a cable.
+Loose ends (page 15: 39 -> 6). Look at each one on the map first (crop sheet at full size), then fix the cause:
+- Pole switch state on hairline sheets comes from the symbol, not short chains: X (two short strokes crossing near
+  their middles) = SGL_SW_CL_POLE, "| |" or a single bar = SGL_SW_PO_OPEN (Ash: PD 0087/0083/PS 6367 closed, PD
+  0008/0010/0021/0034 open). The switch sits where its X / bars cross a run, not on the run nearest the PD circle.
+- The bars are symbol strokes: kept out of the cables (extract), and a straight piece crossing the switch square
+  to its line is dropped.
+- A run passing through a pothead is split at tip and tail; an end is never pulled onto a pothead its own run
+  already reaches (that made PD 0034's hairpin).
+- Dotted UG runs: the dots are zero-length strokes (extract "ugdots"); they and ring markers explain a gap.
+- layout_check --clouds also accepts an end where the sheet's own run ends (an extract conductor ends there and
+  nothing carries on within 60 ft ahead) and prints how many; confirm on the raw map, since an extract miss would
+  look the same.
+Left on page 15: two T-junctions on the 2.4KV line that stop ~8 ft short, the green "M" circle (no block yet),
+an S-curve symbol on the 1044319E row, and the dotted gap at V5476300.
 Weak points left: linetype from stroke coverage fails on hairline pieces;
 no condensing of the layout.
 

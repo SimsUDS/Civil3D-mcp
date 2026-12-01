@@ -38,9 +38,24 @@ for ch in CHg:
 _GAP_TXT = re.compile(r".*(JCN|CLP|CN|SL)$|#?\d+/\d+.*|#?\d+\s?[AC]$")
 GAP_HINTS = [F(r["c_ref"]) for r in PGT if r["fill"] == [0.0, 0.0, 0.0] and _GAP_TXT.fullmatch(r["text"]) and _in_cloud(r["c_ref"])]
 GAP_HINTS += [F(p) for p in PG.get("dots", [])] + [F(b["c_ref"]) for b in INV["boxes"]]
+GAP_HINTS += [F(p) for p in INV.get("rings_ref", [])]
+GAP_HINTS += [F(p) for p in PG.get("ugdots", [])]                           # zero-length dot strokes (extract_page)                       # ring markers along a dashed run
+# the dots of a dotted UG run (". . ." between a pothead arrow and its vault) come out as chains under 3 ft
+GAP_HINTS += [((ch[0][0] + ch[-1][0]) / 2, (ch[0][1] + ch[-1][1]) / 2) for ch in CHg
+              if len(ch) >= 2 and sum(math.dist(a, b) for a, b in zip(ch, ch[1:])) < 3.0]
 def _gap_explained(p, q):
     return any(_psd(h, p, q) < 5.0 for h in GAP_HINTS
                if min(p[0], q[0]) - 5 < h[0] < max(p[0], q[0]) + 5 and min(p[1], q[1]) - 5 < h[1] < max(p[1], q[1]) + 5)
+def _trim_backtracks(ch):
+    """drop end pieces that double back over the run (PD 0034: a 10 ft stub ran back toward the pothead, and the end
+    sweep then pulled it onto the pothead, leaving the switch arm loose)"""
+    for _ in range(3):
+        if len(ch) >= 3:
+            a, b, c = ch[-3], ch[-2], ch[-1]
+            if math.dist(b, c) < min(15.0, math.dist(a, b)) and                     (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) < -0.9 * math.dist(a, b) * math.dist(b, c): del ch[-1]
+        if len(ch) >= 3:
+            a, b, c = ch[2], ch[1], ch[0]
+            if math.dist(b, c) < min(15.0, math.dist(a, b)) and                     (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) < -0.9 * math.dist(a, b) * math.dist(b, c): del ch[0]
 alive = [True] * len(CHg)
 while True:
     best = None
@@ -67,6 +82,7 @@ while True:
     CHg[i] = a + b; alive[j] = False
     META[i] = {"gaps": META[i]["gaps"] + META[j]["gaps"] + 1, "ticks": META[i]["ticks"] + META[j]["ticks"],
                "ug": META[i]["ug"] or META[j]["ug"], "src": META[i]["src"] + META[j]["src"]}
+for ch in CHg: _trim_backtracks(ch)
 dropg = {i for i in range(len(CHg)) if not alive[i]}
 PSTAT["dash pieces joined"] = len(dropg)
 for ps in INV["pole_switches"]:
@@ -74,6 +90,10 @@ for ps in INV["pole_switches"]:
     for ci, ch in enumerate(CHg):
         L = sum(math.dist(a, b) for a, b in zip(ch, ch[1:]))
         if L < 30 and min(math.dist(p, lp) for p in ch) < 18: dropg.add(ci)
+        elif L < 45 and len(ch) == 2 and _psd(lp, ch[0], ch[1]) < 3.0:
+            # a straight piece crossing the switch point square to its line is the switch's own bar (PD 0021)
+            u_ = (math.cos(math.radians(-ps["line_dir"])), math.sin(math.radians(-ps["line_dir"])))
+            if abs(((ch[1][0] - ch[0][0]) * u_[0] + (ch[1][1] - ch[0][1]) * u_[1]) / max(L, 1e-9)) < 0.3: dropg.add(ci)
 for ci, ch in enumerate(CHg):
     if sum(math.dist(a, b) for a, b in zip(ch, ch[1:])) < 2.0: dropg.add(ci)
 
@@ -91,10 +111,32 @@ for h in INV["potheads"]:
     ang = math.degrees(math.atan2(uy * sgn, ux * sgn))
     tail = pothead(tp, ang)
     PH_G.append((tail, tp, ang, h.get("labels", [])))
+# a run that passes straight through a pothead (PD 0034: switch - pothead - UG on one chain) is split there: the
+# part before ends on the tip, the part after starts at the tail, as Ash draws it; nothing runs through the body
+def _chain_param(ch, p):
+    best, acc = None, 0.0
+    for k in range(len(ch) - 1):
+        q = nearest_on(p, ch[k], ch[k + 1]); d = math.dist(p, q); t = acc + math.dist(ch[k], q)
+        if best is None or d < best[0]: best = (d, t, k, q)
+        acc += math.dist(ch[k], ch[k + 1])
+    return best, acc
+for tail, tp, _a, _l in PH_G:
+    for ci in range(len(CHg)):
+        ch = CHg[ci]
+        if ci in dropg or len(ch) < 2: continue
+        (dt, st, kt, qt), Ltot = _chain_param(ch, tp)
+        (dl, sl, kl, ql), _L = _chain_param(ch, tail)
+        if dt > 2.0 or dl > 2.0 or min(st, sl) < 1.0 or max(st, sl) > Ltot - 1.0: continue
+        if st < sl: first, second = ch[:kt + 1] + [tp], [tail] + ch[kl + 1:]
+        else: first, second = ch[:kl + 1] + [tail], [tp] + ch[kt + 1:]
+        CHg[ci] = first; CHg.append(second); META.append(dict(META[ci])); PSTAT["runs split at a pothead"] += 1
+        break
 for ch in CHg:                                       # cable ends that stop short of / run past a pothead
     for end in (0, -1):
         if not PH_G: break
         q = min((e for t_, tp_, _a, _l in PH_G for e in (t_, tp_)), key=lambda e: math.dist(e, ch[end]))
+        # ... unless the run itself already reaches that point further along (it would double back to it)
+        if any(math.dist(q, nearest_on(q, u_, v_)) < 2.0 for u_, v_ in zip(ch[1:-1], ch[2:-1])) if len(ch) > 3 else False: continue
         if 0.05 < math.dist(q, ch[end]) < 20 and math.dist(q, ch[-1 if end == 0 else 0]) > 1: ch[end] = q
 PSTAT["potheads"] = len(PH_G)
 
