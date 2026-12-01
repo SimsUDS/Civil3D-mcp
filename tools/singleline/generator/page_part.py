@@ -31,6 +31,14 @@ for ch in CHg:
     for _ in range(2):
         if len(ch) >= 3 and math.dist(ch[0], ch[1]) < 3 and                 (ch[1][0] - ch[0][0]) * (ch[2][0] - ch[1][0]) + (ch[1][1] - ch[0][1]) * (ch[2][1] - ch[1][1]) < 0: del ch[0]
         if len(ch) >= 3 and math.dist(ch[-1], ch[-2]) < 3 and                 (ch[-1][0] - ch[-2][0]) * (ch[-2][0] - ch[-3][0]) + (ch[-1][1] - ch[-2][1]) * (ch[-2][1] - ch[-3][1]) < 0: del ch[-1]
+# Longer gaps are bridged only where the map explains the break (Kevin 2026-12-01, X5735795: 37 ft): a cable-size label
+# set in the line ("1/0 JCN"), UG dots along it, or a structure box sitting in it. Never just because two runs line up.
+_GAP_TXT = re.compile(r".*(JCN|CLP|CN|SL)$|#?\d+/\d+.*|#?\d+\s?[AC]$")
+GAP_HINTS = [F(r["c_ref"]) for r in PGT if r["fill"] == [0.0, 0.0, 0.0] and _GAP_TXT.fullmatch(r["text"]) and _in_cloud(r["c_ref"])]
+GAP_HINTS += [F(p) for p in PG.get("dots", [])] + [F(b["c_ref"]) for b in INV["boxes"]]
+def _gap_explained(p, q):
+    return any(_psd(h, p, q) < 5.0 for h in GAP_HINTS
+               if min(p[0], q[0]) - 5 < h[0] < max(p[0], q[0]) + 5 and min(p[1], q[1]) - 5 < h[1] < max(p[1], q[1]) + 5)
 alive = [True] * len(CHg)
 while True:
     best = None
@@ -42,15 +50,17 @@ while True:
                 if j == i or not alive[j] or len(CHg[j]) < 2: continue
                 for ej in (0, -1):
                     pj = CHg[j][ej]; g = math.dist(pi_, pj)
-                    if g > 13 or g < 0.05: continue
+                    if g > 45 or g < 0.05: continue
                     dj = _dir(CHg[j], ej)
                     gx, gy = (pj[0] - pi_[0]) / g, (pj[1] - pi_[1]) / g
                     aligned = di[0] * gx + di[1] * gy > 0.95 and -(dj[0] * gx + dj[1] * gy) > 0.95
+                    if g > 13 and not (aligned and di[0] * gx + di[1] * gy > 0.99 and _gap_explained(pi_, pj)): continue
                     touching = g < 2.5 and di[0] * -dj[0] + di[1] * -dj[1] > 0.9      # ends almost meeting, same direction
                     if (aligned or touching) and (best is None or g < best[0]):
                         best = (g, i, ei, j, ej)
     if not best: break
     g, i, ei, j, ej = best
+    if g > 13: PSTAT["long gaps bridged (label / dots / box in the gap)"] += 1
     a = CHg[i] if ei == -1 else CHg[i][::-1]; b = CHg[j] if ej == 0 else CHg[j][::-1]
     CHg[i] = a + b; alive[j] = False
     META[i] = {"gaps": META[i]["gaps"] + META[j]["gaps"] + 1, "ticks": META[i]["ticks"] + META[j]["ticks"],

@@ -103,8 +103,13 @@ Capacitor banks (Kevin): the red kVAR box (equipment # above, structure # below)
 SGL_CAPBANK, "Autometed/Switched/Fixed" from the letter: F = Fixed, A = Automatic, S = Switched (Ash 0036448 Fixed,
 0120851 Automatic). Insertion (the "A" tick) 20 ft beside the line point nearest the letter, the map's up/down side
 kept (max 16 ft), mirrored when the bank is right of the line; SingleLine leader to the line. Not yet: PMEs, BLFs, taps.
-Weak points left: linetype from stroke coverage fails on hairline pieces; traced text (1/3 of lines read);
-cables break ~15-20 ft at structure boxes (loose ends);
+Traced text: page 15's labels are a different, stair-stepped outline of the font, so crisp-font prototypes scored
+0.55-0.66 (X5735795's 3 read as "?"). Learn mode on the sheet + labelling each cluster by eye at full resolution (crop
+the contact sheet; at its shrunk size the shapes can't be told apart) added 210 traced prototypes: page 15 fully read
+120 -> 300 of 360 lines, pages 1 / 4 / 10 unchanged. Do this once per new traced sheet; skip (~) any shape you can't be
+sure of rather than guess. Gap bridge: collinear pieces of a run join across up to 45 ft only when a cable-size label,
+UG dots or a structure box sits in the gap (X5735795: the line breaks for "1/0 JCN"). Page 15 v8: 40 issues.
+Weak points left: linetype from stroke coverage fails on hairline pieces;
 no condensing of the layout.
 
 ## Core rules (details and reasons in docs/drafting-rules.md)
