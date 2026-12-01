@@ -6,6 +6,8 @@ import collections, re
 # PAGE = {"name", "extract", "text", "inventory", "layer", "ties": {tie name: layer}}
 PG = json.load(open(PAGE["extract"])); INV = json.load(open(PAGE["inventory"]))
 PGT = [r for r in json.load(open(PAGE["text"]))["lines"]]
+for _r in PGT:                                         # a pole number never ends in F: the reader's traced E (page 15)
+    if _r["fill"] == [0.0, 0.0, 0.0] and re.fullmatch(r"[\d?]{5,8}F", _r["text"]): _r["text"] = _r["text"][:-1] + "E"
 LY = PAGE["layer"]
 _cl = PG["cloud"]
 def _in_cloud(p):
@@ -200,14 +202,37 @@ for q0 in _PDF_POLES:
     q = best[1] if best and best[0] < 12 else q0
     if any(math.dist(q, p_) < 2 for p_ in POLES_G): continue
     POLES_G.append(q)
-pairs = sorted((math.dist(q, c_), i, t_) for i, q in enumerate(POLES_G) for t_, c_ in _nums if math.dist(q, c_) < 35)
+# How far a number may sit from its pole scales with the sheet: on a small-scale overview (symbols k ~0.42 of normal)
+# the map's labels stand 35-95 ft off their pole in drawing feet (page 15), against under 35 ft on the detail sheets.
+# One best overall assignment (least total distance), not nearest-first: with the wider reach a greedy pass lets one
+# number take its neighbour's pole.
+POLE_R = min(100.0, 35.0 / min(1.0, INV.get("k", 1.0)) * 1.2) if INV.get("k", 1.0) < 0.8 else 35.0
+pairs = sorted((math.dist(q, c_), i, t_) for i, q in enumerate(POLES_G) for t_, c_ in _nums if math.dist(q, c_) < POLE_R)
 _used_p, _used_t, POLE_NUM = set(), set(), {}
-for d_, i, t_ in pairs:
-    if i in _used_p or t_ in _used_t: continue
-    _used_p.add(i); _used_t.add(t_); POLE_NUM[i] = t_
+try:
+    import numpy as _np
+    from scipy.optimize import linear_sum_assignment as _lsa
+    _tl = [t_ for t_, _c in _nums]
+    _M = _np.full((len(POLES_G), len(_tl)), 1e6)
+    for d_, i, t_ in pairs: _M[i, _tl.index(t_)] = d_
+    for i, j in zip(*_lsa(_M)) if len(POLES_G) and len(_tl) else ():
+        if _M[i, j] < POLE_R: _used_p.add(i); _used_t.add(_tl[j]); POLE_NUM[i] = _tl[j]
+except ImportError:
+    for d_, i, t_ in pairs:
+        if i in _used_p or t_ in _used_t: continue
+        _used_p.add(i); _used_t.add(t_); POLE_NUM[i] = t_
 for i, q in enumerate(POLES_G):
     ins("SGL_PO_WD_JO_IN", *q); PSTAT["poles"] += 1
-    if i in POLE_NUM: tx(POLE_NUM[i], q[0], q[1] + 7.0); PSTAT["pole numbers placed"] += 1
+    if i in POLE_NUM:
+        # on a vertical run a number centred above the pole lies on the cable: set it beside the pole instead, on the
+        # side the map prints it (like the pothead numbers)
+        segs_ = [(a_, b_) for a_, b_ in _cs_live if _psd(q, a_, b_) < 1.0]
+        vert = any(abs(b_[1] - a_[1]) > 2 * abs(b_[0] - a_[0]) for a_, b_ in segs_)
+        if vert:
+            lab = next(c_ for t_, c_ in _nums if t_ == POLE_NUM[i]); sg = 1 if lab[0] >= q[0] else -1
+            tx(POLE_NUM[i], q[0] + sg * (4.0 + CW * len(POLE_NUM[i]) / 2), q[1]); PSTAT["pole numbers set beside (vertical run)"] += 1
+        else: tx(POLE_NUM[i], q[0], q[1] + 7.0)
+        PSTAT["pole numbers placed"] += 1
 PSTAT["pole numbers read but not placed"] = len({t_ for t_, _c in _nums} - _used_t)
 RISERS = set(); PH_LABELED = set()
 # pothead numbers beside the tail (Ash), the vertical ones beside, horizontal ones above

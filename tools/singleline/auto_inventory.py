@@ -175,6 +175,7 @@ _LOOK = str.maketrans("BOSIZ", "80512")
 for r in black:
     t = r["text"]
     if re.fullmatch(r"[VMXP][\dBOSIZ?]{7}", t): t = r["text"] = t[0] + t[1:].translate(_LOOK)
+    if re.fullmatch(r"[\d?]{5,8}F", t): t = r["text"] = t[:-1] + "E"      # pole numbers end in E (traced E reads as F)
     if re.fullmatch(r"[VMX][\d?]{7}", t) and not any(s["vault"] == t for s in inv["switches"]):
         k = box_near(r["c"], 14 * K, lambda b: max(b["w"], b["h"]) < 12 * K and not b["pad"])
         if k is None: inv["unmatched_labels"].append(t); continue

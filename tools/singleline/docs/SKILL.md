@@ -109,6 +109,13 @@ the contact sheet; at its shrunk size the shapes can't be told apart) added 210 
 120 -> 300 of 360 lines, pages 1 / 4 / 10 unchanged. Do this once per new traced sheet; skip (~) any shape you can't be
 sure of rather than guess. Gap bridge: collinear pieces of a run join across up to 45 ft only when a cable-size label,
 UG dots or a structure box sits in the gap (X5735795: the line breaks for "1/0 JCN"). Page 15 v8: 40 issues.
+Check a learned dictionary against a known answer before trusting it: scoring page 15's numbers against Ash's
+showed five traced prototypes (two 8s, two 6s, a 9) turning 0/3/6 into 8/9; dropping them gave 108 right / 5 wrong
+/ 12 "?" (was 96 / 20 / 7). A "?" is better than a confident wrong digit. A pole number never ends in F (the
+traced E reads as F): F -> E. Pole numbers: reach scales with the sheet (35 ft, up to 100 ft on k < 0.8 overviews)
+and one best overall assignment (scipy linear_sum_assignment), not nearest-first; on a vertical run the number
+goes beside the pole on the map's side. Page 15 v10: 80 pole numbers placed (86 of 90 numbers on the sheet match
+Ash; 4 are one digit off), none crossing a cable.
 Weak points left: linetype from stroke coverage fails on hairline pieces;
 no condensing of the layout.
 
