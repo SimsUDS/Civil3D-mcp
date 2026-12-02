@@ -47,9 +47,11 @@ for pg in sorted(map(int, reg), key=lambda p: (SHEETS[p][2], p)):
     wd = os.path.abspath(wd); cfg = {"page": pg, "name": f"{name} (page {pg})", "layer": layer, "extract": os.path.join(wd, f"p{pg}_extract.json"),
            "text": os.path.join(wd, f"p{pg}_text.json"), "inventory": os.path.join(wd, f"p{pg}_inventory.json"),
            "ties": {k: v for k, v in TIES.items() if v != layer}}
-    if idx:
-        cfg["covered_by"] = [json.load(open(os.path.join(wd, f"p{q}_extract.json")))["cloud"] for q in map(int, reg)
-                             if q in SHEETS and SHEETS[q][1] == layer and not SHEETS[q][2] and os.path.exists(os.path.join(wd, f"p{q}_extract.json"))]
+    # every sheet skips what earlier sheets of its circuit cover (detail sheets first, then the index sheets)
+    cfg["covered_by"] = [json.load(open(c_["extract"]))["cloud"] for c_ in pages if c_["layer"] == layer]
+    # an index sheet of a circuit that has detail sheets adds only its own green network and runs joined to it
+    # (Putter's index otherwise brought in the Gilbert-side circuits around it)
+    if idx and any(c_["layer"] == layer for c_ in pages) and float(reg[str(pg)].get("scale") or 0) > 1200: cfg["own_green_only"] = True
     pages.append(cfg)
 json.dump(pages, open(outp, "w"), indent=1)
 print(f"{len(pages)} sheets in {outp}")

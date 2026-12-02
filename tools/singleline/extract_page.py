@@ -42,6 +42,13 @@ def inside(pt):
         x1, y1 = poly[i]; x2, y2 = poly[(i + 1) % n]
         if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1: c = not c
     return c
+def near_cloud(pt, tol):
+    n = len(poly)
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]; dx, dy = b[0] - a[0], b[1] - a[1]; L2 = dx * dx + dy * dy or 1e-9
+        t = max(0, min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / L2))
+        if math.dist(pt, (a[0] + t * dx, a[1] + t * dy)) < tol: return True
+    return False
 def clip(a, b, step=0.5):
     L = math.dist(a, b); n = max(1, int(L / step)); res = []; cur = None
     for i in range(n + 1):
@@ -221,7 +228,9 @@ for g in dr:
             else:
                 pts = [X((pp.x, pp.y)) for pp in (q.ul, q.ur, q.lr, q.ll)]
             c = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
-            if inside(c): boxes.append({'c': c, 'w': r.width * s, 'h': r.height * s, 'quad': g['items'][0][0] == 'qu'})
+            # a vault on the red cloud line is still drawn (reviewer: GS4380, GS4379, GS0137, GS2812 sit on the cloud
+            # edge and were dropped, leaving their way cables hanging)
+            if inside(c) or near_cloud(c, 20 * s * K): boxes.append({'c': c, 'w': r.width * s, 'h': r.height * s, 'quad': g['items'][0][0] == 'qu'})
 
 tris = []
 for g in dr:

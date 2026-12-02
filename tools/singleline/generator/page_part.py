@@ -105,7 +105,8 @@ def _psd(p, a, b): return math.dist(p, nearest_on(p, a, b))
 CHg = [[F(p) for p in c["pts"]] for c in PG["conductors"]]
 # Dashed runs come out one chain per dash on some sheets (Richman's 6.8 pt dashes): join collinear pieces whose ends
 # are within 13 ft and point at each other. META keeps, per joined run, whether it had gaps (dashed) and its ticks.
-META = [{"gaps": 0, "gap_pts": [], "ticks": c.get("ticks", 0), "ug": c["ug"], "src": [ci]} for ci, c in enumerate(PG["conductors"])]
+META = [{"gaps": 0, "gap_pts": [], "ticks": c.get("ticks", 0), "ug": c["ug"], "src": [ci], "green": bool(c.get("green")),
+         "cover": c.get("cover", 1.0)} for ci, c in enumerate(PG["conductors"])]
 def _dir(ch, end):
     a, b = (ch[1], ch[0]) if end == 0 else (ch[-2], ch[-1])
     L = math.dist(a, b) or 1; return ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
@@ -164,7 +165,8 @@ while True:
     CHg[i] = a + b; alive[j] = False
     META[i] = {"gaps": META[i]["gaps"] + META[j]["gaps"] + 1, "ticks": META[i]["ticks"] + META[j]["ticks"],
                "gap_pts": META[i]["gap_pts"] + META[j]["gap_pts"] + [((a[-1][0] + b[0][0]) / 2, (a[-1][1] + b[0][1]) / 2)],
-               "ug": META[i]["ug"] or META[j]["ug"], "src": META[i]["src"] + META[j]["src"]}
+               "ug": META[i]["ug"] or META[j]["ug"], "src": META[i]["src"] + META[j]["src"],
+               "green": META[i].get("green") and META[j].get("green"), "cover": min(META[i].get("cover", 1), META[j].get("cover", 1))}
 for ch in CHg: _trim_backtracks(ch)
 dropg = {i for i in range(len(CHg)) if not alive[i]}
 PSTAT["dash pieces joined"] = len(dropg)
@@ -267,6 +269,25 @@ VAULT_OWN = set()                                     # structure boxes drawn as
 _CH_save, CH = CH, CHg                               # drop_to works on the global CH
 WAYX.setdefault("SGL_SW_2W_RAM", [3.54, 7.14])        # measured in Ash (GS4613)
 SW_G = {}
+# ---- PMEs (named PME / PMH box with ways) and junction bars (J###): their own blocks (block_conventions: PME_05 two
+# ways at (0,0)/(0,-16.31) r?, PME_09 three, PME_06 four; JBAR_3W / 4W legs at y -5.29). Labels: name over the P#.
+for pm in INV.get("pmes", []):
+    c = F(pm["c_ref"]); n_ = pm["ways"]
+    blk = {2: "SGL_PMH_PME_05", 3: "SGL_PMH_PME_09", 4: "SGL_PMH_PME_06"}.get(n_, "SGL_PMH_PME_09")
+    ins(blk, c[0] - 4.0, c[1] + 6.0, dyn={"Angle": 1.5707963267948966} if blk == "SGL_PMH_PME_05" else None)
+    p_lab = min((t for t in INV["transformers"] if t.get("name") and t.get("label_ref")),
+                key=lambda t: math.dist(F(t["label_ref"]), c), default=None)
+    _left_text(pm["name"], c[0] - 18.0, c[1] + 8.9)
+    if p_lab and math.dist(F(p_lab["label_ref"]), c) < 40:
+        _left_text(p_lab["name"], c[0] - 18.0, c[1] + 13.6); p_lab["kind"] = "on a PME"
+    PSTAT["PMEs"] += 1
+_jb = [sw for sw in INV["switches"] if sw.get("type") == "JBAR"]
+INV["switches"] = [sw for sw in INV["switches"] if sw.get("type") != "JBAR"]
+for jb in _jb:
+    c = F(jb["c_ref"]); n_ = max(3, min(4, jb["ways"]))
+    blk = f"SGL_JBAR_{n_}W"; span = 7.98 if n_ == 3 else 10.66
+    ins(blk, c[0] - span / 2, c[1] + 2.6)
+    tx(jb["name"], c[0], c[1] + 9.5); PSTAT["junction bars"] += 1
 for sw in INV["switches"]:
     name = f"SGL_SW_{sw['ways']}W_{sw['type']}"
     if name not in WAYX: PSTAT["switch type missing: " + name] += 1; continue
@@ -283,7 +304,9 @@ for sw in INV["switches"]:
     for k, tie in ties.items():
         words = [r["text"] for r in sorted((r for r in PGT if r["fill"] == [1.0, 0.0, 0.0]), key=lambda r: math.dist(r["c_ref"], sw["c_ref"]))[:4]
                  if not re.match(r"#?\d", r["text"]) and math.dist(r["c_ref"], sw["c_ref"]) < 40]
-        tie_draw[k] = (PAGE["ties"].get(tie, LY), [w for w in words if w == tie] + [w for w in words if w != tie][:1])
+        if tie not in PAGE["ties"]:                      # own circuit name or garbled: the nearest red word naming another circuit
+            tie = next((w for w in words if w in PAGE["ties"]), tie)
+        tie_draw[k] = (PAGE["ties"].get(tie, LY), [w for w in words if w == tie] + [w for w in words if w != tie and w not in PAGE["ties"]][:1])
     # cable ends that reach the body go to the nearest free way (by x), straight down out of the body
     hw, hh = sw["w"] / 2 + 3.0, sw["h"] / 2 + 3.0
     hits = []
@@ -334,6 +357,10 @@ for bx in INV["boxes"]:
 
 PS_PLACED = {}                                        # pole switch -> (line point, line angle, arm length)
 # ---- pole switches: switch on the line, its PD/PS circle 15 ft below (Ash), the pole at the switch
+try: DRAWN_PS
+except NameError: DRAWN_PS = set()
+INV["pole_switches"] = [ps for ps in INV["pole_switches"] if ps["name"] not in DRAWN_PS]   # PS 0906: Royer + Lawrence
+DRAWN_PS.update(ps["name"] for ps in INV["pole_switches"])
 for ps in INV["pole_switches"]:
     # sit ON the drawn circuit, turned with the segment it lands on (never with a stroke of the map's X symbol)
     lp0 = F(ps["line_ref"])
@@ -364,6 +391,7 @@ _cs_live = [(a_, b_) for ci, ch in enumerate(CHg) if ci not in dropg for a_, b_ 
 POLES_G = []
 for q0 in _PDF_POLES:
     if any(math.dist(q0, p_) < 15 for p_ in _ps_pts): continue
+    if any(x0 - 1 < q0[0] < x1 + 1 and y0 - 1 < q0[1] < y1 + 1 for _vn, x0, y0, x1, y1, *_r in VAULT_BOXES): continue
     best = min(((math.dist(q0, nearest_on(q0, a_, b_)), nearest_on(q0, a_, b_)) for a_, b_ in _cs_live), default=None)
     q = best[1] if best and best[0] < 12 else q0
     if any(math.dist(q, p_) < 2 for p_ in POLES_G): continue
@@ -508,7 +536,9 @@ for fi in INV.get("fis", []):
     if not fi.get("line_ref"): continue
     tip = F(fi["label_ref"]); c0 = F(fi["line_ref"])
     q = min((nearest_on(c0, u, v) for ci, ch in enumerate(CHg) if ci not in dropg for u, v in zip(ch, ch[1:])), key=lambda z: math.dist(z, c0))
-    ins("SGL_OH_FI", *tip, mirror=q[0] > tip[0], attrs={"STRUCTURE_NUMBER": "", "FI_NUMBER": fi["name"], "CURRENT_RATING": ""})
+    _rt = min((r for r in PGT if re.fullmatch(r"\d{2,4}A", r["text"]) and math.dist(F(r["c_ref"]), tip) < 25),
+              key=lambda r: math.dist(F(r["c_ref"]), tip), default=None)         # the map's amperage beside the FI (600A)
+    ins("SGL_OH_FI", *tip, mirror=q[0] > tip[0], attrs={"STRUCTURE_NUMBER": "", "FI_NUMBER": fi["name"], "CURRENT_RATING": _rt["text"] if _rt else ""})
     pl([tip, q], layer=SL); PSTAT["fault indicators"] += 1
 
 # ---- capacitor banks (Kevin 2026-12-01; Ash 0036448 / 0120851): the map's red kVAR box with its equipment number
@@ -545,6 +575,12 @@ for sb in INV.get("subs", []):
     c = F(sb["c_ref"])
     if any(math.dist(c, q) < 60 for q in DRAWN_SUBS): continue
     DRAWN_SUBS.append(c); ins("SGL_SUB_SOURCE", *c)
+    for ci, ch in enumerate(CHg):                    # feeders leave the sub: an end within 60 ft goes onto its edge
+        if ci in dropg or len(ch) < 2: continue
+        for end in (0, -1):
+            if 5.5 < math.dist(ch[end], c) < 60:
+                u_ = ((ch[end][0] - c[0]) / math.dist(ch[end], c), (ch[end][1] - c[1]) / math.dist(ch[end], c))
+                ch[end] = (c[0] + 5.0 * u_[0], c[1] + 5.0 * u_[1]); PSTAT["feeder ends taken to the substation"] += 1
     nm = [w for w in sb.get("words", []) if w != "SUB"][:1]
     for j, w in enumerate(nm + ["SUB"]): _left_text(w, c[0] + 5.72, c[1] + 9.89 - 4.88 * j)
     PSTAT["substations"] += 1
@@ -635,12 +671,18 @@ for ci, ch in enumerate(CHg):
     if ci in dropg: continue
     m_ = META[ci]
     nd = sum(1 for d in RING if min(_psd(d, a, b) for a, b in zip(ch, ch[1:])) < 4)
-    if nd >= 2:
+    _wayT = [t for _ip, terms_, _n in SW_G.values() for t in terms_]
+    if any(min(math.dist(ch[0], t), math.dist(ch[-1], t)) < 1.0 for t in _wayT):
+        lt = UG                                          # every cable off a gear-switch way is UG (Kevin's rule)
+    elif nd >= 2:
         # ring markers = an overhead run with neutral, never UG (reviewer, page 15: the rings break a hairline stroke,
         # so its coverage read as UG). Solid with rings OH3PHwN, dashed with rings OH1PHwN; gaps at a ring don't count
         real_gaps = sum(1 for g in m_.get("gap_pts", []) if not any(math.dist(g, r_) < 4 for r_ in RING))
         Lr = sum(math.dist(a, b) for a, b in zip(ch, ch[1:]))
-        lt = "SGL-OH1PHwN" if real_gaps >= max(2, Lr / 120) else "SGL-OH3PHwN"
+        # green (the sheet's 3-phase trunk) or solid stroke with rings = OH3PHwN; black dashed with rings = the
+        # single-phase taps / 2.4KV SL = OH1PHwN (reviewer: ASH 4KV had 0 OH1PHwN, Ash 35)
+        solid = m_.get("green") or (m_.get("cover", 1) >= 0.95 and real_gaps < max(2, Lr / 120))
+        lt = "SGL-OH3PHwN" if solid else "SGL-OH1PHwN"
     else:
         dashed = m_["gaps"] >= 2 or m_["ug"]
         if not dashed: lt = OH

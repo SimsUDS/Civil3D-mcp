@@ -7,7 +7,7 @@ drawing at S ft per point, so the shape (angles, bends, the Magnolia loop) follo
 Symbols are fixed-size template blocks COPIED from the template samples.
 Labels sit on top of the line; roads are 7 ft off the conductor on the other side.
 """
-import json, math, sys
+import json, math, sys, collections
 
 import os as _os
 OX, OY = map(float, _os.environ.get("SL_ORIGIN", "24600,14900").split(","))   # drawing-area origin (SL_ORIGIN env: the
@@ -77,7 +77,11 @@ def pl_hopped(pts, lt, layer, hops, others):
             if best is None: continue                                   # nothing to hop over any more
             side = (apex[0] - p[0]) * uy - (apex[1] - p[1]) * ux      # >0: apex right of travel
             here.append((best, 1.0 if side > 0 else -1.0))
-        for t, bg in sorted(here):
+        _ok = []
+        for t, bg in sorted(here):                   # one hop per crossing, never overlapping (reviewer: hops drawn 2-3 times)
+            if _ok and t - _ok[-1][0] < HOP + 1.0: continue
+            _ok.append((t, bg))
+        for t, bg in _ok:
             out.append((p[0] + ux * (t - HOP / 2), p[1] + uy * (t - HOP / 2))); bul[len(out) - 1] = bg
             out.append((p[0] + ux * (t + HOP / 2), p[1] + uy * (t + HOP / 2)))
         out.append(q)
@@ -281,6 +285,8 @@ def box(p, rot=0.0, d1=5.8, d2=7.5):
 def pothead(tip, ang_to_tip, fused=False):
     """Pothead with its tip (UG side) at `tip`, pointing in direction ang_to_tip (deg). Returns the OH-side point."""
     L = 16.1 if fused else 10.5
+    _sn = round(ang_to_tip / 90.0) * 90.0                 # square to the grid within 15 deg (reviewer: r169-r187 potheads)
+    if abs(((ang_to_tip - _sn) + 180) % 360 - 180) < 15: ang_to_tip = _sn
     a = math.radians(ang_to_tip)
     ins_pt = (tip[0] - L * math.cos(a), tip[1] - L * math.sin(a))
     ins("SGL_PH_FUSED" if fused else "SGL_PH", *ins_pt, rot=ang_to_tip)
@@ -1047,6 +1053,61 @@ top = max(p["y"] for c in cr if "points" in c for p in c["points"])
 cr.append({"type": "text", "layer": "MISC", "text": "%%UEXISTING SINGLE LINE", "position": {"x": OX + 300, "y": round(top + 40, 2)}, "height": 21.5845})
 
 erase = [e["handle"] for e in json.load(open(sys.argv[2]))["entities"]] if len(sys.argv) > 2 else []
+# hops between circuits too (reviewer: Royer / Richman / Berlin had 0 hops; a sheet only hopped its own runs): after
+# every sheet is merged, each crossing of two runs that has no hop yet gets one on the more horizontal run, bulging up
+# (horizontal) or left (vertical), chord HOP, never within 4 ft of a run end
+def _global_hops():
+    runs = [d for d in cr if d["type"] == "polyline" and d.get("layer", "").startswith("CIRCUIT")]
+    segs = []
+    for ri, d in enumerate(runs):
+        P_ = d["points"]
+        for k in range(len(P_) - 1):
+            if P_[k].get("bulge"): continue
+            a, b = (P_[k]["x"], P_[k]["y"]), (P_[k + 1]["x"], P_[k + 1]["y"])
+            if math.dist(a, b) > HOP + 2: segs.append((ri, k, a, b))
+    grid = collections.defaultdict(list)
+    for si, (ri, k, a, b) in enumerate(segs):
+        for gx in range(int(min(a[0], b[0]) // 60), int(max(a[0], b[0]) // 60) + 1):
+            for gy in range(int(min(a[1], b[1]) // 60), int(max(a[1], b[1]) // 60) + 1): grid[(gx, gy)].append(si)
+    adds = collections.defaultdict(list); seen = set()
+    for cell in grid.values():
+        for x_ in range(len(cell)):
+            for y_ in range(x_ + 1, len(cell)):
+                i, j = cell[x_], cell[y_]
+                if (i, j) in seen: continue
+                seen.add((i, j))
+                ri, ki, a, b = segs[i]; rj, kj, c, d2 = segs[j]
+                if ri == rj: continue
+                den = (b[0] - a[0]) * (d2[1] - c[1]) - (b[1] - a[1]) * (d2[0] - c[0])
+                if abs(den) < 1e-9: continue
+                u = ((c[0] - a[0]) * (d2[1] - c[1]) - (c[1] - a[1]) * (d2[0] - c[0])) / den
+                v = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den
+                if not (0 < u < 1 and 0 < v < 1): continue
+                x = (a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1]))
+                ends = [(runs[r]["points"][e]["x"], runs[r]["points"][e]["y"]) for r in (ri, rj) for e in (0, -1)]
+                if min(math.dist(x, e) for e in ends) < 4: continue
+                hi = abs(b[0] - a[0]) / math.dist(a, b) >= abs(d2[0] - c[0]) / math.dist(c, d2)
+                r_, k_, p, q = (ri, ki, a, b) if hi else (rj, kj, c, d2)
+                L = math.dist(p, q); t = math.dist(p, x)
+                if t < HOP / 2 + 0.5 or t > L - HOP / 2 - 0.5: continue
+                adds[(r_, k_)].append(t)
+    n = 0
+    for (r_, k_), ts in sorted(adds.items(), key=lambda z: (z[0][0], -z[0][1])):
+        d = runs[r_]; P_ = d["points"]; a = (P_[k_]["x"], P_[k_]["y"]); b = (P_[k_ + 1]["x"], P_[k_ + 1]["y"])
+        L = math.dist(a, b); ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        horiz = abs(ux) >= abs(uy)
+        apex = (0, 1) if horiz else (-1, 0)
+        bg = 1.0 if (apex[0] * uy - apex[1] * ux) > 0 else -1.0        # >0: apex right of travel (pl_hopped's rule)
+        new = []; last = -1e9
+        for t in sorted(ts):
+            if t - last < HOP + 1.0: continue
+            last = t
+            new += [{"x": round(a[0] + ux * (t - HOP / 2), 4), "y": round(a[1] + uy * (t - HOP / 2), 4), "bulge": bg},
+                    {"x": round(a[0] + ux * (t + HOP / 2), 4), "y": round(a[1] + uy * (t + HOP / 2), 4)}]; n += 1
+        d["points"] = P_[:k_ + 1] + new + P_[k_ + 1:]
+    print(f"hops added between runs after merging: {n}")
+_global_hops()
+
 # every label in Ash's text style: a copy of the template's Standard 3.2 text (6C79, left-aligned on its baseline,
 # like our creates) with its string, rotation, layer and colour edited; the create tool has no style field and the
 # drawing default (General) is ~18% wider than Ash's Standard (2.84 vs 2.41 ft a character; Kevin 2026-12-01)

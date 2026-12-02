@@ -41,6 +41,19 @@ def streets(pg):
             a, b = (it[1].x, it[1].y), (it[2].x, it[2].y); n = max(1, int(math.dist(a, b) / 1.0))
             pts += [(a[0] + k / n * (b[0] - a[0]), a[1] + k / n * (b[1] - a[1])) for k in range(n + 1)]
     return np.array(pts) if pts else np.zeros((0, 2))
+def sub_name(pg, c):
+    """the words printed beside a substation circle (FULLERTON / SUB, GILBERT / SUB)"""
+    ws = [r["text"] for r in TXT.get(pg, []) if r["fill"] == [0.0, 0.0, 0.0] and re.fullmatch(r"[A-Z]{4,}", r["text"])
+          and r["text"] != "SUB" and math.dist(r["c"], c) < 45]
+    return ws[0] if ws else None
+def cloud_pts(pg):
+    """the red cloud outline, page coordinates"""
+    P_ = []
+    for g in doc[pg - 1].get_drawings():
+        c = g.get("color")
+        if g["type"] == "s" and c and tuple(round(v, 2) for v in c) == (0.86, 0.2, 0.15):
+            for it in g["items"]: P_.append((it[1].x, it[1].y))
+    return np.array(P_) if P_ else np.zeros((0, 2))
 def sub(pg):
     best = None
     for g in doc[pg - 1].get_drawings():
@@ -68,6 +81,26 @@ def label_gap(pg, s, t):
     d = [np.linalg.norm(np.array(REF_NAMES[k]) - (np.array(p) * s + t)) for k, p in names(pg).items() if DEVRE.fullmatch(k) and k in REF_NAMES]
     return (float(np.median(d)), len(d)) if len(d) >= 3 else (None, len(d))
 SUB1 = sub(base)
+SUB1_NAME = sub_name(base, SUB1) if SUB1 is not None else None
+CIRC = {int(k): v for k, v in (x.split("=") for x in (arg("--circuits") or "").split(",") if x)}   # page=circuit layer
+CLOUDS = {}
+TILES = {int(k): v for k, v in (x.split("=") for x in (arg("--tiles") or "").split(",") if x)}   # page=A1 grid tile
+def tile_rc(t): return ord(t[0]) - ord("A"), int(t[1:])
+INDEX = {int(x) for x in (arg("--index") or "").split(",") if x}       # index sheets overlap their detail sheets by design                                       # placed sheets' cloud points in ref
+def overlap_frac(pg, s, t):
+    """share of this sheet's cloud area inside clouds of placed sheets of the same circuit (rasterized)"""
+    if pg not in CIRC or pg in INDEX: return 0.0
+    from matplotlib.path import Path as _P
+    C = cloud_pts(pg)
+    if len(C) < 10: return 0.0
+    Q = C * s + t; lo, hi = Q.min(0), Q.max(0)
+    xs, ys = np.meshgrid(np.linspace(lo[0], hi[0], 60), np.linspace(lo[1], hi[1], 60)); G = np.c_[xs.ravel(), ys.ravel()]
+    mine = _P(Q).contains_points(G)
+    if mine.sum() == 0: return 0.0
+    other = np.zeros(len(G), bool)
+    for q, Cq in CLOUDS.items():
+        if q != pg and q not in INDEX and CIRC.get(q) == CIRC[pg]: other |= _P(Cq).contains_points(G)
+    return float((mine & other).sum() / mine.sum())
 res = {base: {"to_ref": "1,0,0,0,0", "scale": s1, "score": 1.0, "start": "base"}}
 def icp_t(P, s, t, iters=25, tol0=30.0):
     tol = tol0
@@ -90,14 +123,29 @@ while todo:
         s = sc / s1
         starts = []
         sp = sub(pg)
-        if sp is not None and SUB1 is not None: starts.append(("substation", np.array(SUB1) - s * np.array(sp)))
+        # only the SAME substation is an anchor (reviewer: Putter A1's Gilbert Sub was laid onto Fullerton Sub)
+        if sp is not None and SUB1 is not None and sub_name(pg, sp) == SUB1_NAME:
+            starts.append(("substation", np.array(SUB1) - s * np.array(sp)))
         nm = [(t_, np.array(REF_NAMES[t_]) - s * np.array(p_)) for t_, p_ in names(pg).items() if t_ in REF_NAMES]
         # starts that agree with each other first: a shift many names point to is likely right
         nm.sort(key=lambda z: -sum(1 for w in nm if np.linalg.norm(w[1] - z[1]) < 25))
         starts += nm[:12]
+        # grid tiles (Putter A1 / B1 / B2 / B3): a placed neighbour tile, shifted one sheet over, with some slack
+        if pg in TILES:
+            r, c = tile_rc(TILES[pg]); W_, H_ = doc[pg - 1].rect.width, doc[pg - 1].rect.height
+            for q, Tq in list(placed.items()):
+                if q not in TILES or q == pg: continue
+                r2, c2 = tile_rc(TILES[q]); sq, tq = Tq
+                if abs(r - r2) + abs(c - c2) != 1: continue
+                for fx in (0.85, 0.92, 1.0):
+                    for fy in (0.85, 0.92, 1.0):
+                        # same page point of the neighbour, moved one tile; its frame starts where this one ends
+                        d = np.array([(c - c2) * W_ * fx, (r - r2) * H_ * fy]) * sq
+                        starts.append((f"tile beside {TILES[q]}", tq + d))
         best = None
         for why, t0 in starts:
             t, score = icp_t(P, s, t0)
+            if overlap_frac(pg, s, t) > 0.25: continue      # two detail sheets of one circuit share at most a seam
             g, n = label_gap(pg, s, t)
             if g is not None: score -= max(0.0, g - 8.0) / 40.0          # numbers disagree: likely one block off
             if why == "substation": score += 0.03                            # the substation is a true anchor
@@ -114,8 +162,10 @@ while todo:
         if sc2 > score: s, t, score = s2, t2, sc2
     B = P.mean(0); A = B * s + t
     res[pg] = {"to_ref": f"{s:.6g},{A[0]:.6g},{A[1]:.6g},{B[0]:.6g},{B[1]:.6g}", "scale": round(s * s1, 1), "score": round(score, 3), "start": why}
+    placed[pg] = (s, t)
     print(f"page {pg}: 1\" = {s * s1:.0f} ft, {score:.0%} of its streets on placed streets (start: {why})", flush=True)
     REF_PTS = np.vstack([REF_PTS, P * s + t]); tree = cKDTree(REF_PTS)
+    if len(cloud_pts(pg)): CLOUDS[pg] = cloud_pts(pg) * s + t
     for t_, p_ in names(pg).items(): REF_NAMES.setdefault(t_, tuple(np.array(p_) * s + t))
     todo.remove(pg)
 json.dump(res, open(out, "w"), indent=1)

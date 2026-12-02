@@ -176,14 +176,53 @@ def box_near(p, maxd=14 * K, pred=lambda b: True):
     return best[1] if best else None
 def in_box(p, b, m=0.4 * K): return abs(p[0] - b["c"][0]) <= b["w"] / 2 + m and abs(p[1] - b["c"][1]) <= b["h"] / 2 + m
 
-# 1. gear switches: boxes holding way circles; named by the nearest GS / OS label
-sw_labels = [r for r in black_all if re.fullmatch(r"(GS|OS)\d{4}", r["text"])]
+# 1. gear switches, junction bars and PMEs: boxes holding way circles, typed by the name printed with them. The name
+# sits in the label stack above the way numbers, often 30-60 pt off (Lawrence), so names and boxes are paired by one
+# best assignment (labels above the box preferred). A box with circles but no name is NOT a switch: it is a pad
+# (reviewer, Lawrence: 8 pads / PMEs had become SGL_SW_2W_RAM)
+sw_labels = []
+for r in black_all:
+    for w_ in r["text"].split():
+        if re.fullmatch(r"(GS|OS|BS)\d{4}|J\d{3}[A-Z]?|PM[EH]\d{4}", w_): sw_labels.append(dict(r, text=w_))
+_cand = [k for k, b in enumerate(boxes) if not b["pad"] and len([c_ for c_, _w in ways if in_box(c_, b)]) >= 2]
+_name_of = {}
+if _cand and sw_labels:
+    import numpy as _np
+    from scipy.optimize import linear_sum_assignment as _lsa
+    M = _np.full((len(_cand), len(sw_labels)), 1e6)
+    for i_, k in enumerate(_cand):
+        bc = boxes[k]["c"]
+        for j_, r in enumerate(sw_labels):
+            d = math.dist(r["c"], bc)
+            if d < 60 * K: M[i_, j_] = d + (0 if r["c"][1] < bc[1] else 15 * K)
+    for i_, j_ in zip(*_lsa(M)):
+        if M[i_, j_] < 1e6: _name_of[_cand[i_]] = sw_labels[j_]
+for k in _cand:
+    if k not in _name_of: boxes[k]["pad"] = True; boxes[k]["unnamed_ways"] = True   # a pad or 1P pad, not a switch
+# a GS / OS / BS name that was read always makes a switch (reviewer: GS4588 read but no switch): the nearest box below
+# it, even if its way circles did not read; ways then = cable ends meeting the box floor
+_used_names = {id(v) for v in _name_of.values()}
+for r in sw_labels:
+    if id(r) in _used_names or not re.fullmatch(r"(GS|OS|BS)\d{4}", r["text"]): continue
+    kk = min((k for k, b in enumerate(boxes) if k not in _name_of and 3 * K < max(b["w"], b["h"]) and math.dist(b["c"], r["c"]) < 60 * K),
+             key=lambda k: math.dist(boxes[k]["c"], r["c"]) + (0 if boxes[k]["c"][1] > r["c"][1] else 15 * K), default=None)
+    if kk is None: continue
+    b = boxes[kk]
+    fl = b["c"][1] + b["h"] / 2
+    ends = sorted({round(p[0], 1) for c in conds for p in (c[0], c[-1]) if abs(p[1] - fl) < 3 * K and abs(p[0] - b["c"][0]) < b["w"] / 2 + 1 * K})
+    if len(ends) < 2: continue
+    _name_of[kk] = r; b["pad"] = False
+    for x_ in ends: ways.append(((x_, fl - 0.8 * K), 0.6))      # synthetic way points on the floor
 for k, b in enumerate(boxes):
+    if k not in _name_of: continue
     w_in = sorted([c_ for c_, _w in ways if in_box(c_, b)], key=lambda q: q[0])
-    if len(w_in) < 2 or b["pad"]: continue           # a pad's fuse squiggle has little circles too (P5380415)
-    lab = min(sw_labels, key=lambda r: math.dist(r["c"], b["c"]), default=None)
-    if lab and math.dist(lab["c"], b["c"]) >= 25 * K: lab = None
-    name = lab["text"] if lab else None
+    lab = _name_of[k]
+    name = lab["text"]
+    if name.startswith("PM"):                       # a PME / PMH: its own block, typed by its way count
+        used_boxes.add(k)
+        inv.setdefault("pmes", []).append({"name": name, "ways": len(w_in), "c_ref": ref(b["c"]), "w": b["w"] * S, "h": b["h"] * S,
+                                           "way_ref": [ref(q) for q in w_in], "label_ref": ref(lab["c"])})
+        continue
     used_boxes.add(k)
     ties = {}
     for wi, wc in enumerate(w_in):
@@ -199,7 +238,7 @@ for k, b in enumerate(boxes):
     # RAG gear: the map writes R (A G) beside the way numbers; otherwise RAM
     rag = any(("R" in r["text"].split() or r["text"] in ("RAG",)) and math.dist(r["c"], b["c"]) < 14 * K for r in black_all)
     inv["switches"].append({"name": name, "ways": len(w_in), "c_ref": ref(b["c"]), "w": b["w"] * S, "h": b["h"] * S,
-                            "type": "RAG" if rag else "RAM",
+                            "type": "JBAR" if name.startswith("J") else ("RAG" if rag else "RAM"),
                             "way_ref": [ref(q) for q in w_in], "ties": ties, "vault": vlab,
                             "label_ref": ref(lab["c"]) if lab else None})
 # 2. pole switches: black circles holding PD / PS text
@@ -232,8 +271,11 @@ for c_, rad in circles_big:
     near_bars = [s for s in bars if sd(pt, *s)[0] < 2.0 * K]
     xarms = [cc for cc in conds if sum(math.dist(a, b) for a, b in zip(cc, cc[1:])) < 9 * K and
              min(math.dist(p, pt) for p in cc) < 6 * K]
-    if ANYW: state = "closed" if any(math.dist(xc, pt) < 8 * K for xc in xcentres) else "open"
-    else: state = "closed" if len(xarms) >= 2 else "open"          # closed: the X (two arms) across the line
+    # closed = an X (two short strokes crossing near their middles) at the switch; on any sheet (reviewer, Lawrence
+    # PS 0365 read open). Short chains only count on normal sheets and only when no bars lie across the line
+    if any(math.dist(xc, pt) < 8 * K for xc in xcentres): state = "closed"
+    elif ANYW: state = "open"
+    else: state = "closed" if len(xarms) >= 2 and not near_bars else "open"
     pole = min((r for r in black if re.fullmatch(r"\d{5,8}E", r["text"])), key=lambda r: math.dist(r["c"], c_), default=None)
     inv["pole_switches"].append({"name": f"{m.group(1)} {m.group(2)}", "circle_ref": ref(c_), "r": rad * S,
                                  "line_ref": ref(pt), "state": state,
@@ -272,7 +314,7 @@ for r in black:
         if k is not None: used_boxes.add(k)
 # 3b. symbols whose label did not read: still drawn, unnamed (the map draws them)
 for k, b in enumerate(boxes):
-    if k in used_boxes or not inside(b["c_ref"]): continue
+    if k in used_boxes: continue
     if b["pad"]:
         used_boxes.add(k); inv["transformers"].append({"name": "", "kind": "pad", "c_ref": b["c_ref"], "label_ref": None, "box": True, "elbows": b["elbows"]})
     elif max(b["w"], b["h"]) < 12 * K and nearest_line(b["c"], 1.5 * K):
