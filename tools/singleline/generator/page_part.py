@@ -658,7 +658,14 @@ for bf in INV.get("blfs", []):
     for t in terms:
         near = [z for z in _ends_near(t, 25) if math.dist(CHg[z[1]][z[2]], q) > 0.1]
         if near: _snap_end(near[0][1], near[0][2], t)
+    # its label stack as Ash prints it, left-aligned 7.5 ft left of the fuse: pole number, BF#, amperage
+    _near = sorted((r for r in PGT if r["fill"] == [0.0, 0.0, 0.0] and math.dist(F(r["c_ref"]), q) < 30), key=lambda r: math.dist(F(r["c_ref"]), q))
+    _bf = next((r["text"] for r in _near if re.fullmatch(r"BF\d{5}", r["text"])), "")
+    _amp = next((r["text"] for r in _near if re.fullmatch(r"\d{2,3}A", r["text"])), "")
+    _pole = next((r["text"] for r in _near if re.fullmatch(r"\d{5,8}E", r["text"])), "")
     ins("SGL_BLF", *q, rot=a_deg % 360, attrs={"STRUCTURE_NUM": "", "LINE_DEVICE": "", "FUSE_SIZE": ""})
+    for _t, _dy in ((_pole, -7.0), (_bf, -11.6), (_amp, -16.6)):
+        if _t: _left_text(_t, q[0] - 7.5, q[1] + _dy)
     PSTAT["line fuses (BLF)"] += 1
 
 # ---- fuses and ground taps hanging off the runs and ways (extract_symbols.py; the retired Lawrence pass, generic now):

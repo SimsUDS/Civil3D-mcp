@@ -119,8 +119,8 @@ for i_, (p_, q_) in enumerate(_sing):
 waves, meter_circles, small_waves = [], [], []
 for d in D:
     r = d["rect"]; kinds = [it[0] for it in d["items"]]; c_ = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
-    if d["type"] == "s" and col(d, "color") in ((0, 1, 0), (0, 0, 0)) and set(kinds) == {"l"} and len(kinds) >= 12:
-        lo, hi = sorted((r.width, r.height))
+    if d["type"] == "s" and col(d, "color") in ((0, 1, 0), (0, 0, 0)) and set(kinds) == {"l"} and len(kinds) >= 7:
+        lo, hi = sorted((r.width, r.height))            # detail sheets draw a half-wave in 8 pieces, overviews in 12+
         if 2.5 * K < hi < 4.5 * K and 0.8 * K < lo < 2.0 * K: waves.append(c_)
     # the small fuse wave beside a fused pothead's triangle: 6+ pieces, ~1.15k x 0.6k, clearly longer than tall
     if d["type"] == "s" and col(d, "color") in ((0, 1, 0), (0, 0, 0)) and set(kinds) == {"l"} and len(kinds) >= 6:
