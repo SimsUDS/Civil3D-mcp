@@ -317,7 +317,9 @@ for sw in INV["switches"]:
         for end in (0, -1):
             q = ch[end]; cs = F(sw["c_ref"])
             if abs(q[0] - cs[0]) <= hw * 3 and abs(q[1] - cs[1]) <= hh * 3: hits.append((q[0], ci, end))
-    free = [k for k in range(sw["ways"]) if k not in ties]
+    for k in sw.get("caps", []):                       # a grounded way: SGL_CAP r90 at its terminal (Ash J495 / GS0136)
+        if k < len(terms): ins("SGL_CAP", *terms[k], rot=90, dyn={"Angle1": 0}); PSTAT["caps"] += 1
+    free = [k for k in range(sw["ways"]) if k not in ties and k not in sw.get("caps", [])]
     n_drops0 = len(DROPS)
     wxr = [F(w)[0] for w in sw["way_ref"]]
     for xq, ci, end in sorted(hits):
@@ -689,6 +691,23 @@ for sy in _SYMS:
         u_ = (math.cos(math.radians(rot)), math.sin(math.radians(rot)))
         b = (a[0] + 3.25 * u_[0], a[1] + 3.25 * u_[1])
         ins("SGL_TRAN", *b, rot=rot); pl([a, b], UG, layer=LY); PSTAT["ground taps (TRAN)"] += 1
+
+# ---- taps (a slash across a branch on the map): Ash's TAP at the branch's junction end, turned along the branch.
+# TAP came in with the pasted Ash drawing (not in the template), so it is inserted by name at Ash's scale (40)
+for tp in INV.get("taps", []):
+    q0 = F(tp["c_ref"]); best = None
+    for ci, ch in enumerate(CHg):
+        if ci in dropg or len(ch) < 2: continue
+        if min(_psd(q0, a_, b_) for a_, b_ in zip(ch, ch[1:])) > 6: continue
+        for end, nb in ((0, 1), (-1, -2)):
+            d_ = math.dist(ch[end], q0)
+            if d_ < 25 and (best is None or d_ < best[0]): best = (d_, ch[end], ch[nb])
+    if not best: continue
+    _d, e_, nb_ = best
+    if any(nm_ == "TAP" and math.dist((x, y), e_) < 8 for nm_, x, y, *_r in INSERTS): continue
+    rot = math.degrees(math.atan2(nb_[1] - e_[1], nb_[0] - e_[0])) % 360
+    cr.append({"type": "insert", "blockName": "TAP", "layer": SL, "position": P(*e_), "rotationDeg": round(rot, 4), "scale": 40})
+    INSERTS.append(("TAP", e_[0], e_[1], rot, False, {})); PSTAT["taps"] += 1
 
 # ---- cables: linetype from the stroke pattern; solid runs with neutral ring markers are OH3PHwN (Ash Richman)
 # Hops at EVERY crossing of two runs (Ash: 157 hops, only 4 plain crossings). The more horizontal run takes the hop;

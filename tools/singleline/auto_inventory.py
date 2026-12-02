@@ -100,7 +100,10 @@ for i_, (p_, q_) in enumerate(_sing):
         if abs(dd) < 1e-9: continue
         u = ((r_[0] - p_[0]) * (t_[1] - r_[1]) - (r_[1] - p_[1]) * (t_[0] - r_[0])) / dd
         v = ((r_[0] - p_[0]) * (q_[1] - p_[1]) - (r_[1] - p_[1]) * (q_[0] - p_[0])) / dd
-        if 0.25 < u < 0.75 and 0.25 < v < 0.75: xcentres.append((p_[0] + u * (q_[0] - p_[0]), p_[1] + u * (q_[1] - p_[1])))
+        L1_, L2_ = math.dist(p_, q_), math.dist(r_, t_)
+        # an X has two arms of about the same length (a tap's slash across a short dash is not an X)
+        if 0.25 < u < 0.75 and 0.25 < v < 0.75 and max(L1_, L2_) < 1.6 * min(L1_, L2_):
+            xcentres.append((p_[0] + u * (q_[0] - p_[0]), p_[1] + u * (q_[1] - p_[1])))
 # open pole switches: two short parallel strokes side by side ("| |") across a run
 barpairs = []
 for i_, (p_, q_) in enumerate(_sing):
@@ -237,7 +240,15 @@ for k, b in enumerate(boxes):
         vlab = v[0]["text"] if v else None
     # RAG gear: the map writes R (A G) beside the way numbers; otherwise RAM
     rag = any(("R" in r["text"].split() or r["text"] in ("RAG",)) and math.dist(r["c"], b["c"]) < 14 * K for r in black_all)
-    inv["switches"].append({"name": name, "ways": len(w_in), "c_ref": ref(b["c"]), "w": b["w"] * S, "h": b["h"] * S,
+    # a ground mark (short bar 2-10 pt under a way, its stem up to the way) = SGL_CAP at that way (Ash J495 legs 2/3,
+    # GS0136 / GS5700 open ways)
+    _caps = []
+    for wi, wc in enumerate(w_in):
+        for p_, q_ in _sing:
+            if abs(q_[1] - p_[1]) > 0.15 * math.dist(p_, q_) or not (0.8 * K < math.dist(p_, q_) < 3.5 * K): continue
+            m_ = ((p_[0] + q_[0]) / 2, (p_[1] + q_[1]) / 2)
+            if abs(m_[0] - wc[0]) < 1.5 * K and 2 * K < m_[1] - wc[1] < 10 * K: _caps.append(wi); break
+    inv["switches"].append({"name": name, "ways": len(w_in), "c_ref": ref(b["c"]), "w": b["w"] * S, "h": b["h"] * S, "caps": _caps,
                             "type": "JBAR" if name.startswith("J") else ("RAG" if rag else "RAM"),
                             "way_ref": [ref(q) for q in w_in], "ties": ties, "vault": vlab,
                             "label_ref": ref(lab["c"]) if lab else None})
@@ -360,6 +371,29 @@ for d in D:
                  and math.dist(t["c"], c_) < r.width * 1.6 + 12 * K]
         inv["subs"].append({"_c": c_, "c_ref": ref(c_), "r": r.width / 2 * S, "words": [t["text"] for t in words][:3]})
 for x in inv["subs"]: x.pop("_c")
+# 3f. taps: a single short slash across a run at 20-70 deg (switch bars are square across, X arms come in crossing
+# pairs) = Ash's TAP at the branch's junction end (973428E, 1226158E, 1245970E)
+inv["taps"] = []
+_xarm = set()
+for i_, (p_, q_) in enumerate(_sing):
+    m1 = ((p_[0] + q_[0]) / 2, (p_[1] + q_[1]) / 2)
+    if any(math.dist(m1, xc) < 2 * K for xc in xcentres): _xarm.add(i_)
+for i_, (p_, q_) in enumerate(_sing):
+    if i_ in _xarm: continue
+    L_ = math.dist(p_, q_)
+    if not (1.5 * K < L_ < 5.5 * K): continue
+    m_ = ((p_[0] + q_[0]) / 2, (p_[1] + q_[1]) / 2)
+    if not inside(ref(m_)): continue
+    # any conductor piece, dashes included (the slash usually crosses a dashed branch in a gap between dashes)
+    ln = min(((sd(m_, a, b)[0], sd(m_, a, b)[1], a, b) for c in conds for a, b in zip(c, c[1:]) if math.dist(a, b) > 0.3),
+             key=lambda z: z[0], default=None)
+    if not ln or ln[0] > 1.5 * K: continue
+    a_, b_ = ln[2], ln[3]; La = math.dist(a_, b_)
+    if La < 0.5: continue
+    cs_ = abs(((b_[0] - a_[0]) * (q_[0] - p_[0]) + (b_[1] - a_[1]) * (q_[1] - p_[1])) / (La * L_))
+    if 0.34 < cs_ < 0.94 and not any(math.dist(m_, t_["_m"]) < 3 * K for t_ in inv["taps"]):
+        inv["taps"].append({"_m": m_, "c_ref": ref(m_), "line_ref": ref(ln[1])})
+for t_ in inv["taps"]: t_.pop("_m")
 # 4. potheads
 for ti, tr in enumerate(E["triangles"]):
     P3 = tr["pts"]; cen = (sum(p[0] for p in P3) / 3, sum(p[1] for p in P3) / 3)
@@ -392,7 +426,7 @@ inv["rings_ref"] = [ref(c_) for c_ in rings if inside(ref(c_))]
 json.dump(inv, open(out, "w"), indent=1)
 print(f"switches {len(inv['switches'])}, boxes {len(inv['boxes'])}, pole switches {len(inv['pole_switches'])}, "
       f"poles {len(inv['poles'])}, potheads {len(inv['potheads'])}, transformers {len(inv['transformers'])}, fis {len(inv['fis'])}, "
-      f"meters {len(inv['meters'])}, line fuses {len(inv['blfs'])}, "
+      f"meters {len(inv['meters'])}, line fuses {len(inv['blfs'])}, taps {len(inv['taps'])}, "
       f"tie arrows {len(inv['ties'])}, ring markers {len(inv['rings_ref'])}; unmatched labels: {inv['unmatched_labels']}")
 for s in inv["switches"]: print("  switch", s["name"], s["ways"], "ways, ties", s["ties"], "vault", s["vault"])
 for p in inv["pole_switches"]: print("  pole switch", p["name"], p["state"], "pole", p["pole"], "x arms", p["x_arms"])
