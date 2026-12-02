@@ -13,7 +13,7 @@ head = B.split("# =========================================================== su
 tail = B[B.index("# =========================================================== final sweep"):]
 tail = tail.replace('cr.append({"type": "text", "layer": "MISC", "text": "%%UEXISTING SINGLE LINE"', 'pass  # cr.append({"type": "text", "layer": "MISC", "text": "%%UEXISTING SINGLE LINE"', 1) \
     if False else tail
-L = open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/lawrence_part.py").read(); LT = ast.parse(L)
+L = open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/lawrence_part.py", encoding="utf-8").read(); LT = ast.parse(L)
 take_defs = {"drop_to", "on_conductor", "ash_street"}; take_assign = {"WAYX", "LINE_TEXT", "ASH_SUFFIX"}
 borrowed = "\n\n".join(ast.get_source_segment(L, n) for n in LT.body
                        if (isinstance(n, ast.FunctionDef) and n.name in take_defs)
@@ -28,5 +28,5 @@ DRAW_LAWRENCE = False
 '''
 cfg = json.load(open(sys.argv[3]))
 run = head + "\n" + glue + "\n" + borrowed + "\n" + f"PAGE = {cfg!r}\n" + \
-      open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/page_part.py").read() + "\n" + tail
+      open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/page_part.py", encoding="utf-8").read() + "\n" + tail
 exec(compile(run, "build_page", "exec"))

@@ -6,6 +6,8 @@ import collections, re
 # PAGE = {"name", "extract", "text", "inventory", "layer", "ties": {tie name: layer}}
 PG = json.load(open(PAGE["extract"])); INV = json.load(open(PAGE["inventory"]))
 PGT = [r for r in json.load(open(PAGE["text"]))["lines"]]
+for _r in PGT:                                         # phase labels: the reader gives Ø as O or ? (ABO, C?, BAO)
+    if _r["fill"] == [0.0, 0.0, 0.0] and re.fullmatch(r"[ABC]{1,2}[O?0]", _r["text"].strip()): _r["text"] = _r["text"].strip()[:-1] + "Ø"
 for _r in PGT:                                         # a pole number never ends in F: the reader's traced E (page 15)
     if _r["fill"] == [0.0, 0.0, 0.0] and re.fullmatch(r"[\d?]{5,8}F", _r["text"]): _r["text"] = _r["text"][:-1] + "E"
 LY = PAGE["layer"]
@@ -452,7 +454,16 @@ for ti in INV["ties"]:
     sg = 1 if (q[0] - lp[0]) * u[0] + (q[1] - lp[1]) * u[1] > 0 else -1          # which way the tie leaves
     d = (sg * u[0], sg * u[1])
     a0 = (lp[0] + arm * d[0], lp[1] + arm * d[1]); tip = (a0[0] + 31.2 * d[0], a0[1] + 31.2 * d[1])
+    _tn = ti["name"]
+    if _tn not in PAGE["ties"]:                          # garbled or own name: the nearest red word that names a circuit
+        _tn = next((r["text"] for r in sorted((r for r in PGT if r["fill"] == [1.0, 0.0, 0.0]), key=lambda r: math.dist(r["c_ref"], ti["arrow_ref"]))
+                    if r["text"] in PAGE["ties"] and math.dist(r["c_ref"], ti["arrow_ref"]) < 40), _tn)
+        ti = dict(ti, name=_tn)
     tl = PAGE["ties"].get(ti["name"], LY)
+    try: DRAWN_ARROWS
+    except NameError: DRAWN_ARROWS = []
+    if any(math.dist(a0, q) < 10 for q in DRAWN_ARROWS): continue        # one tie arrow per spot (GS1307 had three)
+    DRAWN_ARROWS.append(a0)
     ins("SGL_SYM_ARR_DC", *a0, rot=math.degrees(math.atan2(d[1], d[0])) % 360, layer=tl)
     words = sorted((r for r in PGT if r["fill"] == [1.0, 0.0, 0.0] and not CABLE_TXT.match(r["text"])
                     and math.dist(r["c_ref"], ti["arrow_ref"]) < 25), key=lambda r: r["c_ref"][1])
@@ -524,7 +535,7 @@ for tr in INV.get("transformers", []):
             snap = round(math.degrees(th) / 90) * 90
             if abs(math.degrees(th) - snap) < 20: th = math.radians(snap)
             edge = (c[0] + 4.8 * math.cos(th), c[1] + 4.8 * math.sin(th)); _snap_end(ne[1], ne[2], edge)
-            if tr.get("elbows", 0) > 0:
+            if True:                                     # every 1P dot entry has its elbow (Ash: 61 LBE for 37 dots)
                 lx, ly = 4.2, -4.4
                 ins("SGL_LBE", c[0] + lx * math.cos(th) - ly * math.sin(th), c[1] + lx * math.sin(th) + ly * math.cos(th),
                     rot=math.degrees(th) % 360); PSTAT["elbows"] += 1
@@ -636,6 +647,28 @@ for bf in INV.get("blfs", []):
         if near: _snap_end(near[0][1], near[0][2], t)
     ins("SGL_BLF", *q, rot=a_deg % 360, attrs={"STRUCTURE_NUM": "", "LINE_DEVICE": "", "FUSE_SIZE": ""})
     PSTAT["line fuses (BLF)"] += 1
+
+# ---- fuses and ground taps hanging off the runs and ways (extract_symbols.py; the retired Lawrence pass, generic now):
+# a fuse zig-zag = SGL_TRAN_FUSED at its attachment, turned the way it hangs (r270 = down; Ash V5091497, PME4619);
+# a bare ground tap = SGL_TRAN on a 3.25 ft UG stub (Ash J496 leg 3). Skipped where one is already within 30 ft.
+try: _SYMS = json.load(open(PAGE["symbols"]))["symbols"] if PAGE.get("symbols") else []
+except Exception: _SYMS = []
+_segs_all = [(u_, v_) for ci_, ch_ in enumerate(CHg) if ci_ not in dropg for u_, v_ in zip(ch_, ch_[1:])]
+for sy in _SYMS:
+    if sy["kind"] not in ("fuse", "tap") or not sy.get("attach") or not _segs_all: continue
+    if _COV and any(_in_poly(sy["attach"], c_) for c_ in _COV): continue
+    a0 = F(sy["attach"])
+    a = min((nearest_on(a0, u_, v_) for u_, v_ in _segs_all), key=lambda q: math.dist(q, a0))
+    if math.dist(a, a0) > 8: continue                   # not on this sheet's drawn runs
+    if any(r[0] in ("SGL_TRAN_FUSED", "SGL_TRAN") and math.dist(r[1:3], a) < 30 for r in INSERTS): continue
+    dx, dy = sy["dir"][0], -sy["dir"][1]
+    rot = round(math.degrees(math.atan2(dy, dx)) / 90) * 90 % 360
+    if sy["kind"] == "fuse":
+        ins("SGL_TRAN_FUSED", *a, rot=rot); PSTAT["fused taps (TRAN_FUSED)"] += 1
+    else:
+        u_ = (math.cos(math.radians(rot)), math.sin(math.radians(rot)))
+        b = (a[0] + 3.25 * u_[0], a[1] + 3.25 * u_[1])
+        ins("SGL_TRAN", *b, rot=rot); pl([a, b], UG, layer=LY); PSTAT["ground taps (TRAN)"] += 1
 
 # ---- cables: linetype from the stroke pattern; solid runs with neutral ring markers are OH3PHwN (Ash Richman)
 # Hops at EVERY crossing of two runs (Ash: 157 hops, only 4 plain crossings). The more horizontal run takes the hop;

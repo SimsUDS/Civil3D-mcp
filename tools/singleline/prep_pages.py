@@ -35,6 +35,8 @@ def prep(pg):
     tr = reg[str(pg)]["to_ref"]
     a = subprocess.run([sys.executable, os.path.join(TOOLS, "extract_page.py"), pdf, str(pg - 1), ef, "--to-ref", tr], capture_output=True, text=True)
     b = subprocess.run([sys.executable, os.path.join(TOOLS, "auto_inventory.py"), pdf, str(pg - 1), ef, tf, inf, "--to-ref", tr], capture_output=True, text=True)
+    sf = os.path.join(wd, f"p{pg}_symbols.json")              # fuse zig-zags, ground taps, chevrons (extract_symbols)
+    subprocess.run([sys.executable, os.path.join(TOOLS, "extract_symbols.py"), pdf, str(pg - 1), sf, "--to-ref", tr, "--cloud", ef], capture_output=True, text=True)
     last = lambda o: (o.stdout.strip().splitlines() or [o.stderr.strip()[-300:]])[-1]
     return pg, last(a), last(b)
 pgs = [p for p in sorted(map(int, reg)) if p in SHEETS and (not only or p in only)]
@@ -46,6 +48,7 @@ for pg in sorted(map(int, reg), key=lambda p: (SHEETS[p][2], p)):
     name, layer, idx = SHEETS[pg]
     wd = os.path.abspath(wd); cfg = {"page": pg, "name": f"{name} (page {pg})", "layer": layer, "extract": os.path.join(wd, f"p{pg}_extract.json"),
            "text": os.path.join(wd, f"p{pg}_text.json"), "inventory": os.path.join(wd, f"p{pg}_inventory.json"),
+           "symbols": os.path.join(wd, f"p{pg}_symbols.json"),
            "ties": {k: v for k, v in TIES.items() if v != layer}}
     # every sheet skips what earlier sheets of its circuit cover (detail sheets first, then the index sheets)
     cfg["covered_by"] = [json.load(open(c_["extract"]))["cloud"] for c_ in pages if c_["layer"] == layer]

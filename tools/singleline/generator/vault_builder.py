@@ -34,6 +34,10 @@ def compose_vault(block, ins_pt, terms, ties, gs_name=None, v_name=None, include
     if v_name: _left_text(v_name, x0 + 2.4, y1 + 1.7)
     for k, (layer, words) in ties.items():
         t = terms[k]
+        try: DRAWN_ARROWS
+        except NameError: globals()["DRAWN_ARROWS"] = []
+        if any(math.dist(t, q) < 10 for q in DRAWN_ARROWS): continue       # one tie arrow per way (sheets overlap)
+        DRAWN_ARROWS.append(t)
         ins("SGL_SYM_ARR_DC", *t, rot=270, layer=layer)
         TIE_SEGS.append((t, (t[0], t[1] - 31.2)))
         for j, w in enumerate(words): _left_text(w, t[0] - 5.9, y0 - 5.8 - 4.9 * j, layer=layer)

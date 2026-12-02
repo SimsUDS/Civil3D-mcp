@@ -11,7 +11,7 @@ import ast, json, sys
 B = open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/build_royer_v6.py").read()
 head = B.split("# =========================================================== substation and gear switch")[0]
 tail = B[B.index("# =========================================================== final sweep"):]
-L = open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/lawrence_part.py").read(); LT = ast.parse(L)
+L = open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/lawrence_part.py", encoding="utf-8").read(); LT = ast.parse(L)
 take_defs = {"drop_to", "on_conductor", "ash_street"}; take_assign = {"WAYX", "LINE_TEXT", "ASH_SUFFIX"}
 borrowed = "\n\n".join(ast.get_source_segment(L, n) for n in LT.body
                        if (isinstance(n, ast.FunctionDef) and n.name in take_defs)
@@ -24,7 +24,7 @@ def in_p1(p): return False
 def to10_ref(p): return p
 DRAW_LAWRENCE = False
 '''
-PP = open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/page_part.py").read()
+PP = open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/page_part.py", encoding="utf-8").read()
 pages = json.load(open(sys.argv[3]))
 body = ""
 for cfg in pages:
