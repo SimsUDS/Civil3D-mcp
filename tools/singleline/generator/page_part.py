@@ -9,6 +9,27 @@ PGT = [r for r in json.load(open(PAGE["text"]))["lines"]]
 for _r in PGT:                                         # a pole number never ends in F: the reader's traced E (page 15)
     if _r["fill"] == [0.0, 0.0, 0.0] and re.fullmatch(r"[\d?]{5,8}F", _r["text"]): _r["text"] = _r["text"][:-1] + "E"
 LY = PAGE["layer"]
+# An index sheet overlaps the detail sheets of its circuit: inside a detail sheet's cloud the detail sheet is drawn and
+# the index sheet adds nothing (PAGE["covered_by"]: those clouds, page-1 reference points)
+def _in_poly(p, poly):
+    x, y = p; c = False
+    for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1): c = not c
+    return c
+_COV = PAGE.get("covered_by", [])
+if _COV:
+    cov = lambda p: any(_in_poly(p, c_) for c_ in _COV)
+    PG["conductors"] = [c for c in PG["conductors"] if sum(cov(p) for p in c["pts"]) < 0.5 * len(c["pts"])]
+    for k in ("poles", "dots", "ugdots"): PG[k] = [p for p in PG.get(k, []) if not cov(p)]
+    PG["boxes"] = [b for b in PG["boxes"] if not cov(b["c"])]; PG["triangles"] = [t for t in PG["triangles"] if not cov(t["c"])]
+    PG["hops"] = [h for h in PG.get("hops", []) if not cov(h["a"])]
+    PG["streets"] = [sg for sg in PG["streets"] if not (cov(sg[0]) and cov(sg[1]))]
+    for k in ("switches", "boxes", "pole_switches", "poles", "potheads", "transformers", "fis", "meters", "blfs"):
+        INV[k] = [d for d in INV.get(k, []) if not cov(d.get("c_ref") or d.get("line_ref") or d.get("label_ref") or (0, 0))]
+    INV["ties"] = [d for d in INV["ties"] if not cov(d["arrow_ref"])]
+    INV["rings_ref"] = [p for p in INV.get("rings_ref", []) if not cov(p)]
+    PGT = [r for r in PGT if not cov(r["c_ref"])]
+    _cl_cov = True
 _cl = PG["cloud"]
 def _in_cloud(p):
     x, y = p; c = False
@@ -23,7 +44,7 @@ PSTAT = collections.Counter()
 CHg = [[F(p) for p in c["pts"]] for c in PG["conductors"]]
 # Dashed runs come out one chain per dash on some sheets (Richman's 6.8 pt dashes): join collinear pieces whose ends
 # are within 13 ft and point at each other. META keeps, per joined run, whether it had gaps (dashed) and its ticks.
-META = [{"gaps": 0, "ticks": c.get("ticks", 0), "ug": c["ug"], "src": [ci]} for ci, c in enumerate(PG["conductors"])]
+META = [{"gaps": 0, "gap_pts": [], "ticks": c.get("ticks", 0), "ug": c["ug"], "src": [ci]} for ci, c in enumerate(PG["conductors"])]
 def _dir(ch, end):
     a, b = (ch[1], ch[0]) if end == 0 else (ch[-2], ch[-1])
     L = math.dist(a, b) or 1; return ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
@@ -81,6 +102,7 @@ while True:
     a = CHg[i] if ei == -1 else CHg[i][::-1]; b = CHg[j] if ej == 0 else CHg[j][::-1]
     CHg[i] = a + b; alive[j] = False
     META[i] = {"gaps": META[i]["gaps"] + META[j]["gaps"] + 1, "ticks": META[i]["ticks"] + META[j]["ticks"],
+               "gap_pts": META[i]["gap_pts"] + META[j]["gap_pts"] + [((a[-1][0] + b[0][0]) / 2, (a[-1][1] + b[0][1]) / 2)],
                "ug": META[i]["ug"] or META[j]["ug"], "src": META[i]["src"] + META[j]["src"]}
 for ch in CHg: _trim_backtracks(ch)
 dropg = {i for i in range(len(CHg)) if not alive[i]}
@@ -146,7 +168,8 @@ for h in INV["potheads"]:
     sgn = 1 if pr[k] > (sum(pr) - pr[k]) / 2 else -1
     tp = (a[0] + ((P3[k][0] - a[0]) * ux + (P3[k][1] - a[1]) * uy) * ux, a[1] + ((P3[k][0] - a[0]) * ux + (P3[k][1] - a[1]) * uy) * uy)
     ang = math.degrees(math.atan2(uy * sgn, ux * sgn))
-    tail = pothead(tp, ang)
+    tail = pothead(tp, ang, fused=h.get("fused", False))
+    if h.get("fused"): PSTAT["fused potheads"] += 1
     PH_G.append((tail, tp, ang, h.get("labels", [])))
 # a run that passes straight through a pothead (PD 0034: switch - pothead - UG on one chain) is split there: the
 # part before ends on the tip, the part after starts at the tail, as Ash draws it; nothing runs through the body
@@ -260,7 +283,10 @@ for ps in INV["pole_switches"]:
     ins("SGL_SW_CL_POLE" if ps["state"] == "closed" else "SGL_SW_PO_OPEN", *lp, rot=a_ % 360)
     PS_PLACED[ps["name"]] = (lp, math.radians(a_), 13.5 if ps["state"] == "closed" else 8.0)
     kind, num = ps["name"].split()
-    ins("SGL_PO_SW", lp[0], lp[1] - 15.0, attrs={"DEVICE_NUMBER": num, "POLE_NUMBER": ps["pole"] or ""},
+    _cm = F(ps["circle_ref"]); _u = (math.cos(math.radians(a_)), math.sin(math.radians(a_))); _nv = (-_u[1], _u[0])
+    _sd = 1 if (_cm[0] - lp[0]) * _nv[0] + (_cm[1] - lp[1]) * _nv[1] >= 0 else -1
+    _cp = (lp[0] + _sd * 15.0 * _nv[0], lp[1] + _sd * 15.0 * _nv[1]) if abs(_u[1]) > 0.7 else (lp[0], lp[1] - 15.0)
+    ins("SGL_PO_SW", _cp[0], _cp[1], attrs={"DEVICE_NUMBER": num, "POLE_NUMBER": ps["pole"] or ""},
         dyn={"Visibility1": kind if kind in ("PD", "PS") else "PS"})
     PSTAT["pole switches"] += 1
 
@@ -450,6 +476,17 @@ for kv in [r for r in _red if re.fullmatch(r"\d{2,4}", r["text"])]:
         dyn={"Autometed/Switched/Fixed": _KIND[let["text"]]})
     pl([ip, conn], layer=SL); PSTAT["capacitor banks"] += 1
 
+# ---- substations (reviewer: FULLERTON SUB was not drawn): SGL_SUB_SOURCE at the map's purple circle, once across all
+# sheets; the name lines left-aligned 5.7 ft right of it, FULLERTON over SUB (Ash: 9.9 / 5.0 ft above the insertion)
+try: DRAWN_SUBS
+except NameError: DRAWN_SUBS = []
+for sb in INV.get("subs", []):
+    c = F(sb["c_ref"])
+    if any(math.dist(c, q) < 60 for q in DRAWN_SUBS): continue
+    DRAWN_SUBS.append(c); ins("SGL_SUB_SOURCE", *c)
+    nm = [w for w in sb.get("words", []) if w != "SUB"][:1]
+    for j, w in enumerate(nm + ["SUB"]): _left_text(w, c[0] + 5.72, c[1] + 9.89 - 4.88 * j)
+    PSTAT["substations"] += 1
 # ---- primary meters and line fuses (Kevin 2026-12-01: green "M" circle = SGL_PRI_MTR, S-curve = SGL_BLF)
 # SGL_PRI_MTR (Ash 4320785E, the same meter): r0; its circle is the block's right end (local centre ~(7.4, 0)), its fuse
 # squiggle runs left of it; the horizontal run ends at local (-7.95, 1.16), the run coming up from below at the
@@ -504,16 +541,50 @@ for bf in INV.get("blfs", []):
     PSTAT["line fuses (BLF)"] += 1
 
 # ---- cables: linetype from the stroke pattern; solid runs with neutral ring markers are OH3PHwN (Ash Richman)
+# Hops at EVERY crossing of two runs (Ash: 157 hops, only 4 plain crossings). The more horizontal run takes the hop;
+# a horizontal hop bulges up, a vertical one left (Ash 111/121 and 32/46); chord 5.33 ft (Kevin's reference B1F)
 _HOPS_G = [(F(h["a"]), F(h["b"]), F(h["apex"])) for h in PG.get("hops", [])]
+def _x_seg(p, q, r, t):
+    d = (q[0] - p[0]) * (t[1] - r[1]) - (q[1] - p[1]) * (t[0] - r[0])
+    if abs(d) < 1e-9: return None
+    u = ((r[0] - p[0]) * (t[1] - r[1]) - (r[1] - p[1]) * (t[0] - r[0])) / d
+    v = ((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / d
+    return (u, v) if 0 < u < 1 and 0 < v < 1 else None
+_live = [ci for ci in range(len(CHg)) if ci not in dropg and len(CHg[ci]) >= 2]
+for ii, ci in enumerate(_live):
+    for cj in _live[ii + 1:]:
+        for p, q in zip(CHg[ci], CHg[ci][1:]):
+            for r, t in zip(CHg[cj], CHg[cj][1:]):
+                uv = _x_seg(p, q, r, t)
+                if not uv: continue
+                L1, L2 = math.dist(p, q), math.dist(r, t)
+                x = (p[0] + uv[0] * (q[0] - p[0]), p[1] + uv[0] * (q[1] - p[1]))
+                # not at a run's end (T-junctions and terminals are joins, not crossings)
+                if min(math.dist(x, e_) for e_ in (CHg[ci][0], CHg[ci][-1], CHg[cj][0], CHg[cj][-1])) < 4: continue
+                h1, h2 = abs(q[0] - p[0]) / L1, abs(t[0] - r[0]) / L2
+                a_, b_ = (p, q) if h1 >= h2 else (r, t); La = math.dist(a_, b_)
+                u = ((b_[0] - a_[0]) / La, (b_[1] - a_[1]) / La)
+                horiz = abs(u[0]) >= abs(u[1])
+                apex = (x[0], x[1] + 3) if horiz else (x[0] - 3, x[1])
+                if any(math.dist(x, ((h[0][0] + h[1][0]) / 2, (h[0][1] + h[1][1]) / 2)) < 4 for h in _HOPS_G): continue
+                _HOPS_G.append(((x[0] - 2.67 * u[0], x[1] - 2.67 * u[1]), (x[0] + 2.67 * u[0], x[1] + 2.67 * u[1]), apex))
+                PSTAT["crossings hopped"] += 1
 RING = [F(p) for p in INV.get("rings_ref", [])] + [F(p) for p in PG.get("dots", [])]   # ring markers: inventory + extractor dots
 for ci, ch in enumerate(CHg):
     if ci in dropg: continue
     m_ = META[ci]
     nd = sum(1 for d in RING if min(_psd(d, a, b) for a, b in zip(ch, ch[1:])) < 4)
-    dashed = m_["gaps"] >= 2 or m_["ug"]
-    if not dashed: lt = "SGL-OH3PHwN" if nd >= 2 else OH
-    elif m_["ticks"] >= 2: lt = UG
-    else: lt = "SGL-OH1PHwN" if nd >= 3 else "SGL-OH1"
+    if nd >= 2:
+        # ring markers = an overhead run with neutral, never UG (reviewer, page 15: the rings break a hairline stroke,
+        # so its coverage read as UG). Solid with rings OH3PHwN, dashed with rings OH1PHwN; gaps at a ring don't count
+        real_gaps = sum(1 for g in m_.get("gap_pts", []) if not any(math.dist(g, r_) < 4 for r_ in RING))
+        Lr = sum(math.dist(a, b) for a, b in zip(ch, ch[1:]))
+        lt = "SGL-OH1PHwN" if real_gaps >= max(2, Lr / 120) else "SGL-OH3PHwN"
+    else:
+        dashed = m_["gaps"] >= 2 or m_["ug"]
+        if not dashed: lt = OH
+        elif m_["ticks"] >= 2: lt = UG
+        else: lt = "SGL-OH1"
     # hops where the map draws one (extract hops): a semicircle on this run centred on the run it jumps
     others = [(a_, b_) for cj, cg in enumerate(CHg) if cj != ci and cj not in dropg for a_, b_ in zip(cg, cg[1:])]
     n_before = len(cr)
@@ -540,14 +611,31 @@ for u, v in _drawn:
 def _on_drawn(p):
     return any(math.dist(p, nearest_on(p, u, v)) < 3.0 for u, v in _dg.get((int(p[0] // 20), int(p[1] // 20)), []))
 n_skip = 0
+_sts_new = []
 for a, b in _sts:
     m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
     if in_p1(to10_ref(m)) or (_on_drawn(a) and _on_drawn(b) and _on_drawn(m)): n_skip += 1; continue
-    pl([a, b], layer=SL, color=ROADCOLOR)
+    _sts_new.append((a, b))
 PSTAT["street pieces already drawn by another sheet"] = n_skip
+exec(open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/streets_generic.py").read())
+_lines = street_pass(_sts_new, [ch for ci, ch in enumerate(CHg) if ci not in dropg and len(ch) > 1])
+for ln in _lines: pl(ln, layer=SL, color=ROADCOLOR)
+PSTAT["street pieces in / lines out"] = f"{len(_sts_new)} / {len(_lines)}"
+import difflib as _dl
+try: _STREETS
+except NameError:
+    try: _STREETS = json.load(open(r"C:/civ3dmcp/jobs/Singleline/singleline_tools/street_names.json"))
+    except Exception: _STREETS = []
+def _snap_street(t):
+    t = " ".join(t.split()); k = t.replace(" ", "")
+    best = max(((_dl.SequenceMatcher(None, k, n.replace(" ", "")).ratio(), n) for n in _STREETS), default=(0, t))
+    if best[0] >= 0.86 and best[1] != t: PSTAT["street names corrected"] += 1; return best[1]
+    return t
 for r in PGT:
     if r["fill"] != [0.18, 0.18, 0.18] or not _in_cloud(r["c_ref"]) or in_p1(to10_ref(F(r["c_ref"]))): continue
-    tx(ash_street(r["text"]), *F(r["c_ref"]), readable(r["ang"]), color=ROADCOLOR); PSTAT["street names"] += 1
+    tx(ash_street(_snap_street(r["text"])), *F(r["c_ref"]), readable(r["ang"]), color=ROADCOLOR); PSTAT["street names"] += 1
+# street names snap to the names read the same way on 2+ sheets (singleline_tools/street_names.json): a one-off
+# misread (F VALFNCIA, LAWRENOE, WTRUSLOWAV) takes the confirmed spelling (reviewer, page 15)
 # ---- cable sizes on their run (the reader's text; the Lawrence on_conductor placer)
 _save = (CH, drop, EXTRA)
 CH, drop, EXTRA = CHg, dropg, []

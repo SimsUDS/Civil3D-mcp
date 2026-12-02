@@ -9,12 +9,14 @@ Labels sit on top of the line; roads are 7 ft off the conductor on the other sid
 """
 import json, math, sys
 
-OX, OY = 24600.0, 14900.0           # drawing-area origin (below the TEMPLATE frame)
+import os as _os
+OX, OY = map(float, _os.environ.get("SL_ORIGIN", "24600,14900").split(","))   # drawing-area origin (SL_ORIGIN env: the
+                                    # all-sheets build goes at 4600,14900, clear of the template frames and pasted Ash)
 PX0, PY0, S = 150.0, 290.0, 3.0     # PDF point origin and feet per PDF point
 C1, C2 = "CIRCUIT-1", "CIRCUIT-2"
 OH, UG = "SGL-OH3PH", "SGL-UG3PH"
 SL, ROADCOLOR = "SingleLine", 157
-H, CW, ROAD = 3.2, 2.8, 7.0          # CW: rendered width per character at 3.2 high (2.42 left labels off-centre)
+H, CW, ROAD = 3.2, 2.412, 7.0        # CW: width a character at 3.2 high in Ash's Standard style (labels are copies of it)
 DRAW_LAWRENCE = True
 
 cr, copies, edits = [], [], []
@@ -83,6 +85,9 @@ def pl_hopped(pts, lt, layer, hops, others):
     pl(out, lt, layer=layer, bulges=bul)
 
 def tx(s, cx, cy, rot=0, color=None, layer=SL):
+    # a string with an unread letter ("?") is never drawn as if it were read: it goes on NO-PLOT for review
+    # (reviewer, page 15: 19 such strings were placed)
+    if "?" in s: layer = "NO-PLOT"; color = None
     w = CW * len(s); a = math.radians(rot)
     ux, uy, vx, vy = math.cos(a), math.sin(a), -math.sin(a), math.cos(a)
     d = {"type": "text", "layer": layer, "text": s, "height": H, "rotationDeg": round(rot, 4),
@@ -249,7 +254,11 @@ def ins(name, x, y, rot=0.0, layer=SL, attrs=None, dyn=None, mirror=False):
     """mirror=True flips the block about the vertical through its insertion (Ash: x-scale -40), e.g. an FI pennant
     that points left; the copy keeps attribute text readable (MIRRTEXT 0)."""
     vis = (dyn or {}).get("Visibility1")
-    h = SRC.get((name, vis)) or SRC[name]
+    h = SRC.get((name, vis)) or SRC.get(name)
+    if h is None:                                    # any block the template holds (copied, like the others)
+        h = next((k for k, e in TPL.items() if e.get("blockName") == name), None)
+        if h is None: raise KeyError(f"{name}: not in the template drawing")
+        SRC[name] = h
     s = TPL[h]; assert s["blockName"] == name
     cid = f"b{len(copies)}"; t = P(x, y)
     copies.append({"id": cid, "handles": [h], "dx": round(t["x"] - s["position"]["x"], 4), "dy": round(t["y"] - s["position"]["y"], 4)})
@@ -1038,6 +1047,23 @@ top = max(p["y"] for c in cr if "points" in c for p in c["points"])
 cr.append({"type": "text", "layer": "MISC", "text": "%%UEXISTING SINGLE LINE", "position": {"x": OX + 300, "y": round(top + 40, 2)}, "height": 21.5845})
 
 erase = [e["handle"] for e in json.load(open(sys.argv[2]))["entities"]] if len(sys.argv) > 2 else []
+# every label in Ash's text style: a copy of the template's Standard 3.2 text (6C79, left-aligned on its baseline,
+# like our creates) with its string, rotation, layer and colour edited; the create tool has no style field and the
+# drawing default (General) is ~18% wider than Ash's Standard (2.84 vs 2.41 ft a character; Kevin 2026-12-01)
+TXT_SRC = "6C79"
+if TXT_SRC in TPL and TPL[TXT_SRC].get("style") == "Standard":
+    _s = TPL[TXT_SRC]; keep = []
+    for d in cr:
+        if d["type"] != "text" or abs(d.get("height", H) - 3.2) > 0.01: keep.append(d); continue
+        cid = f"t{len(copies)}"
+        copies.append({"id": cid, "handles": [TXT_SRC], "dx": round(d["position"]["x"] - _s["position"]["x"], 4),
+                       "dy": round(d["position"]["y"] - _s["position"]["y"], 4)})
+        e = {"ref": f"{cid}:{TXT_SRC}", "text": d["text"]}
+        if d.get("rotationDeg"): e["rotationDeg"] = d["rotationDeg"]
+        if d["layer"] != _s["layer"]: e["layer"] = d["layer"]
+        if d.get("colorIndex") is not None: e["colorIndex"] = d["colorIndex"]
+        edits.append(e)
+    cr = keep
 job = {"version": 1, "creates": cr, "copies": copies, "edits": edits, "erase": erase}
 json.dump(job, open(sys.argv[1], "w"), indent=1)
 xs = [p["x"] for c in cr if "points" in c for p in c["points"]]; ys = [p["y"] for c in cr if "points" in c for p in c["points"]]

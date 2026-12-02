@@ -116,12 +116,16 @@ for i_, (p_, q_) in enumerate(_sing):
 # half-wave strokes (one stroke of 12+ short pieces, ~3.4k x 1.4k): two end to end make the map's S-curve. Next to a
 # green "M" circle the S is the primary meter's fuse (SGL_PRI_MTR draws it); anywhere else it is a fuse on the line,
 # SGL_BLF (Kevin 2026-12-01, page 15)
-waves, meter_circles = [], []
+waves, meter_circles, small_waves = [], [], []
 for d in D:
     r = d["rect"]; kinds = [it[0] for it in d["items"]]; c_ = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
     if d["type"] == "s" and col(d, "color") in ((0, 1, 0), (0, 0, 0)) and set(kinds) == {"l"} and len(kinds) >= 12:
         lo, hi = sorted((r.width, r.height))
         if 2.5 * K < hi < 4.5 * K and 0.8 * K < lo < 2.0 * K: waves.append(c_)
+    # the small fuse wave beside a fused pothead's triangle: 6+ pieces, ~1.15k x 0.6k, clearly longer than tall
+    if d["type"] == "s" and col(d, "color") in ((0, 1, 0), (0, 0, 0)) and set(kinds) == {"l"} and len(kinds) >= 6:
+        lo, hi = sorted((r.width, r.height))
+        if 0.8 * K < hi < 1.7 * K and 0.3 * K < lo < 1.0 * K and hi > 1.3 * lo: small_waves.append(c_)
     if d["type"] in ("s", "fs") and col(d, "color") == (0, 1, 0) and kinds.count("l") >= 20 and             5 * K < r.width < 9 * K and abs(r.width - r.height) < 0.5 * max(K, 0.5):
         meter_circles.append((c_, r.width / 2))
 s_curves = []
@@ -134,6 +138,8 @@ for c_, w in circles_small:
     if not any(math.dist(c_, q) < 0.3 for q, _w in ways): ways.append((c_, w))
 
 lines = [r for r in TX if inside(r["c_ref"])]
+for r in TX:                                    # pole numbers end in E: the traced E reads as F (before anything uses them)
+    if r["fill"] == [0.0, 0.0, 0.0] and re.fullmatch(r"[\d?]{5,8}F", r["text"]): r["text"] = r["text"][:-1] + "E"
 black = [r for r in lines if r["fill"] == [0.0, 0.0, 0.0]]
 black_all = [r for r in TX if r["fill"] == [0.0, 0.0, 0.0]]          # names of devices sitting on the cloud's edge
 CABLE_TXT = re.compile(r"#?\d+(/\d+)?\s*(A|C|JCN|CLP|JCN C)$")
@@ -232,7 +238,7 @@ for c_, rad in circles_big:
     inv["pole_switches"].append({"name": f"{m.group(1)} {m.group(2)}", "circle_ref": ref(c_), "r": rad * S,
                                  "line_ref": ref(pt), "state": state,
                                  "line_dir": math.degrees(math.atan2(ln[3][1] - ln[2][1], ln[3][0] - ln[2][0])) if ln else 0,
-                                 "pole": pole["text"] if pole and math.dist(pole["c"], c_) < rad + 8 * K else None,
+                                 "pole": pole["text"] if pole and math.dist(pole["c"], c_) < rad + 12 * K else None,
                                  "x_arms": len(xarms)})
 # 3. structure boxes and vaults (V / M / X), transformers (P)
 _LOOK = str.maketrans("BOSIZ", "80512")
@@ -288,14 +294,31 @@ for c_, rad in meter_circles:
              and math.dist(r["c"], c_) < 18 * K and r["c"][1] > c_[1]]
     inv["meters"].append({"c_ref": ref(c_), "r": rad * S, "name": (num["text"][:-1] + "E") if num else "", "notes": notes,
                           "fuse_ref": next((ref(q) for q in s_curves if math.dist(q, c_) < rad + 6 * K), None)})
+_tri_c = [((sum(p[0] for p in t["pts"]) / 3), (sum(p[1] for p in t["pts"]) / 3)) for t in E["triangles"]]
+_tri_pg = [to_page(c) for c in _tri_c]
 for q in s_curves:
     if any(math.dist(q, c_) < rad + 6 * K for c_, rad in meter_circles) or not inside(ref(q)): continue
+    if any(math.dist(q, t_) < 7 * K for t_ in _tri_pg): continue              # a fused pothead's fuse, not a BLF
     ln = nearest_line(q, 3 * K)
     inv["blfs"].append({"c_ref": ref(q), "line_dir": math.degrees(math.atan2(ln[3][1] - ln[2][1], ln[3][0] - ln[2][0])) if ln else 0.0})
+# 3e. substations: the big purple circle, named by the words printed beside it (FULLERTON / SUB, GILBERT / SUB)
+inv["subs"] = []
+for d in D:
+    f_ = d.get("fill"); r = d["rect"]
+    if f_ and f_[0] > 0.6 and f_[1] < 0.1 and f_[2] > 0.9 and r.width > 9 * K and abs(r.width - r.height) < 1:
+        c_ = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
+        if not inside(ref(c_)) or any(math.dist(c_, x["_c"]) < 3 for x in inv["subs"]): continue
+        words = [t for t in sorted(TX, key=lambda t: t["c"][1]) if t["fill"] == [0.0, 0.0, 0.0] and re.fullmatch(r"[A-Z]{3,}", t["text"])
+                 and math.dist(t["c"], c_) < r.width * 1.6 + 12 * K]
+        inv["subs"].append({"_c": c_, "c_ref": ref(c_), "r": r.width / 2 * S, "words": [t["text"] for t in words][:3]})
+for x in inv["subs"]: x.pop("_c")
 # 4. potheads
 for ti, tr in enumerate(E["triangles"]):
     P3 = tr["pts"]; cen = (sum(p[0] for p in P3) / 3, sum(p[1] for p in P3) / 3)
-    inv["potheads"].append({"c_ref": cen, "pts_ref": P3})
+    cp = to_page(cen)
+    # a fuse wave beside the triangle = fused pothead (SGL_PH_FUSED; Ash 4925990E / 4925449E)
+    fused = sum(1 for w in small_waves if math.dist(cp, w) < 6 * K) >= 2 or any(math.dist(cp, w) < 7 * K for w in s_curves)
+    inv["potheads"].append({"c_ref": cen, "pts_ref": P3, "fused": fused})
 # 5. poles: a pole number on an overhead run, unless a pothead or pole switch claims it
 ps_poles = {p["pole"] for p in inv["pole_switches"] if p["pole"]}
 for r in black:
@@ -304,7 +327,11 @@ for r in black:
         p = next(p for p in inv["pole_switches"] if p["pole"] == r["text"])
         inv["poles"].append({"name": r["text"], "c_ref": p["line_ref"], "label_ref": r["c_ref"], "on": p["name"]}); continue
     ph = min((h for h in inv["potheads"]), key=lambda h: math.dist(ref(r["c"]), h["c_ref"]), default=None)
-    if ph and math.dist(r["c_ref"], ph["c_ref"]) < 12 * K * S: ph.setdefault("labels", []).append(r["text"]); continue
+    # a number goes to the pothead when the pothead is nearer than any pole the map draws (reviewer: 562666E)
+    near_pole = min((math.dist(r["c_ref"], q) for q in E.get("poles", [])), default=1e9)
+    if ph and (math.dist(r["c_ref"], ph["c_ref"]) < 12 * K * S or
+               (math.dist(r["c_ref"], ph["c_ref"]) < 30 * K * S and math.dist(r["c_ref"], ph["c_ref"]) < near_pole)):
+        ph.setdefault("labels", []).append(r["text"]); continue
     ln = nearest_line(r["c"], 10 * K)
     if ln: inv["poles"].append({"name": r["text"], "c_ref": ref(ln[1]), "label_ref": r["c_ref"]})
     else: inv["unmatched_labels"].append(r["text"])

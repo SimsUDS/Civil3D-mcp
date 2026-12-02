@@ -170,7 +170,8 @@ for p, k in ends:
 
 # cable ends at a sheet's red cloud are where the drawing stops, not loose (--clouds: extract_page.py outputs)
 if arg("--clouds"):
-    T = lambda p: (24600 + (p[0] - 150) * 3, 14900 - (p[1] - 290) * 3)
+    _ox, _oy = map(float, (arg("--origin") or "24600,14900").split(","))
+    T = lambda p: (_ox + (p[0] - 150) * 3, _oy - (p[1] - 290) * 3)
     edges = []
     for f_ in arg("--clouds").split(","):
         poly = [T(p) for p in json.load(open(f_))["cloud"]]
