@@ -136,17 +136,17 @@ if ANYW:
         r = g['rect']; m = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
         if any(b.x0 < m[0] < b.x1 and b.y0 < m[1] < b.y1 for b in boxes_r) and max(r.width, r.height) < 14 * K: SYMBOL_STROKE.add(gi)
     print(f"symbol strokes kept out of the cables: {len(SYMBOL_STROKE)}")
-cs = []; hops = []
+cs = []; hops = []; CS_GREEN = []
 for gi, g in enumerate(dr):
     if gi in SYMBOL_STROKE: continue
     kinds_ = [it[0] for it in g['items']]
     is_shape = (len(kinds_) == 1 and kinds_[0] in ('re', 'qu')) or (kinds_ and all(k_ == 'c' for k_ in kinds_) and len(kinds_) == 4)
     if g['type'] == 's' and col(g, 'color') in ((0, 1, 0), (0, 0, 0)) and             (round(g.get('width') or 0, 2) == 1.2 or (ANYW and not is_shape and max(g['rect'].width, g['rect'].height) > 0.05)):
-        h = hop_of(g)
+        h = hop_of(g); gr = col(g, 'color') == (0, 1, 0)
         if h and inside(h['apex']):
-            hops.append(h); cs.append((h['a'], h['b'])); continue
+            hops.append(h); cs.append((h['a'], h['b'])); CS_GREEN.append(gr); continue
         for a, b in segs_of(g):
-            if math.dist(a, b) > 0.01 and inside(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)): cs.append((a, b))
+            if math.dist(a, b) > 0.01 and inside(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)): cs.append((a, b)); CS_GREEN.append(gr)
 
 def chains(segs, tol):
     used = [False] * len(segs); res = []
@@ -186,11 +186,13 @@ def chains(segs, tol):
         res.append((ch, cover / L if L else 1, ticks, dashes))
     return res
 
+# green = the sheet's own circuit; black = other circuits (each drawn from its own sheet). Chained apart, never mixed.
 conductors = []
-for ch, cov, ticks, dashes in chains(cs, 2.6 * s * K):
-    L = sum(math.dist(ch[k], ch[k + 1]) for k in range(len(ch) - 1))
-    if L < (2 if K >= 0.8 else 4.0 * s * K): continue
-    conductors.append({'pts': ch, 'len': round(L, 1), 'cover': round(cov, 2), 'ug': cov < 0.93, 'ticks': ticks, 'dashes': dashes})
+for green in (True, False):
+    for ch, cov, ticks, dashes in chains([sg for sg, gg in zip(cs, CS_GREEN) if gg == green], 2.6 * s * K):
+        L = sum(math.dist(ch[k], ch[k + 1]) for k in range(len(ch) - 1))
+        if L < (2 if K >= 0.8 else 4.0 * s * K): continue
+        conductors.append({'pts': ch, 'len': round(L, 1), 'cover': round(cov, 2), 'ug': cov < 0.93, 'ticks': ticks, 'dashes': dashes, 'green': green})
 
 poles = []
 for g in dr:

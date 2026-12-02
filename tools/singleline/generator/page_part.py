@@ -37,8 +37,30 @@ def _in_cloud(p):
         if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1): c = not c
     return c
 F = lambda p: T(*p)                                   # page-1 reference point -> drawing feet
-def _psd(p, a, b): return math.dist(p, nearest_on(p, a, b))
 PSTAT = collections.Counter()
+# ---- only this sheet's own circuit (green on the map). Black runs are other circuits: each is drawn from its own
+# sheet (Ash draws every circuit once, on its own layer). Devices are kept when they sit on or by an own run.
+if any("green" in c for c in PG["conductors"]):
+    _own = [c for c in PG["conductors"] if c.get("green")]
+    PSTAT["other circuits' runs left to their own sheets"] = len(PG["conductors"]) - len(_own)
+    PG["conductors"] = _own
+    _own_segs = [(F(a), F(b)) for c in _own for a, b in zip(c["pts"], c["pts"][1:])]
+    _reach = 25.0 if INV.get("k", 1.0) >= 0.8 else 45.0
+    _og = collections.defaultdict(list)
+    for a, b in _own_segs:
+        for t_ in (0, 0.25, 0.5, 0.75, 1):
+            _og[(int((a[0] + t_ * (b[0] - a[0])) // 50), int((a[1] + t_ * (b[1] - a[1])) // 50))].append((a, b))
+    def _by_own(p_ref):
+        p = F(p_ref); gx, gy = int(p[0] // 50), int(p[1] // 50)
+        return any(math.dist(p, nearest_on(p, a, b)) < _reach for dx in (-1, 0, 1) for dy in (-1, 0, 1) for a, b in _og.get((gx + dx, gy + dy), ()))
+    for k in ("switches", "boxes", "pole_switches", "potheads", "transformers", "fis", "meters", "blfs"):
+        n0 = len(INV.get(k, []))
+        INV[k] = [d for d in INV.get(k, []) if _by_own(d.get("line_ref") or d.get("c_ref") or d.get("label_ref"))]
+        PSTAT[f"{k} on other circuits"] = n0 - len(INV[k])
+    PG["poles"] = [p for p in PG.get("poles", []) if _by_own(p)]
+    PG["triangles"] = [t for t in PG["triangles"] if _by_own(t["c"])]
+    INV["ties"] = [t for t in INV["ties"] if _by_own(t["arrow_ref"])]
+def _psd(p, a, b): return math.dist(p, nearest_on(p, a, b))
 
 # ---- conductors (page geometry); the short strokes of a pole switch's X are symbol lines, not cable
 CHg = [[F(p) for p in c["pts"]] for c in PG["conductors"]]
