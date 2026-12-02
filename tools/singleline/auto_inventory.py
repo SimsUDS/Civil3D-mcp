@@ -312,6 +312,12 @@ for r in black:
                                     "c_ref": boxes[k]["c_ref"] if k is not None else r["c_ref"],
                                     "label_ref": r["c_ref"], "box": k is not None, "elbows": boxes[k]["elbows"] if k is not None else 0})
         if k is not None: used_boxes.add(k)
+# 3a. a pad with an "A" and a "B" printed at its feeds is a 1-phase A/B pad (Lawrence P5091471, Roma P5311501)
+_ab = [r for r in TX if r["fill"] == [0.0, 0.0, 0.0] and r["text"].strip() in ("A", "B")]
+for t_ in inv["transformers"]:
+    if t_.get("kind") != "pad": continue
+    near = {r["text"].strip() for r in _ab if math.dist(r["c_ref"], t_["c_ref"]) < 9 * max(K, 0.5) * S}
+    if near == {"A", "B"}: t_["kind"] = "1pab"
 # 3b. symbols whose label did not read: still drawn, unnamed (the map draws them)
 for k, b in enumerate(boxes):
     if k in used_boxes: continue

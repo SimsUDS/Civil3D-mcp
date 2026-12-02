@@ -54,7 +54,9 @@ for pg in sorted(map(int, reg), key=lambda p: (SHEETS[p][2], p)):
     cfg["covered_by"] = [json.load(open(c_["extract"]))["cloud"] for c_ in pages if c_["layer"] == layer]
     # an index sheet of a circuit that has detail sheets adds only its own green network and runs joined to it
     # (Putter's index otherwise brought in the Gilbert-side circuits around it)
-    if idx and any(c_["layer"] == layer for c_ in pages) and float(reg[str(pg)].get("scale") or 0) > 1200: cfg["own_green_only"] = True
+    # an overview index (coarser than 1" = 1200 ft) of a circuit that has detail sheets adds nothing: Ash drew Putter
+    # from its detail sheets only (page 5 brought 105 extra poles and 33 extra potheads, and Ash's Putter is 162 runs)
+    if idx and any(c_["layer"] == layer for c_ in pages) and float(reg[str(pg)].get("scale") or 0) > 1200: continue
     pages.append(cfg)
 json.dump(pages, open(outp, "w"), indent=1)
 print(f"{len(pages)} sheets in {outp}")

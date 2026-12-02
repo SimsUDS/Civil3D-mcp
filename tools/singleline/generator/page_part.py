@@ -525,6 +525,19 @@ for tr in INV.get("transformers", []):
             elif rot == 180: tx(nm, c[0], c[1] + 9.3)
             else: tx(nm, c[0], c[1] + 7.3)
         PSTAT["pad transformers"] += 1
+    elif tr["kind"] == "1pab":
+        # 1-phase A/B pad (Kevin, Lawrence): SGL_TRAN_PM_1PH_DEDF_NFUSED, terminals A (-5.72, 0.02) / B (+6.28, 0.02);
+        # the two nearest cable ends go onto them, closest first
+        ins("SGL_TRAN_PM_1PH_DEDF_NFUSED", *c, dyn={"Angle2": 0, "Visibility1": "LB-Elbows-ON"})
+        terms_ab = [(c[0] - 5.72, c[1] + 0.02), (c[0] + 6.28, c[1] + 0.02)]
+        prs = sorted((math.dist(CHg[ci][end], t), ci, end, t) for t in terms_ab for ci in range(len(CHg)) if ci not in dropg and len(CHg[ci]) > 1
+                     for end in (0, -1) if math.dist(CHg[ci][end], t) < 30)
+        ut, ue = set(), set()
+        for _d, ci, end, t in prs:
+            if t in ut or (ci, end) in ue: continue
+            ut.add(t); ue.add((ci, end)); _snap_end(ci, end, t)
+        if nm: tx(nm, c[0], c[1] + 9.0)
+        PSTAT["1-phase A/B pads"] += 1
     elif tr["kind"] == "1p":
         ins("SGL_TRAN_BP", *c)
         if ne:
@@ -726,6 +739,32 @@ for ci, ch in enumerate(CHg):
     n_before = len(cr)
     has_hop = any(min(_psd(((a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2), u_, v_) for u_, v_ in zip(ch, ch[1:])) < 1.5
                   for a_, b_, _x in _HOPS_G)
+    # 1-phase UG to the 1P dots and A/B pads is UG2PH (Kevin's rule; Ash's UG1PH there is the Ash error)
+    if lt == UG:
+        _1p = [(x, y) for nm_, x, y, *_r in INSERTS if nm_ == "SGL_TRAN_BP"]
+        _ab = [(x - 5.72, y) for nm_, x, y, *_r in INSERTS if nm_ == "SGL_TRAN_PM_1PH_DEDF_NFUSED"] +               [(x + 6.28, y) for nm_, x, y, *_r in INSERTS if nm_ == "SGL_TRAN_PM_1PH_DEDF_NFUSED"]
+        if any(abs(math.dist(e, q) - 4.8) < 0.8 for e in (ch[0], ch[-1]) for q in _1p) or any(math.dist(e, q) < 1 for e in (ch[0], ch[-1]) for q in _ab):
+            lt = "SGL-UG2PH"
+    # a run that leaves the sheet's cloud gets Ash's continuation arrow, "TO <next device> & LOAD", when the map
+    # prints a device number just past its end (outside the cloud); never invented
+    for e_, nb_ in ((ch[0], ch[1]), (ch[-1], ch[-2])):
+        if min(math.dist(e_, nearest_on(e_, F(a_), F(b_))) for a_, b_ in zip(_cl, _cl[1:] + _cl[:1])) > 15: continue
+        L_ = math.dist(e_, nb_) or 1; d_ = ((e_[0] - nb_[0]) / L_, (e_[1] - nb_[1]) / L_)
+        nxt = None
+        for r in PGT:
+            if r["fill"] != [0.0, 0.0, 0.0] or _in_cloud(r["c_ref"]) or not re.fullmatch(r"[A-Z]{0,2}\d{5,8}[EH]?", r["text"]): continue
+            q_ = F(r["c_ref"]); v_ = (q_[0] - e_[0], q_[1] - e_[1]); along = v_[0] * d_[0] + v_[1] * d_[1]
+            side = abs(v_[0] * d_[1] - v_[1] * d_[0])
+            if 0 < along < 120 and side < 30 and (nxt is None or along < nxt[0]): nxt = (along, r["text"])
+        if not nxt: continue
+        try: DRAWN_ARROWS
+        except NameError: DRAWN_ARROWS = []
+        if any(math.dist(e_, q) < 10 for q in DRAWN_ARROWS): continue
+        DRAWN_ARROWS.append(e_)
+        ins("SGL_SYM_ARR_DC", *e_, rot=math.degrees(math.atan2(d_[1], d_[0])) % 360, layer=LY)
+        tip = (e_[0] + 31.2 * d_[0], e_[1] + 31.2 * d_[1]); w_ = f"TO {nxt[1]} & LOAD"
+        tx(w_, tip[0] + d_[0] * (CW * len(w_) / 2 + 1.0), tip[1] + d_[1] * (CW * len(w_) / 2 + 1.0) + (3.0 if abs(d_[0]) > 0.7 else 0), layer=LY)
+        PSTAT["continuation arrows"] += 1
     if has_hop: pl_hopped(ch, lt, LY, _HOPS_G, others)        # (its vertex tidying shifts runs: only where a hop is)
     else: pl(ch, lt, layer=LY)
     if len(cr) > n_before and any("bulge" in p_ for p_ in cr[-1]["points"]): PSTAT["hops drawn"] += sum("bulge" in p_ for p_ in cr[-1]["points"])
