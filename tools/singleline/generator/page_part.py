@@ -40,9 +40,39 @@ F = lambda p: T(*p)                                   # page-1 reference point -
 PSTAT = collections.Counter()
 # ---- only this sheet's own circuit (green on the map). Black runs are other circuits: each is drawn from its own
 # sheet (Ash draws every circuit once, on its own layer). Devices are kept when they sit on or by an own run.
-if any("green" in c for c in PG["conductors"]):
-    _own = [c for c in PG["conductors"] if c.get("green")]
-    PSTAT["other circuits' runs left to their own sheets"] = len(PG["conductors"]) - len(_own)
+# Two passes (build_all.py): "green" draws every sheet's own green runs first; "black" then draws the black runs a
+# sheet shows, skipping a run another sheet already drew (it is that circuit's green) and duplicate devices/labels.
+# Black is not always another circuit: ASH 4KV's 2.4KV SL lines are black on its own sheet (reviewer, Ash CIRCUIT-1).
+_PASS = "connected"
+# Colour does not tell a sheet's own circuit (Roma's sheet draws Roma black): every run in the cloud is drawn, as Ash
+# does; overlaps between sheets of one circuit are handled by covered_by (earlier sheets' clouds) and the device /
+# label de-duplication below. PAGE["own_green_only"] switches the green + joined rule back on.
+if PAGE.get("own_green_only") and any("green" in c for c in PG["conductors"]):
+    # own circuit = the green runs plus every black run joined to them (end on end, or ending on one: not a mere
+    # crossing). Black lines that only cross are other circuits, drawn from their own sheets (Kevin's ASH 4KV:
+    # its black 2.4KV SL lines join the green network; Royer's, Lawrence's ... only cross it)
+    _C = PG["conductors"]; _Cf = [[F(p) for p in c["pts"]] for c in _C]
+    def _touch(i, j, tol=4.0):
+        A, B = _Cf[i], _Cf[j]
+        for e in (A[0], A[-1]):
+            if any(math.dist(e, nearest_on(e, u_, v_)) < tol for u_, v_ in zip(B, B[1:])): return True
+        for e in (B[0], B[-1]):
+            if any(math.dist(e, nearest_on(e, u_, v_)) < tol for u_, v_ in zip(A, A[1:])): return True
+        return False
+    _bb = [(min(p[0] for p in c) - 5, min(p[1] for p in c) - 5, max(p[0] for p in c) + 5, max(p[1] for p in c) + 5) for c in _Cf]
+    own_ix = {i for i, c in enumerate(_C) if c.get("green")}; todo = list(own_ix)
+    while todo:
+        i = todo.pop()
+        for j in range(len(_C)):
+            if j in own_ix: continue
+            if _bb[i][0] > _bb[j][2] or _bb[j][0] > _bb[i][2] or _bb[i][1] > _bb[j][3] or _bb[j][1] > _bb[i][3]: continue
+            if _touch(i, j): own_ix.add(j); todo.append(j)
+    _own = [c for i, c in enumerate(_C) if i in own_ix]
+    PSTAT["black runs joined to the green circuit"] = len(own_ix) - sum(1 for c in _C if c.get("green"))
+else:
+    _own = PG["conductors"]
+if True:
+    PSTAT[f"runs in the {_PASS} pass"] = len(_own)
     PG["conductors"] = _own
     _own_segs = [(F(a), F(b)) for c in _own for a, b in zip(c["pts"], c["pts"][1:])]
     _reach = 25.0 if INV.get("k", 1.0) >= 0.8 else 45.0
@@ -58,6 +88,15 @@ if any("green" in c for c in PG["conductors"]):
         INV[k] = [d for d in INV.get(k, []) if _by_own(d.get("line_ref") or d.get("c_ref") or d.get("label_ref"))]
         PSTAT[f"{k} on other circuits"] = n0 - len(INV[k])
     PG["poles"] = [p for p in PG.get("poles", []) if _by_own(p)]
+    # the same device printed on two sheets is drawn once: skip any whose number another sheet already placed, and
+    # poles within 8 ft of a pole already drawn (sheets overlap at their edges; index sheets repeat detail sheets)
+    _done = {d["text"] for d in cr if d["type"] == "text"}
+    for k in ("switches", "boxes", "pole_switches", "transformers", "fis", "meters"):
+        n0 = len(INV.get(k, [])); INV[k] = [d for d in INV.get(k, []) if not (d.get("name") and d["name"] in _done)]
+        PSTAT[f"{k} already drawn by another sheet"] = n0 - len(INV[k])
+    INV["potheads"] = [h for h in INV["potheads"] if not any(l in _done for l in h.get("labels", []))]
+    _poles_drawn = [(x, y) for nm_, x, y, *_r in INSERTS if nm_ == "SGL_PO_WD_JO_IN"]
+    PG["poles"] = [p for p in PG["poles"] if not any(math.dist(F(p), q) < 8 for q in _poles_drawn)]
     PG["triangles"] = [t for t in PG["triangles"] if _by_own(t["c"])]
     INV["ties"] = [t for t in INV["ties"] if _by_own(t["arrow_ref"])]
 def _psd(p, a, b): return math.dist(p, nearest_on(p, a, b))
