@@ -1252,7 +1252,7 @@ def _condense(keep=12.0, frac=0.30, margin=3.0):
     print(f"condensed: x {maps[0][-1][0] - maps[0][0][0]:.0f} -> {maps[0][-1][1] - maps[0][0][1]:.0f} ft, "
           f"y {maps[1][-1][0] - maps[1][0][0]:.0f} -> {maps[1][-1][1] - maps[1][0][1]:.0f} ft ({n_pts} vertices moved)")
 if CONDENSE:
-    _kp, _fr, _mg = (float(v) for v in _os.environ.get("SL_CONDENSE_ARGS", "12,0.30,3").split(","))
+    _kp, _fr, _mg = (float(v) for v in _os.environ.get("SL_CONDENSE_ARGS", "6,0.15,2").split(","))
     _condense(keep=_kp, frac=_fr, margin=_mg)
 
 _global_hops()
