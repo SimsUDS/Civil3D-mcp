@@ -288,7 +288,10 @@ INV["switches"] = [sw for sw in INV["switches"] if sw.get("type") != "JBAR"]
 for jb in _jb:
     c = F(jb["c_ref"]); n_ = max(3, min(4, jb["ways"]))
     blk = f"SGL_JBAR_{n_}W"; span = 7.98 if n_ == 3 else 10.66
-    ins(blk, c[0] - span / 2, c[1] + 2.6)
+    ip_ = (c[0] - span / 2, c[1] + 2.6); ins(blk, *ip_)
+    legs_ = [(-0.09, -5.29), (3.91, -5.29), (7.91, -5.29)] if n_ == 3 else [(-0.07, -5.29), (3.33, -5.29), (7.17, -5.29), (10.59, -5.29)]
+    for k in jb.get("caps", []):                       # grounded legs (Ash J495 legs 2 and 3): SGL_CAP r90 at the leg end
+        if k < len(legs_): ins("SGL_CAP", ip_[0] + legs_[k][0], ip_[1] + legs_[k][1], rot=90, dyn={"Angle1": 0}); PSTAT["caps"] += 1
     tx(jb["name"], c[0], c[1] + 9.5); PSTAT["junction bars"] += 1
 for sw in INV["switches"]:
     name = f"SGL_SW_{sw['ways']}W_{sw['type']}"
