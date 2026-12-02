@@ -1106,6 +1106,155 @@ def _global_hops():
                     {"x": round(a[0] + ux * (t + HOP / 2), 4), "y": round(a[1] + uy * (t + HOP / 2), 4)}]; n += 1
         d["points"] = P_[:k_ + 1] + new + P_[k_ + 1:]
     print(f"hops added between runs after merging: {n}")
+# ---- condense the whole picture (Kevin 2026-12-02: circuits stay together, they share vaults, so shrink the whole
+# drawing as one). Per axis, every band that holds no block, vault box or hop is squeezed (a band over 12 ft keeps
+# 12 ft + 30 % of the rest). Cables and streets only get shorter there; blocks, boxes and hops keep their exact shape;
+# labels move with the block they belong to. Monotone per-axis warps keep every join and crossing as it was.
+CONDENSE = _os.environ.get("SL_CONDENSE", "1") != "0"
+def _condense(keep=12.0, frac=0.30, margin=3.0):
+    import bisect, collections as _c
+    HALF = {"SGL_SYM_ARR_DC": 32.0, "SGL_TRAN_DE": 11.0, "SGL_PH": 11.0, "SGL_PH_FUSED": 17.0, "SGL_PO_SW": 8.0,
+            "SGL_CAPBANK": 34.0, "SGL_OH_FI": 12.0, "SGL_PRI_MTR": 20.0, "SGL_SUB_SOURCE": 6.0, "TAP": 6.0}
+    occ = {0: [], 1: []}
+    for nm_, x, y, rot, mir, dyn in INSERTS:
+        X, Y = x + OX, y + OY
+        if nm_ == "SGL_BOX":
+            d1, d2 = (dyn or {}).get("Distance1", 5.8), (dyn or {}).get("Distance2", 7.5)
+            occ[0].append((X - 10 - margin, X - 10 + d2 + margin)); occ[1].append((Y - 7.2 - margin, Y - 7.2 + d1 + margin)); continue
+        if nm_.startswith("SGL_SW_") and "W_RA" in nm_:
+            occ[0].append((X - 5 - margin, X + 24 + margin)); occ[1].append((Y - 2 - margin, Y + 16 + margin)); continue
+        h = HALF.get(nm_, 8.0)
+        occ[0].append((X - h - margin, X + h + margin)); occ[1].append((Y - h - margin, Y + h + margin))
+    for d in cr:
+        if d["type"] != "polyline": continue
+        P_ = d["points"]
+        for i, v in enumerate(P_[:-1]):
+            if v.get("bulge"):
+                a, b = (v["x"], v["y"]), (P_[i + 1]["x"], P_[i + 1]["y"])
+                for ax in (0, 1): occ[ax].append((min(a[ax], b[ax]) - margin, max(a[ax], b[ax]) + margin))
+    maps = {}
+    for ax in (0, 1):
+        iv = sorted(occ[ax]); m = [list(iv[0])]
+        for a, b in iv[1:]:
+            if a <= m[-1][1]: m[-1][1] = max(m[-1][1], b)
+            else: m.append([a, b])
+        bp = [(m[0][0], m[0][0])]; cur = m[0][0]
+        for k in range(len(m)):
+            a, b = m[k]; cur += b - a; bp.append((b, cur))
+            if k + 1 < len(m):
+                g = m[k + 1][0] - b; ng = g if g <= keep else keep + frac * (g - keep)
+                cur += ng; bp.append((m[k + 1][0], cur))
+        maps[ax] = bp
+    xs_ = {ax: [p[0] for p in maps[ax]] for ax in (0, 1)}
+    def W1(ax, v):
+        bp = maps[ax]; i = bisect.bisect_right(xs_[ax], v) - 1
+        if i < 0: return v - bp[0][0] + bp[0][1]
+        if i >= len(bp) - 1: return v - bp[-1][0] + bp[-1][1]
+        (x0, y0), (x1, y1) = bp[i], bp[i + 1]
+        return y0 + (v - x0) * ((y1 - y0) / (x1 - x0) if x1 > x0 else 1.0)
+    W = lambda p: (W1(0, p[0]), W1(1, p[1]))
+    def split_seg(a, b):
+        """where a diagonal crosses a band edge, so it stays straight piece by piece (and on its blocks)"""
+        if abs(a[0] - b[0]) < 1e-6 or abs(a[1] - b[1]) < 1e-6: return []
+        ts = []
+        for ax in (0, 1):
+            lo, hi = sorted((a[ax], b[ax]))
+            for v in xs_[ax]:
+                if lo < v < hi: ts.append((v - a[ax]) / (b[ax] - a[ax]))
+        return sorted(ts)
+    n_pts = 0
+    for d in cr:
+        if d["type"] == "polyline":
+            P_ = d["points"]; out = []
+            for i, v in enumerate(P_):
+                out.append(dict(v))
+                if i + 1 < len(P_) and not v.get("bulge"):
+                    a, b = (v["x"], v["y"]), (P_[i + 1]["x"], P_[i + 1]["y"])
+                    for t in split_seg(a, b): out.append({"x": a[0] + t * (b[0] - a[0]), "y": a[1] + t * (b[1] - a[1])})
+            for v in out:
+                nx, ny = W((v["x"], v["y"])); v["x"], v["y"] = round(nx, 4), round(ny, 4); n_pts += 1
+            d["points"] = out
+        elif d["type"] == "insert":
+            p = (d["position"]["x"], d["position"]["y"]); w_ = W(p); d["position"] = {"x": round(w_[0], 4), "y": round(w_[1], 4)}
+    # re-simplify after the squeeze, keeping hop arcs and every vertex another cable's end touches
+    _ends_ = set()
+    for d in cr:
+        if d["type"] == "polyline" and d["points"]:
+            for v in (d["points"][0], d["points"][-1]):
+                for dx in (-0.1, 0, 0.1):
+                    for dy in (-0.1, 0, 0.1): _ends_.add((round(v["x"] + dx, 1), round(v["y"] + dy, 1)))
+    # where another cable's end lies on a segment, put a vertex there first, so simplifying cannot move the line
+    # out from under it
+    _E = [(v["x"], v["y"]) for d in cr if d["type"] == "polyline" and d["points"] for v in (d["points"][0], d["points"][-1])]
+    _EG = _c.defaultdict(list)
+    for e_ in _E: _EG[(int(e_[0] // 30), int(e_[1] // 30))].append(e_)
+    for d in cr:
+        if d["type"] != "polyline" or len(d["points"]) < 2: continue
+        P_ = d["points"]; out2 = []
+        for i, v in enumerate(P_):
+            out2.append(v)
+            if i + 1 >= len(P_) or v.get("bulge"): continue
+            a, b = (v["x"], v["y"]), (P_[i + 1]["x"], P_[i + 1]["y"]); L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2
+            if L2 < 1: continue
+            cells = {(int(x // 30), int(y // 30)) for x, y in (a, b, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))}
+            hits = []
+            for cl in cells:
+                for gx in (cl[0] - 1, cl[0], cl[0] + 1):
+                    for gy in (cl[1] - 1, cl[1], cl[1] + 1):
+                        for e_ in _EG.get((gx, gy), ()):
+                            t = ((e_[0] - a[0]) * (b[0] - a[0]) + (e_[1] - a[1]) * (b[1] - a[1])) / L2
+                            if 0.02 < t < 0.98:
+                                q = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+                                if math.dist(q, e_) < 0.3: hits.append((t, q))
+            for t, q in sorted(set(hits)): out2.append({"x": round(q[0], 4), "y": round(q[1], 4)})
+        d["points"] = out2
+        for v in out2[1:-1]: _ends_.add((round(v["x"], 1), round(v["y"], 1))) if any(math.dist((v["x"], v["y"]), e_) < 0.3 for e_ in _EG.get((int(v["x"] // 30), int(v["y"] // 30)), ())) else None
+    for d in cr:
+        if d["type"] != "polyline" or len(d["points"]) < 3: continue
+        out = d["points"]
+        # re-simplify: the band-edge points on diagonals and the squeezed vertices that now sit almost on a
+        # straight line go (0.6 ft), hop arcs (a bulge vertex and the one after it) are kept as they are
+        keep_ = set()
+        for i, v in enumerate(out):
+            if v.get("bulge"): keep_.update((i, i + 1))
+            if (round(v["x"], 1), round(v["y"], 1)) in _ends_: keep_.add(i)   # another cable ends here (T-junction)
+        def _dps(a, b):
+            if b - a < 2: return [a, b]
+            pa, pb = (out[a]["x"], out[a]["y"]), (out[b]["x"], out[b]["y"])
+            L = math.dist(pa, pb) or 1e-9
+            k, dm = max(((i, abs((pb[0] - pa[0]) * (pa[1] - out[i]["y"]) - (pa[0] - out[i]["x"]) * (pb[1] - pa[1])) / L)
+                         for i in range(a + 1, b)), key=lambda z: z[1])
+            if dm <= 0.6: return [a, b]
+            return _dps(a, k)[:-1] + _dps(k, b)
+        idx = [0]; anchors_ = sorted(keep_ | {0, len(out) - 1})
+        for a, b in zip(anchors_, anchors_[1:]):
+            if b > a: idx += _dps(a, b)[1:]
+        d["points"] = [out[i] for i in sorted(set(idx))]
+    anchors = [(x + OX, y + OY) for nm_, x, y, *_r in INSERTS]
+    G = _c.defaultdict(list)
+    for a in anchors: G[(int(a[0] // 40), int(a[1] // 40))].append(a)
+    for d in cr:
+        if d["type"] != "text": continue
+        p = (d["position"]["x"], d["position"]["y"])
+        near = [a for dx in (-1, 0, 1) for dy in (-1, 0, 1) for a in G.get((int(p[0] // 40) + dx, int(p[1] // 40) + dy), ()) if math.dist(a, p) < 40]
+        if near:
+            a = min(near, key=lambda q: math.dist(q, p)); wa = W(a)
+            d["position"] = {"x": round(wa[0] + p[0] - a[0], 4), "y": round(wa[1] + p[1] - a[1], 4)}
+        else:
+            wp = W(p); d["position"] = {"x": round(wp[0], 4), "y": round(wp[1], 4)}
+    for c in copies:
+        h = c["handles"][0]; s0 = TPL[h]["position"]
+        t = (s0["x"] + c["dx"], s0["y"] + c["dy"]); wt = W(t)
+        c["dx"], c["dy"] = round(wt[0] - s0["x"], 4), round(wt[1] - s0["y"], 4)
+        if "mirrorX" in c: c["mirrorX"] = round(wt[0], 4)
+    for k, (nm_, x, y, rot, mir, dyn) in enumerate(INSERTS):
+        w_ = W((x + OX, y + OY)); INSERTS[k] = (nm_, w_[0] - OX, w_[1] - OY, rot, mir, dyn)
+    print(f"condensed: x {maps[0][-1][0] - maps[0][0][0]:.0f} -> {maps[0][-1][1] - maps[0][0][1]:.0f} ft, "
+          f"y {maps[1][-1][0] - maps[1][0][0]:.0f} -> {maps[1][-1][1] - maps[1][0][1]:.0f} ft ({n_pts} vertices moved)")
+if CONDENSE:
+    _kp, _fr, _mg = (float(v) for v in _os.environ.get("SL_CONDENSE_ARGS", "12,0.30,3").split(","))
+    _condense(keep=_kp, frac=_fr, margin=_mg)
+
 _global_hops()
 
 # every label in Ash's text style: a copy of the template's Standard 3.2 text (6C79, left-aligned on its baseline,
