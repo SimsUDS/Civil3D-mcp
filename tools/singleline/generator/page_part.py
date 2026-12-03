@@ -207,9 +207,22 @@ def _snap_end0(ci, end, t):
     j = 0
     while j + 1 < len(seq) and (abs(seq[j + 1][0] - seq[j][0]) < 0.35 * abs(seq[j + 1][1] - seq[j][1]) + 0.3 if vert
                                 else abs(seq[j + 1][1] - seq[j][1]) < 0.35 * abs(seq[j + 1][0] - seq[j][0]) + 0.3): j += 1
-    seq = [((t[0], p[1]) if vert else (p[0], t[1])) for p in seq[:j + 1]] + seq[j + 1:]
-    seq[0] = t
+    far = seq[-1]
+    if j + 1 >= len(seq) and any(math.dist(far, q_) < 0.05 for q_ in SNAPPED) and math.dist(far, ((t[0], far[1]) if vert else (far[0], t[1]))) > 0.3:
+        # the whole cable is one straight run and its other end is already on a terminal (J496 leg 2 -> P5770324): that
+        # end stays, and the run takes a square dogleg next to the end being moved
+        a_, b_ = seq[0], far
+        if vert:
+            my = a_[1] + 0.3 * (b_[1] - a_[1]); seq = [t, (t[0], my), (b_[0], my), b_]
+        else:
+            mx = a_[0] + 0.3 * (b_[0] - a_[0]); seq = [t, (mx, t[1]), (mx, b_[1]), b_]
+        PSTAT["snapped ends kept (dogleg)"] += 1
+    else:
+        seq = [((t[0], p[1]) if vert else (p[0], t[1])) for p in seq[:j + 1]] + seq[j + 1:]
+        seq[0] = t
     CHg[ci] = seq if end == 0 else seq[::-1]
+    SNAPPED.append(t)
+SNAPPED = []
 # a switch an EARLIER sheet drew (GS0137 by Lawrence, GS4588 by Putter): this sheet's cables at its ways end on the
 # drawn terminals, way by way (GS0137 ways 3/4 are Complex's cables; GS4588 ways 1/2/4 Berlin's), wherever the
 # earlier sheet put the block (a shared vault moves it) and however the two sheets' placements differ (~1 ref)
@@ -352,12 +365,12 @@ BLOCK_MOVES = globals().setdefault("BLOCK_MOVES", [])   # (map point, drawn poin
 try: _SYMS0 = json.load(open(PAGE["symbols"]))["symbols"] if PAGE.get("symbols") else []
 except Exception: _SYMS0 = []
 FUSE_DONE = globals().setdefault("FUSE_DONE", [])    # map fuse symbols already drawn on a way (drawing points)
-def _way_fuses(way_refs):
+def _way_fuses(way_refs, kind="fuse"):
     """{way index: fuse symbol} for a fuse drawn hanging straight under a way (same x, 2-15 ref below: GS2819 way 2,
     GS2979 way 5, J573 leg 2). Ash puts SGL_TRAN_FUSED r270 on that way's terminal"""
     out = {}
     for sy in _SYMS0:
-        if sy["kind"] != "fuse" or not sy.get("vertical"): continue
+        if sy["kind"] != kind or not sy.get("vertical"): continue
         for k, w in enumerate(way_refs):
             if abs(sy["c"][0] - w[0]) < 0.8 and 2 < sy["c"][1] - w[1] < 15 and k not in out: out[k] = sy; break
     return out
@@ -376,6 +389,8 @@ def _draw_jbar(jb, ip_):
             if ci in dropg or len(ch) < 2: continue
             for end in (0, -1):
                 d_ = math.dist(ch[end], old)
+                if abs(ch[end][0] - old[0]) < 2.0 and 0 < old[1] - ch[end][1] < 20: d_ = min(d_, 0.5 * (old[1] - ch[end][1]))
+                # (a leg cable often starts under the map's chevrons, well below the way circle: J496 leg 2)
                 if d_ < 9 and (ci, end) not in taken and (best is None or d_ < best[0]): best = (d_, ci, end)
         if best: taken.add(best[1:]); _snap_end0(best[1], best[2], new); PSTAT["junction-bar legs joined"] += 1
     for k in jb.get("caps", []):                       # grounded legs (Ash J495 legs 2 and 3): SGL_CAP r90 at the leg end
@@ -384,6 +399,12 @@ def _draw_jbar(jb, ip_):
         if k < len(legs_):
             ins("SGL_TRAN_FUSED", ip_[0] + legs_[k][0], ip_[1] + legs_[k][1], rot=270); FUSE_DONE.append(F(sy["attach"]))
             PSTAT["fuses on ways / legs"] += 1
+    for k, sy in _way_fuses(jb.get("way_ref", []), "tap").items():   # a ground tap under a leg (Ash J496 leg 3): LBE on
+        if k < len(legs_):                                               # the leg, SGL_TRAN on a 3.26 ft stub under it
+            lg_ = (ip_[0] + legs_[k][0], ip_[1] + legs_[k][1])
+            if any((ci, e) in taken for ci in range(len(CHg)) for e in (0, -1) if math.dist(CHg[ci][e], lg_) < 0.3): continue
+            ins("SGL_LBE", *lg_, rot=270); ins("SGL_TRAN", lg_[0], lg_[1] - 3.26, rot=270)
+            pl([lg_, (lg_[0], lg_[1] - 3.26)], UG, layer=LY); PSTAT["ground taps on legs"] += 1
     tx(jb["name"], ip_[0] + span / 2, ip_[1] + 6.9)    # centred over its legs (block_conventions)
     PSTAT["junction bars"] += 1
     return span
@@ -469,14 +490,66 @@ for bs in INV.get("bs_switches", []):
     if bs["name"] in DRAWN_BS: continue
     DRAWN_BS.add(bs["name"]); c = F(bs["c_ref"])
     dyn = {"Visibility1": bs["vis"], "Angle": 0, "Angle2": 0} if bs["block"] == "SGL_SW_3W" else {"Visibility": "Closed"}
-    ins(bs["block"], c[0], c[1], rot=bs["rot"], dyn=dyn)
     hx, hy = (12.0, 8.0) if bs["block"] == "SGL_BURD_SW_FUSED" and bs["rot"] in (0, 180) else (8.0, 12.0) if bs["block"] == "SGL_BURD_SW_FUSED" else (8.0, 8.0)
+    # a BS whose footprint (with its vault and labels) lands on a vault an earlier sheet drew moves clear of it, along
+    # its own leg (BS4066 on page 13 read on top of GS4801's V5524638 from page 1; Ash stacks it above, no overlap)
+    vert_ = bs["rot"] in (90, 270)
+    for _vb in VAULT_BOXES:
+        _vn, bx0, by0, bx1, by1 = _vb[:5]
+        fx0, fy0, fx1, fy1 = c[0] - hx, c[1] - hy, c[0] + hx, c[1] + hy + 9.0
+        if fx1 < bx0 or fx0 > bx1 or fy1 < by0 or fy0 > by1: continue
+        if vert_:
+            up_, dn_ = by1 + 3.0 - fy0, fy1 - (by0 - 3.0)
+            c = (c[0], c[1] + up_) if (up_ <= dn_ or c[1] >= (by0 + by1) / 2) else (c[0], c[1] - dn_)
+        else:
+            rt_, lf_ = bx1 + 3.0 - fx0, fx1 - (bx0 - 3.0)
+            c = (c[0] + rt_, c[1]) if (rt_ <= lf_ or c[0] >= (bx0 + bx1) / 2) else (c[0] - lf_, c[1])
+        PSTAT["BS switches moved off another vault"] += 1
+    c0_ = F(bs["c_ref"])
+    if math.dist(c, c0_) > 0.1:                        # its cables follow it (ends at the old terminals move by the shift)
+        d_ = (c[0] - c0_[0], c[1] - c0_[1])
+        for ci_ in range(len(CHg)):
+            if ci_ in dropg: continue
+            for end_ in (0, -1):
+                q_ = CHg[ci_][end_]
+                if math.dist(q_, c0_) < max(hx, hy) + 4.0: _snap_end0(ci_, end_, (q_[0] + d_[0], q_[1] + d_[1]))
+        BLOCK_MOVES.append((c0_, c))
+    ins(bs["block"], c[0], c[1], rot=bs["rot"], dyn=dyn)
+    # the map's circle is bigger than the block (BS0184: r 13 ft vs terminals 4.8 ft out): a cable ending on the circle's
+    # edge at T / L / R lands on that terminal, not on whatever free terminal the end sweep finds nearest (J496 leg 2)
+    _tl = [(0, 4.8), (-4.8, 0), (4.8, 0)] if bs["block"] == "SGL_SW_3W" else [(-10, 0), (10, 0)]
+    _a = math.radians(bs["rot"]); _R = bs.get("r", 4.0) * 3.0
+    _taken = set()
+    for lx_, ly_ in _tl:
+        u_ = (lx_ * math.cos(_a) - ly_ * math.sin(_a), lx_ * math.sin(_a) + ly_ * math.cos(_a)); L_ = math.hypot(*u_)
+        u_ = (u_[0] / L_, u_[1] / L_)
+        edge_ = (c0_[0] + u_[0] * _R, c0_[1] + u_[1] * _R); t_ = (c[0] + u_[0] * L_, c[1] + u_[1] * L_)
+        best_ = None
+        for ci_ in range(len(CHg)):
+            if ci_ in dropg or len(CHg[ci_]) < 2: continue
+            for end_ in (0, -1):
+                d_ = min(math.dist(CHg[ci_][end_], edge_), math.dist(CHg[ci_][end_], (edge_[0] + c[0] - c0_[0], edge_[1] + c[1] - c0_[1])))
+                if d_ < max(4.0, _R * 0.45) and (ci_, end_) not in _taken and (best_ is None or d_ < best_[0]): best_ = (d_, ci_, end_)
+        if best_: _taken.add(best_[1:]); _snap_end0(best_[1], best_[2], t_); PSTAT["BS cables put on their T/L/R terminal"] += 1
     xr = c[0] + hx
+    _bar_x0 = None
     for jb in JB_IN.get(bs["name"], []):               # J496 sits top-aligned 13.3 ft right of BS0184 (block_conventions)
+        if _bar_x0 is None: _bar_x0 = xr + 5.3 - 1.0
         sp_ = _draw_jbar(jb, (xr + 5.3, c[1] + 2.6)); xr = xr + 5.3 + sp_ + 3.0
+    if _bar_x0 is not None:                            # a cable leaving R that turns past the bar turns before it instead
+        for ci_ in range(len(CHg)):                    # (Ash BS0184: the R riser runs between the circle and J496)
+            if ci_ in dropg or len(CHg[ci_]) < 3: continue
+            for end_ in (0, -1):
+                sq_ = CHg[ci_] if end_ == 0 else CHg[ci_][::-1]
+                if sq_[0][0] <= c[0] or abs(sq_[0][1] - sq_[1][1]) > 0.3 or sq_[1][0] <= _bar_x0 or abs(sq_[0][1] - c[1]) > 6: continue
+                if abs(sq_[1][0] - sq_[2][0]) > 0.3: continue
+                nx_ = (sq_[0][0] + _bar_x0) / 2
+                sq_ = [sq_[0], (nx_, sq_[1][1]), (nx_, sq_[2][1])] + sq_[3:]
+                CHg[ci_] = sq_ if end_ == 0 else sq_[::-1]; PSTAT["BS risers turned before the bar"] += 1
     if bs.get("vault"):
         ins("SGL_BOX", c[0] - hx + 10, c[1] - hy + 7.2, dyn={"Distance1": round(2 * hy, 2), "Distance2": round(xr - c[0] + hx, 2)})
         tx(bs["vault"], c[0], c[1] + hy + 6.5)
+        VAULT_BOXES.append((bs["vault"], c[0] - hx, c[1] - hy, xr, c[1] + hy, False))
     if bs["block"] == "SGL_BURD_SW_FUSED":            # its transformer on the right-hand terminal (+10.1), turned with it
         a_ = math.radians(bs["rot"]); tp_ = (c[0] + 10.1 * math.cos(a_), c[1] + 10.1 * math.sin(a_))
         ins("SGL_TRAN", *tp_, rot=bs["rot"]); PSTAT["BS transformers"] += 1
@@ -544,6 +617,11 @@ for sw in INV["switches"]:
             q = ch[end]; cs = F(sw["c_ref"])
             if abs(q[0] - cs[0]) <= hw * 3 and abs(q[1] - cs[1]) <= hh * 3: hits.append((q[0], ci, end))
     BLOCK_MOVES.extend((F(w), terms[k]) for k, w in enumerate(sw["way_ref"]) if k < len(terms))
+    # a symbol hanging under a way (fuse at GS2898 way 1's corner) follows that way when the switch moves: the way's
+    # shift is also keyed at points straight down its leg, through the box and a little below it
+    _shift_dn = [s_ * 3.0 for s_ in range(2, int(sw["h"] + 12), 2)]
+    BLOCK_MOVES.extend(((F(w)[0], F(w)[1] - s_), (terms[k][0], terms[k][1] - s_))
+                       for k, w in enumerate(sw["way_ref"]) if k < len(terms) for s_ in _shift_dn)
     # each cable goes to the way it starts at on the map (closest pairs first), not just the next free way by x
     # (GS0137: the GS0136 link landed on way 3 and the sub feed on grounded way 2)
     free = [k for k in range(sw["ways"]) if k not in ties]
@@ -587,7 +665,12 @@ for sw in INV["switches"]:
     rect = compose_vault(name, ins_pt, terms, tie_draw, gs_name=sw["name"], v_name=None if sw["name"] in SW_SHARE else sw["vault"],
                          include_rect=inc, floor_y=floor_y, draw_box=sw["name"] not in SW_SHARE)
     VAULT_BOXES.append((sw["vault"], *rect, bool(ties)))
-    PSTAT["way legs lowered under the floor"] += lower_way_legs(rect, DROPS[n_drops0:], bool(ties), keep)
+    rect_l = rect
+    if sw["name"] in SW_SHARE:                       # a partner's legs go under the shared box's floor (GS2898 way 3 in
+        for _vb in VAULT_BOXES:                       # V5092205 turned inside the host's box and left by its wall)
+            if _vb[0] == sw["vault"]:
+                rect_l = (min(rect_l[0], _vb[1]), min(rect_l[1], _vb[2]), max(rect_l[2], _vb[3]), max(rect_l[3], _vb[4]))
+    PSTAT["way legs lowered under the floor"] += lower_way_legs(rect_l, DROPS[n_drops0:], bool(ties), keep)
     PSTAT["internal vault cables"] += len(keep)
     PSTAT["switches"] += 1
 CH = _CH_save
@@ -742,15 +825,9 @@ def _near_end(q, r):
             if d < r and (best is None or d < best[0]): best = (d, ci, end)
     return best
 def _snap_end(ci, end, t):
-    """move a cable end onto t; its last straight run slides sideways so the cable stays square"""
-    seq = CHg[ci] if end == 0 else CHg[ci][::-1]
-    vert = abs(seq[0][0] - seq[1][0]) <= abs(seq[0][1] - seq[1][1])
-    j = 0
-    while j + 1 < len(seq) and (abs(seq[j + 1][0] - seq[j][0]) < 0.35 * abs(seq[j + 1][1] - seq[j][1]) + 0.3 if vert
-                                else abs(seq[j + 1][1] - seq[j][1]) < 0.35 * abs(seq[j + 1][0] - seq[j][0]) + 0.3): j += 1
-    seq = [((t[0], p[1]) if vert else (p[0], t[1])) for p in seq[:j + 1]] + seq[j + 1:]   # a straight piece moves whole
-    seq[0] = t
-    CHg[ci] = seq if end == 0 else seq[::-1]
+    """move a cable end onto t; its last straight run slides sideways so the cable stays square (one rule with
+    _snap_end0: an end already put on a terminal stays, the run takes a dogleg)"""
+    if len(CHg[ci]) >= 2: _snap_end0(ci, end, t)
 for tr in INV.get("transformers", []):
     c = F(tr["c_ref"]); nm = tr["name"]
     ne = _near_end(c, 40)

@@ -478,7 +478,12 @@ for t_ in inv["transformers"]:
                      and max(d["rect"].width, d["rect"].height) < 0.9 * max(bx_["w"], bx_["h"]) and min(d["rect"].width, d["rect"].height) > 0.15 * K
                      and len({(round(q_.x, 1), round(q_.y, 1)) for it in d["items"] for q_ in (it[1], it[2])}) >= 5 for d in D)
             # both draw a "\/\/"; the plain DEDF also hangs a dot under its middle way (P5090430 vs P5090432)
-            drop = any(inb(q) and q[1] > bx_["c"][1] + 0.8 * K for q, _w in circles_small)
+            # (off the A-B line, whichever way the pad lies: a vertical pad's B dot sits below its centre, P5303508)
+            la_ = min((r for r in _ab if r["text"].strip() == "A"), key=lambda r: math.dist(r["c_ref"], t_["c_ref"]))
+            lb_ = min((r for r in _ab if r["text"].strip() == "B"), key=lambda r: math.dist(r["c_ref"], t_["c_ref"]))
+            hor_ = abs(lb_["c_ref"][0] - la_["c_ref"][0]) >= abs(lb_["c_ref"][1] - la_["c_ref"][1])
+            _pp = sorted((q[1] if hor_ else q[0]) for q, _w in circles_small if inb(q))   # measured from the dots' own line
+            drop = bool(_pp) and any(abs(v - _pp[len(_pp) // 2]) > 0.8 * K for v in _pp)
             t_["ab"] = "swf" if any(inb(q) for q in squiggles) else ("lpm" if zz and not drop else "dedf")
         la = min((r for r in _ab if r["text"].strip() == "A"), key=lambda r: math.dist(r["c_ref"], t_["c_ref"]))
         lb = min((r for r in _ab if r["text"].strip() == "B"), key=lambda r: math.dist(r["c_ref"], t_["c_ref"]))

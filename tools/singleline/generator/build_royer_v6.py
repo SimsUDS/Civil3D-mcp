@@ -876,8 +876,12 @@ def snap_equipment():
             if best is None or dd < best[0]: best = (dd, q)
         return best
     nf = nb = 0
+    # a fuse / tap set on a way or junction-bar leg terminal stays there (J573 leg 2's fuse was dragged 4 ft onto leg 3)
+    _tp, _td, _to = _terms(owners=True)
+    _wayleg = [t_ for t_, o_ in zip(_tp, _to) if INSERTS[o_][0].startswith("SGL_JBAR_") or "W_RA" in INSERTS[o_][0]]
     for i, (name, x, y, rot, mir, dyn) in enumerate(list(INSERTS)):
         if name in ("SGL_TRAN_FUSED", "SGL_TRAN"):
+            if any(math.dist((x, y), t_) < 0.3 for t_ in _wayleg): continue
             dd, q = nearest((x, y))
             if 0.3 < dd < 8: _move_insert(i, q[0] - x, q[1] - y); nf += 1
         elif name == "SGL_BOX":
@@ -950,6 +954,88 @@ def chevron_lbes():
 try: CHEVRONS_G
 except NameError: CHEVRONS_G = []
 chevron_lbes()
+# ---- a cable that only passes a vault (no end inside it) goes round the box, not through it (GS4800's V5524636: a
+# pothead run from the line above crossed the drawn vault, which is taller than the map's switch box). The straight
+# run that crosses is jogged out past the nearer wall, 2 ft clear, with square corners.
+def vault_detours(clear=2.0):
+    o0 = P(0, 0); n = 0
+    rects = []
+    for name, x, y, rot, mir, dyn in INSERTS:
+        if name != "SGL_BOX" or (rot or 0) % 360: continue
+        d1, d2 = dyn.get("Distance1", 5.8), dyn.get("Distance2", 7.5)
+        if d2 > 14: rects.append((x - 10, y - 7.2, x - 10 + d2, y - 7.2 + d1))
+    inside = lambda p, r, m=0.3: r[0] + m < p[0] < r[2] - m and r[1] + m < p[1] < r[3] - m
+    C = [d for d in cr if d["type"] == "polyline" and d["layer"].startswith("CIRCUIT") and len(d["points"]) >= 2]
+    ends = [(q["x"] - o0["x"], q["y"] - o0["y"]) for d in C for q in (d["points"][0], d["points"][-1])]
+    for d in C:
+        xy = lambda q: (q["x"] - o0["x"], q["y"] - o0["y"])
+        changed = False
+        for r in rects:
+            pts = d["points"]
+            if inside(xy(pts[0]), r, -1.0) or inside(xy(pts[-1]), r, -1.0): continue      # its own way / leg cable
+            # a straight run (near-straight pieces joined) that crosses the whole box: its inner vertices that no other
+            # cable ends on are dropped first, so a run split inside the box is seen whole
+            for hor in (True, False):
+                k = 0
+                while k < len(pts) - 1:
+                    m = k
+                    while m + 1 < len(pts) and not pts[m].get("bulge"):
+                        a, b = xy(pts[m]), xy(pts[m + 1])
+                        lng, crs = (abs(b[0] - a[0]), abs(b[1] - a[1])) if hor else (abs(b[1] - a[1]), abs(b[0] - a[0]))
+                        if crs > 0.05 * lng + 0.3: break
+                        m += 1
+                    if m > k:
+                        a, b = xy(pts[k]), xy(pts[m])
+                        lo, hi = (min(a[0], b[0]), max(a[0], b[0])) if hor else (min(a[1], b[1]), max(a[1], b[1]))
+                        mid = (a[1] + b[1]) / 2 if hor else (a[0] + b[0]) / 2
+                        spans = lo < (r[0] if hor else r[1]) - 0.3 and hi > (r[2] if hor else r[3]) + 0.3
+                        within = (r[1] < mid < r[3]) if hor else (r[0] < mid < r[2])
+                        inner_free = all(not any(math.dist(xy(pts[j]), e_) < 0.3 for e_ in ends) for j in range(k + 1, m))
+                        if spans and within and inner_free:
+                            if hor:
+                                ny = r[3] + clear if r[3] - mid <= mid - r[1] else r[1] - clear
+                                xs = (r[0] - clear, r[2] + clear) if b[0] > a[0] else (r[2] + clear, r[0] - clear)
+                                add = [(xs[0], a[1]), (xs[0], ny), (xs[1], ny), (xs[1], b[1])]
+                            else:
+                                nx = r[2] + clear if r[2] - mid <= mid - r[0] else r[0] - clear
+                                ys = (r[1] - clear, r[3] + clear) if b[1] > a[1] else (r[3] + clear, r[1] - clear)
+                                add = [(a[0], ys[0]), (nx, ys[0]), (nx, ys[1]), (b[0], ys[1])]
+                            pts = pts[:k + 1] + [P(*v) for v in add] + pts[m:]
+                            changed = True; n += 1; k += len(add) + 1; continue
+                    k = m + 1 if m > k else k + 1
+            d["points"] = pts
+    print(f"cables routed round vaults they only pass: {n}")
+vault_detours()
+# ---- short UG zig-zags squared: a map hop traced as arc pieces (not read as a hop) leaves short slanted chords and
+# hops on a slant (GS2812 ways 2/4, GS4856 way 1, BS3970 R). Kevin: conduits run square; Ash's diagonals are long OH
+# runs along streets. A slanted UG piece under 25 ft becomes an L (turning off the run before it, so the run stays
+# square); a hop whose chord is slanted is dropped to a plain piece and squared - the global hop pass after the condense
+# puts a proper hop back wherever the squared run crosses another.
+def square_ug_zigzags(maxlen=25.0):
+    o0 = P(0, 0); n_sq = n_hop = 0
+    sl = lambda a, b: math.degrees(math.atan2(min(abs(b[0] - a[0]), abs(b[1] - a[1])), max(abs(b[0] - a[0]), abs(b[1] - a[1])) or 1e-9))
+    for d in cr:
+        if d["type"] != "polyline" or not d["layer"].startswith("CIRCUIT") or "UG" not in str(d.get("linetype", "")): continue
+        pts = [dict(q) for q in d["points"]]
+        for k, q in enumerate(pts[:-1]):
+            if q.get("bulge"):
+                a, b = (q["x"], q["y"]), (pts[k + 1]["x"], pts[k + 1]["y"])
+                if sl(a, b) > 20: q.pop("bulge"); n_hop += 1
+        out = [pts[0]]
+        for k in range(len(pts) - 1):
+            qa, qb = pts[k], pts[k + 1]; a, b = (qa["x"], qa["y"]), (qb["x"], qb["y"])
+            if not qa.get("bulge") and sl(a, b) > 8 and math.dist(a, b) < maxlen and min(abs(b[0] - a[0]), abs(b[1] - a[1])) > 0.3:
+                pv = (out[-2]["x"], out[-2]["y"]) if len(out) >= 2 else None
+                prev_vert = pv is not None and abs(pv[0] - a[0]) < abs(pv[1] - a[1])
+                if pv is None:                         # first piece: turn onto the next piece's direction
+                    nx_ = (pts[k + 2]["x"], pts[k + 2]["y"]) if k + 2 < len(pts) else None
+                    prev_vert = not (nx_ is not None and abs(nx_[0] - b[0]) < abs(nx_[1] - b[1]))
+                corner = (a[0], b[1]) if prev_vert else (b[0], a[1])    # carry on the way the run came in
+                out.append({"x": round(corner[0], 4), "y": round(corner[1], 4)}); n_sq += 1
+            out.append(qb)
+        d["points"] = out
+    print(f"short UG zig-zags squared: {n_sq}; slanted hops dropped: {n_hop}")
+square_ug_zigzags()
 print("moved (x, y, gap ft):", sorted(SWEPT, key=lambda m: -m[2]))
 
 # ---- labels: a structure / pole / transformer number sitting on a conduit or another label moves to the first clear
