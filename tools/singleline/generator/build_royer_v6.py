@@ -635,7 +635,7 @@ TERM_LOCAL = {
     "SGL_PMH_PME_05": [(0, 0), (0, -16.31)], "SGL_PMH_PME_01": [(0, 0), (12, 0)],
     "SGL_PMH_PME_06": [(0, 0), (0, -12), (8, -12)], "SGL_PMH_PME_09": [(0, 0), (8, -12)],
     "SGL_TRAN_PM_1PH_DEDF_NFUSED": [(-5.72, 0.02), (6.28, 0.02)],
-    "SGL_TRAN_PM_SW_FUSED": [(-4.1, -0.3), (3.7, -0.3)], "SGL_1PH_2SW_NF_LPM": [(0.2, 5.49), (12.1, 5.49)],   # Ash A/B pads
+    "SGL_TRAN_PM_SW_FUSED": [(-4.1, -0.3), (3.7, -0.3)], "SGL_TRAN_PM_SW_FUSED2": [(-3.55, 0.48), (4.25, 0.48)], "SGL_1PH_2SW_NF_LPM": [(0.2, 5.49), (12.1, 5.49)],   # Ash A/B pads
     "SGL_PO_WD_JO_IN": [(0, 0)],
     "SGL_TRAN": [(0, 0)],              # tap transformer on a short stub (J496 leg 3)
     # switch ways (y = 0, exact Ash x) and junction legs (y = -5.29): cables end on these too
@@ -675,7 +675,7 @@ def _small_boxes():
     return out
 JOG_SAVED = []
 MOVABLE = ("SGL_TRAN_DE", "SGL_PH", "SGL_PH_FUSED", "SGL_TRAN_FUSED", "SGL_TRAN", "SGL_TRAN_PM", "SGL_BURD_SW_FUSED",
-           "SGL_TRAN_PM_1PH_DEDF_NFUSED", "SGL_TRAN_PM_SW_FUSED", "SGL_1PH_2SW_NF_LPM", "SGL_SW_3W")
+           "SGL_TRAN_PM_1PH_DEDF_NFUSED", "SGL_TRAN_PM_SW_FUSED", "SGL_TRAN_PM_SW_FUSED2", "SGL_1PH_2SW_NF_LPM", "SGL_SW_3W")
 def _shift_owner(t, off, terms, towner, touched, d, lim=2.5):
     """Slide the block owning terminal t by off (< lim ft) when nothing else is wired to its other terminals; blocks
     sitting on those terminals (BS6094's SGL_TRAN) ride along. Updates INSERTS, copies and the terminal list."""

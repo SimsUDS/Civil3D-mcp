@@ -17,7 +17,7 @@ BLOCK_EXT = {"SGL_SW_2W_RAM": (0.0, 0.0, 10.8, 14.0), "SGL_SW_3W_RAM": (-3.6, 0.
 def _left_text(s, x_left, y_base, layer=SL, color=None):
     """Ash positions are left-aligned on the baseline; tx() centres"""
     tx(s, x_left + CW * len(s) / 2, y_base + 1.6, layer=layer, color=color)
-def compose_vault(block, ins_pt, terms, ties, gs_name=None, v_name=None, include_rect=None, floor_y=None):
+def compose_vault(block, ins_pt, terms, ties, gs_name=None, v_name=None, include_rect=None, floor_y=None, draw_box=True):
     """Draw the switch's vault box, its labels and tie arrows. ties: {way: (layer, [name lines])}.
     Returns the vault rectangle (x0, y0, x1, y1) in drawing-local feet."""
     ex = BLOCK_EXT.get(block, (-3.6, 0.0, 14.4, 14.0))
@@ -29,7 +29,7 @@ def compose_vault(block, ins_pt, terms, ties, gs_name=None, v_name=None, include
     if include_rect:                                     # the vault's own box on a line above the switch
         rx0, ry0, rx1, ry1 = include_rect
         x0, x1, y1 = min(x0, rx0 - 3.0), max(x1, rx1 + 3.0), max(y1, ry1 + 3.0)
-    ins("SGL_BOX", x0 + 10.0, y0 + 7.2, dyn={"Distance1": round(y1 - y0, 3), "Distance2": round(x1 - x0, 3)})
+    if draw_box: ins("SGL_BOX", x0 + 10.0, y0 + 7.2, dyn={"Distance1": round(y1 - y0, 3), "Distance2": round(x1 - x0, 3)})
     if gs_name: _left_text(gs_name, bx0 + 1.5 if ex[0] < 0 else bx0 + 0.7, by1 + 1.5)
     if v_name: _left_text(v_name, x0 + 2.4, y1 + 1.7)
     labelled = set()

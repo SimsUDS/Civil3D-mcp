@@ -441,7 +441,11 @@ for r in black:
             used_dots.add(dk)
             inv["transformers"].append({"name": t, "kind": "1p", "c_ref": DOTS[dk]["c_ref"], "label_ref": r["c_ref"],
                                         "elbows": DOTS[dk]["elbows"]}); continue
-        inv["transformers"].append({"name": t, "kind": "pad" if k is not None else "label only",
+        # a bigger pad box (about 9 x 6, against TRAN_DE's 8 x 5.5) is a 3-phase TRAN_PM (Ash P5438751, P5528419, P5438835)
+        _pm = False
+        if k is not None:
+            lo_, hi_ = sorted((boxes[k]["w"] * S, boxes[k]["h"] * S)); _pm = 5.85 <= lo_ <= 7.0 and 8.6 <= hi_ <= 9.6   # shared frame
+        inv["transformers"].append({"name": t, "kind": "pad" if k is not None else "label only", "pm": _pm,
                                     "c_ref": boxes[k]["c_ref"] if k is not None else r["c_ref"],
                                     "label_ref": r["c_ref"], "box": k is not None, "elbows": boxes[k]["elbows"] if k is not None else 0})
         if k is not None: used_boxes.add(k)
@@ -454,7 +458,9 @@ for t_ in inv["transformers"]:
     k = box_near(lp["c"], 22 * K, lambda b: not b["wide"] and max(b["w"], b["h"]) < 14 * K)
     if k is None: continue
     used_boxes.add(k); boxes[k]["pad"] = True
-    t_.update(kind="pad", c_ref=boxes[k]["c_ref"], box=True, elbows=boxes[k]["elbows"], relaxed=True)
+    lo_, hi_ = sorted((boxes[k]["w"] * S, boxes[k]["h"] * S))
+    t_.update(kind="pad", c_ref=boxes[k]["c_ref"], box=True, elbows=boxes[k]["elbows"], relaxed=True,
+              pm=5.85 <= lo_ <= 7.0 and 8.6 <= hi_ <= 9.6)
 # 3a. a pad with an "A" and a "B" printed at its feeds is a 1-phase A/B pad (Lawrence P5091471, Roma P5311501)
 _ab = [r for r in TX if r["fill"] == [0.0, 0.0, 0.0] and r["text"].strip() in ("A", "B")]
 for t_ in inv["transformers"]:

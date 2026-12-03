@@ -261,7 +261,7 @@ for h in INV["potheads"]:
     ang = math.degrees(math.atan2(uy * sgn, ux * sgn))
     tail = pothead(tp, ang, fused=h.get("fused", False))
     if h.get("fused"): PSTAT["fused potheads"] += 1
-    PH_G.append((tail, tp, ang, h.get("labels", [])))
+    PH_G.append((tail, tp, ang, ([h["fd"]] if h.get("fd") else []) + h.get("labels", [])))
 # a run that passes straight through a pothead (PD 0034: switch - pothead - UG on one chain) is split there: the
 # part before ends on the tip, the part after starts at the tail, as Ash draws it; nothing runs through the body
 def _chain_param(ch, p):
@@ -306,8 +306,8 @@ for pm in INV.get("pmes", []):
         blk = "SGL_PMH_PME_01"
         if pm.get("horiz", True): ins(blk, c[0] - 6.0, c[1])
         else: ins(blk, c[0], c[1] - 6.0, rot=90)
-    elif blk == "SGL_PMH_PME_05":                    # terminals (0,0) / (0,-16.31): upright box r0, lying box r90 (Ash)
-        if pm.get("horiz", True): ins(blk, c[0] - 8.155, c[1], rot=90, dyn={"Angle": 1.5707963267948966})
+    elif blk == "SGL_PMH_PME_05":                    # terminals (0,0) / (0,-16.31): upright box r0, lying box r270 at its right way (Ash)
+        if pm.get("horiz", True): ins(blk, c[0] + 8.155, c[1], rot=270, dyn={"Angle": 1.5707963267948966})
         else: ins(blk, c[0], c[1] + 8.155, dyn={"Angle": 1.5707963267948966})
     else:
         ins(blk, c[0] - 4.0, c[1] + 6.0)
@@ -331,6 +331,18 @@ def _snap_end0(ci, end, t):
     seq = [((t[0], p[1]) if vert else (p[0], t[1])) for p in seq[:j + 1]] + seq[j + 1:]
     seq[0] = t
     CHg[ci] = seq if end == 0 else seq[::-1]
+try: _SYMS0 = json.load(open(PAGE["symbols"]))["symbols"] if PAGE.get("symbols") else []
+except Exception: _SYMS0 = []
+FUSE_DONE = globals().setdefault("FUSE_DONE", [])    # map fuse symbols already drawn on a way (drawing points)
+def _way_fuses(way_refs):
+    """{way index: fuse symbol} for a fuse drawn hanging straight under a way (same x, 2-15 ref below: GS2819 way 2,
+    GS2979 way 5, J573 leg 2). Ash puts SGL_TRAN_FUSED r270 on that way's terminal"""
+    out = {}
+    for sy in _SYMS0:
+        if sy["kind"] != "fuse" or not sy.get("vertical"): continue
+        for k, w in enumerate(way_refs):
+            if abs(sy["c"][0] - w[0]) < 0.8 and 2 < sy["c"][1] - w[1] < 15 and k not in out: out[k] = sy; break
+    return out
 def _draw_jbar(jb, ip_):
     n_ = max(3, min(4, jb["ways"])); blk = f"SGL_JBAR_{n_}W"; span = 7.98 if n_ == 3 else 10.66
     ins(blk, *ip_)
@@ -350,6 +362,10 @@ def _draw_jbar(jb, ip_):
         if best: taken.add(best[1:]); _snap_end0(best[1], best[2], new); PSTAT["junction-bar legs joined"] += 1
     for k in jb.get("caps", []):                       # grounded legs (Ash J495 legs 2 and 3): SGL_CAP r90 at the leg end
         if k < len(legs_): ins("SGL_CAP", ip_[0] + legs_[k][0], ip_[1] + legs_[k][1], rot=90, dyn={"Angle1": 0}); PSTAT["caps"] += 1
+    for k, sy in _way_fuses(jb.get("way_ref", [])).items():
+        if k < len(legs_):
+            ins("SGL_TRAN_FUSED", ip_[0] + legs_[k][0], ip_[1] + legs_[k][1], rot=270); FUSE_DONE.append(F(sy["attach"]))
+            PSTAT["fuses on ways / legs"] += 1
     tx(jb["name"], ip_[0] + span / 2, ip_[1] + 6.9)    # centred over its legs (block_conventions)
     PSTAT["junction bars"] += 1
     return span
@@ -440,12 +456,43 @@ for bs in INV.get("bs_switches", []):
     if bs.get("vault"):
         ins("SGL_BOX", c[0] - hx + 10, c[1] - hy + 7.2, dyn={"Distance1": round(2 * hy, 2), "Distance2": round(xr - c[0] + hx, 2)})
         tx(bs["vault"], c[0], c[1] + hy + 6.5)
+    if bs["block"] == "SGL_BURD_SW_FUSED":            # its transformer on the right-hand terminal (+10.1), turned with it
+        a_ = math.radians(bs["rot"]); tp_ = (c[0] + 10.1 * math.cos(a_), c[1] + 10.1 * math.sin(a_))
+        ins("SGL_TRAN", *tp_, rot=bs["rot"]); PSTAT["BS transformers"] += 1
+        kva = None                                     # "3/25 KVA" reads as "3/25" + "KVA": join the pieces (Ash 3/25KVA)
+        for r in PGT:
+            if r["text"].strip().upper().endswith("KVA") and math.dist(r["c_ref"], bs["c_ref"]) < 25:
+                num = re.match(r"\d+/\d+", r["text"].strip())
+                if not num:
+                    nb = [q for q in PGT if re.fullmatch(r"\d+/\d+", q["text"].strip()) and abs(q["c_ref"][1] - r["c_ref"][1]) < 2
+                          and 0 < r["c_ref"][0] - q["c_ref"][0] < 14]
+                    num = re.match(r"\d+/\d+", nb[0]["text"].strip()) if nb else None
+                if num: kva = num.group(0) + "KVA"; break
+        if kva: tx(kva, tp_[0] - 0.5, tp_[1] + 6.0)
     tx(bs["name"], c[0], c[1] + hy + 2.5); PSTAT["BS switches"] += 1
+# switches that print the same V# share one vault (GS0136 + GS0137 in V5770309): the later one is drawn beside the
+# first, top-aligned, and only the first draws the box, sized to hold both
+SW_PLAN, SW_SHARE = {}, {}
+_byv = collections.defaultdict(list)
+for sw in INV["switches"]:
+    if sw.get("vault"): _byv[sw["vault"]].append(sw)
+for v_, grp in _byv.items():
+    if len(grp) < 2: continue
+    grp.sort(key=lambda q: F(q["c_ref"])[0])
+    x_next = None
+    for q in grp:
+        nm_ = f"SGL_SW_{q['ways']}W_{q['type']}"
+        if nm_ not in WAYX: continue
+        wx_ = WAYX[nm_]; cq = F(q["c_ref"]); ex_ = BLOCK_EXT.get(nm_, (-3.6, 0.0, 14.4, 14.0))
+        if x_next is None: ip = (cq[0] - (wx_[0] + wx_[-1]) / 2, cq[1] - 7.0); y_top = ip[1] + ex_[3]; host = q["name"]
+        else: ip = (x_next - ex_[0], y_top - ex_[3]); SW_SHARE[q["name"]] = host
+        SW_PLAN[q["name"]] = ip; x_next = ip[0] + ex_[2] + 8.0
+    SW_PLAN["_rect_" + host] = (min(SW_PLAN[q["name"]][0] for q in grp if q["name"] in SW_PLAN) - 4.0, y_top - 14.0, x_next - 6.0, y_top)
 for sw in INV["switches"]:
     name = f"SGL_SW_{sw['ways']}W_{sw['type']}"
     if name not in WAYX: PSTAT["switch type missing: " + name] += 1; continue
     wx = WAYX[name]; c = F(sw["c_ref"])
-    ins_pt = (c[0] - (wx[0] + wx[-1]) / 2, c[1] - 7.0)
+    ins_pt = SW_PLAN.get(sw["name"], (c[0] - (wx[0] + wx[-1]) / 2, c[1] - 7.0))
     ties = {int(k): v for k, v in sw["ties"].items()}
     # tie ways are drawn open (Ash GS4613 way 1: 20 deg RAM / 30 deg RAG)
     # open ways = the reader's slanted blades (map); an old inventory without them falls back to the tie ways
@@ -485,6 +532,9 @@ for sw in INV["switches"]:
     for _d, k, ci, end in prs:
         if k in used_k or (ci, end) in used_e or _d > 25: continue
         used_k.add(k); used_e.add((ci, end)); drop_to(ci, end, terms[k])
+    for k, sy in _way_fuses(sw["way_ref"]).items():   # a fuse under a way with no cable: TRAN_FUSED r270 on it
+        if k < len(terms) and k not in used_k and k not in ties:
+            ins("SGL_TRAN_FUSED", *terms[k], rot=270); FUSE_DONE.append(F(sy["attach"])); used_k.add(k); PSTAT["fuses on ways / legs"] += 1
     for k in sw.get("caps", []):                       # a grounded way with no cable: SGL_CAP r90 at its terminal
         if k < len(terms) and k not in used_k: ins("SGL_CAP", *terms[k], rot=90, dyn={"Angle1": 0}); PSTAT["caps"] += 1
     # the vault, laid out by the shared builder (Ash's vaults); its own box on the line above is taken inside it
@@ -508,7 +558,11 @@ for sw in INV["switches"]:
         sp_ = _draw_jbar(jb, (jx, ins_pt[1] + _ex[3] - 4.45))
         jr = (jx - 1.0, ins_pt[1] + _ex[3] - 12.0, jx + sp_ + 1.0, ins_pt[1] + _ex[3] + 4.0)
         inc = jr if inc is None else (min(inc[0], jr[0]), min(inc[1], jr[1]), max(inc[2], jr[2]), max(inc[3], jr[3]))
-    rect = compose_vault(name, ins_pt, terms, tie_draw, gs_name=sw["name"], v_name=sw["vault"], include_rect=inc, floor_y=floor_y)
+    if ("_rect_" + sw["name"]) in SW_PLAN:           # the host of a shared vault: the box holds its partners too
+        r_ = SW_PLAN["_rect_" + sw["name"]]
+        inc = r_ if inc is None else (min(inc[0], r_[0]), min(inc[1], r_[1]), max(inc[2], r_[2]), max(inc[3], r_[3]))
+    rect = compose_vault(name, ins_pt, terms, tie_draw, gs_name=sw["name"], v_name=None if sw["name"] in SW_SHARE else sw["vault"],
+                         include_rect=inc, floor_y=floor_y, draw_box=sw["name"] not in SW_SHARE)
     VAULT_BOXES.append((sw["vault"], *rect, bool(ties)))
     PSTAT["way legs lowered under the floor"] += lower_way_legs(rect, DROPS[n_drops0:], bool(ties), keep)
     PSTAT["internal vault cables"] += len(keep)
@@ -603,7 +657,9 @@ RISERS = set(); PH_LABELED = set()
 # pothead numbers beside the tail (Ash), the vertical ones beside, horizontal ones above
 for tail, tp, ang, labs in PH_G:
     # a numbered pothead is drawn as the SGL_PH alone: no SGL_PO_WD_JO_IN with it (Kevin, 4346518E, 2026-12-01)
-    labs = [l for l in sorted(set(labs)) if l not in PH_LABELED]      # one number per pole, not one per pothead
+    # one number per pole, not one per pothead; a fuse number (FD#) sits next to the block, the pole number above it
+    # (Ash FD07534 / 1659859E)
+    labs = [l for l in sorted(set(labs), key=lambda l: (not l.startswith("FD"), l)) if l not in PH_LABELED]
     PH_LABELED.update(labs)
     for j, lab in enumerate(labs):
         if abs(math.sin(math.radians(ang))) > 0.7: tx(lab, tail[0] + 13.0, tail[1] + 1.5 - 4.6 * j)
@@ -684,7 +740,8 @@ for tr in INV.get("transformers", []):
             d_ = (sq[k_][0] - sq[0][0], sq[k_][1] - sq[0][1])          # the cable's last run, pointing away from the box
         else: d_ = (0, 1)
         rot = round((math.degrees(math.atan2(d_[1], d_[0])) - 90) / 90) * 90 % 360
-        a_ = math.radians(rot + 90); off = 6.0 if on else 4.0
+        _pm = tr.get("pm", False)                    # 3-phase TRAN_PM: feed 12 ft along its axis, elbows off (Ash)
+        a_ = math.radians(rot + 90); off = 12.0 if _pm else (6.0 if on else 4.0)
         feed = (c[0] + off * math.cos(a_), c[1] + off * math.sin(a_))
         if ne:                                        # keep the cable square: slide the box onto the run's line
             sq = CHg[ne[1]] if ne[2] == 0 else CHg[ne[1]][::-1]
@@ -692,7 +749,8 @@ for tr in INV.get("transformers", []):
             else: sh = (0.0, sq[0][1] - feed[1])
             if math.hypot(*sh) < 8: c = (c[0] + sh[0], c[1] + sh[1]); feed = (feed[0] + sh[0], feed[1] + sh[1])
             _snap_end(ne[1], ne[2], feed)
-        ins("SGL_TRAN_DE", *c, rot=rot, dyn={"Visibility1": "LB-ELBOWS-ON" if on else "LB-ELBOWS-OFF"})
+        if _pm: ins("SGL_TRAN_PM", *c, rot=rot, dyn={"Visibility1": "LB-ELBOWS-OFF"}); PSTAT["3-phase pads (TRAN_PM)"] += 1
+        else: ins("SGL_TRAN_DE", *c, rot=rot, dyn={"Visibility1": "LB-ELBOWS-ON" if on else "LB-ELBOWS-OFF"})
         if nm:
             if rot == 0: tx(nm, c[0] + 12.5, c[1] + 9.0)
             elif rot == 180: tx(nm, c[0], c[1] + 9.3)
@@ -706,8 +764,19 @@ for tr in INV.get("transformers", []):
         _blk, _tl, _dyn = {"swf": ("SGL_TRAN_PM_SW_FUSED", [(-4.1, -0.3), (3.7, -0.3)], {"Angle2": math.pi, "Visibility1": "LB-ELBOWS-ALL"}),
                            "lpm": ("SGL_1PH_2SW_NF_LPM", [(0.2, 5.49), (12.1, 5.49)], {"Angle": 0, "Angle2": 0}),
                            }.get(_abk, ("SGL_TRAN_PM_1PH_DEDF_NFUSED", [(-5.72, 0.02), (6.28, 0.02)], {"Angle2": 0, "Visibility1": "LB-Elbows-ON"}))
-        if _abk == "lpm": c = (c[0] - 6.15 * math.cos(_a) + 5.49 * math.sin(_a), c[1] - 6.15 * math.sin(_a) - 5.49 * math.cos(_a))
-        ins(_blk, *c, rot=_r, dyn=_dyn)
+        # A -> B pointing left or down: Ash turns the block the other way round and uses its B-left form instead (FUSED2
+        # for the fused pad: P5438669 r0, P5311501 r91; LPM mirrored: P5303505-09 r90, P5303510 r0)
+        _mir = False
+        if _r in (180, 270) and _abk == "swf":
+            _blk, _tl, _dyn = "SGL_TRAN_PM_SW_FUSED2", [(-3.55, 0.48), (4.25, 0.48)], {"Visibility1": "LB-ELBOWS-RIGHT"}
+            _r -= 180; _a = math.radians(_r)
+        elif _r in (180, 270) and _abk == "lpm":
+            _mir = True; _r -= 180; _a = math.radians(_r)
+        if _mir: _tl = [(-lx, ly) for lx, ly in _tl]
+        if _abk == "lpm":
+            lcx, lcy = (-6.15 if _mir else 6.15), 5.49
+            c = (c[0] - lcx * math.cos(_a) + lcy * math.sin(_a), c[1] - lcx * math.sin(_a) - lcy * math.cos(_a))
+        ins(_blk, *c, rot=_r, dyn=_dyn, mirror=_mir)
         terms_ab = [(c[0] + lx * math.cos(_a) - ly * math.sin(_a), c[1] + lx * math.sin(_a) + ly * math.cos(_a)) for lx, ly in _tl]
         PSTAT["A/B pad " + _abk] += 1
         prs = sorted((math.dist(CHg[ci][end], t), ci, end, t) for t in terms_ab for ci in range(len(CHg)) if ci not in dropg and len(CHg[ci]) > 1
@@ -856,6 +925,7 @@ except Exception: _SYMS = []
 _segs_all = [(u_, v_) for ci_, ch_ in enumerate(CHg) if ci_ not in dropg for u_, v_ in zip(ch_, ch_[1:])]
 for sy in _SYMS:
     if sy["kind"] not in ("fuse", "tap") or not sy.get("attach") or not _segs_all: continue
+    if sy["kind"] == "fuse" and any(math.dist(F(sy["attach"]), q) < 1 for q in FUSE_DONE): continue
     if _COV and any(_in_poly(sy["attach"], c_) for c_ in _COV): continue
     a0 = F(sy["attach"])
     mv = min(BLOCK_MOVES, key=lambda m: math.dist(m[0], a0), default=None)
