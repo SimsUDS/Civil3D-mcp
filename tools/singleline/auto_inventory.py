@@ -222,6 +222,14 @@ for r in sw_labels:
     if len(ends) < 2: continue
     _name_of[kk] = r; b["pad"] = False
     for x_ in ends: ways.append(((x_, fl - 0.8 * K), 0.6))      # synthetic way points on the floor
+# a PME / PMH name with no box: the nearest free box below or beside it, fused pads included (PME4804's box holds a
+# fuse curl, so it was a pad and v11 lost the PME that v10 had)
+_used_names = {id(v) for v in _name_of.values()}
+for r in sw_labels:
+    if id(r) in _used_names or not re.fullmatch(r"PM[EH]\d{4}", r["text"]): continue
+    kk = min((k for k, b in enumerate(boxes) if k not in _name_of and not b["wide"] and math.dist(b["c"], r["c"]) < 20 * K),
+             key=lambda k: math.dist(boxes[k]["c"], r["c"]), default=None)
+    if kk is not None: _name_of[kk] = r; boxes[kk]["pad"] = False
 for k, b in enumerate(boxes):
     if k not in _name_of: continue
     w_in = sorted([c_ for c_, _w in ways if in_box(c_, b)], key=lambda q: q[0])
@@ -241,7 +249,7 @@ for k, b in enumerate(boxes):
         if len(w_in) == 4:
             ax_ = 0 if b["w"] >= b["h"] else 1; wl = sorted(w_in, key=lambda q: q[ax_])
             if abs(wl[2][ax_] - wl[1][ax_]) < 1.5 * K and max(abs(q[1 - ax_] - b["c"][1 - ax_]) for q in wl) < 1.5 * K: w_in = [wl[0], wl[3]]
-        inv.setdefault("pmes", []).append({"name": name, "ways": len(w_in), "thin": min(b["w"], b["h"]) < 0.58 * max(b["w"], b["h"]),
+        inv.setdefault("pmes", []).append({"name": name, "ways": max(2, len(w_in)), "thin": min(b["w"], b["h"]) < 0.58 * max(b["w"], b["h"]),
                                            "horiz": b["w"] >= b["h"], "c_ref": ref(b["c"]), "w": b["w"] * S, "h": b["h"] * S,
                                            "way_ref": [ref(q) for q in w_in], "label_ref": ref(lab["c"])})
         continue
@@ -258,7 +266,22 @@ for k, b in enumerate(boxes):
         v = [r for r in black_all if re.fullmatch(r"V\d{7}", r["text"]) and abs(r["c"][0] - lab["c"][0]) < 8 * K and 0 < lab["c"][1] - r["c"][1] < 5 * K]
         vlab = v[0]["text"] if v else None
     # RAG gear: the map writes R (A G) beside the way numbers; otherwise RAM
-    rag = any(("R" in r["text"].split() or r["text"] in ("RAG",)) and math.dist(r["c"], b["c"]) < 14 * K for r in black_all)
+    rag = any(("R" in r["text"].split() or r["text"] in ("RAG",)) and abs(r["c"][0] - b["c"][0]) < b["w"] / 2 + 8 * K
+              and abs(r["c"][1] - b["c"][1]) < b["h"] / 2 + 6 * K for r in black_all)
+    # open ways = the blade drawn from the way circle slants (GS5700 2 and 4, GS7379 1 and 4); a straight blade is
+    # closed, tie or not (Ash matches the map every time; v11 opened the tie ways instead)
+    _open = []
+    for wi, wc in enumerate(w_in):
+        best = None
+        for d in D:
+            if d["type"] != "s" or col(d, "color") not in ((0, 0, 0), (0, 1, 0), (1, 0, 0)): continue
+            for it in d["items"]:
+                if it[0] != "l": continue
+                for p_, q_ in (((it[1].x, it[1].y), (it[2].x, it[2].y)), ((it[2].x, it[2].y), (it[1].x, it[1].y))):
+                    # the blade starts just under the circle (GS5700 way 2: 1.5 pt off, 13 deg)
+                    if math.dist(p_, wc) < 2.2 * K and p_[1] > wc[1] - 0.5 * K and q_[1] - p_[1] > 1.5 * K and abs(q_[0] - wc[0]) < 2.5 * K                             and (best is None or q_[1] - p_[1] > best[1] - best[0]):
+                        best = (p_[1], q_[1], abs(q_[0] - p_[0]))
+        if best and math.degrees(math.atan2(best[2], best[1] - best[0])) > 8: _open.append(wi)
     # a ground mark (short bar 2-10 pt under a way, its stem up to the way) = SGL_CAP at that way (Ash J495 legs 2/3,
     # GS0136 / GS5700 open ways)
     _caps = []
@@ -267,7 +290,8 @@ for k, b in enumerate(boxes):
             if abs(q_[1] - p_[1]) > 0.15 * math.dist(p_, q_) or not (0.8 * K < math.dist(p_, q_) < 3.5 * K): continue
             m_ = ((p_[0] + q_[0]) / 2, (p_[1] + q_[1]) / 2)
             if abs(m_[0] - wc[0]) < 1.5 * K and 2 * K < m_[1] - wc[1] < 10 * K: _caps.append(wi); break
-    inv["switches"].append({"name": name, "ways": len(w_in), "c_ref": ref(b["c"]), "w": b["w"] * S, "h": b["h"] * S, "caps": _caps,
+    _caps = [k_ for k_ in _caps if k_ in _open]          # a ground hangs off an open blade (GS0137 way 1 carries a cable)
+    inv["switches"].append({"open": _open, "name": name, "ways": len(w_in), "c_ref": ref(b["c"]), "w": b["w"] * S, "h": b["h"] * S, "caps": _caps,
                             "type": "JBAR" if name.startswith("J") else ("RAG" if rag else "RAM"),
                             "way_ref": [ref(q) for q in w_in], "ties": ties, "vault": vlab,
                             "label_ref": ref(lab["c"]) if lab else None})
@@ -302,7 +326,9 @@ for r in sw_labels:
     cx = (rw[0][0] + rw[-1][0]) / 2; cy = sum(q[1] for q in rw) / len(rw)
     inv["switches"].append({"name": r["text"], "ways": len(rw), "c_ref": ref((cx, cy)), "w": (rw[-1][0] - rw[0][0] + 2 * K) * S,
                             "h": 2 * K * S, "caps": _cap_ways(rw), "type": "JBAR", "way_ref": [ref(q) for q in rw], "ties": {},
-                            "vault": None, "label_ref": ref(r["c"]), "boxless": True})
+                            "vault": next((t_["text"] for t_ in black_all if re.fullmatch(r"[VX]\d{7}", t_["text"])
+                                           and abs(t_["c"][0] - r["c"][0]) < 10 * K and 0 < r["c"][1] - t_["c"][1] < 6 * K), None),
+                            "label_ref": ref(r["c"]), "boxless": True})
 # BS switches: a circle on the line (Ash: SGL_SW_3W when the map letters its T / L / R legs, SGL_BURD_SW_FUSED when a
 # fuse curve is drawn inside it; BS0184 / BS3970 / BS6094 / BS4066). Rotation from the T leg or the cable axis
 inv["bs_switches"] = []

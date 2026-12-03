@@ -137,8 +137,10 @@ for v in vaults:
     for pts in cables:
         hits = [(k, a, b) for a, b in zip(pts, pts[1:]) for k, (u, w) in edges.items() if seg_x(a, b, u, w)]
         if len(hits) >= 3: add("vault-reenter", hits[0][1], f"cable crosses a vault wall {len(hits)} times")
+        # a BS circle switch (SW_3W, BURD_SW_FUSED) in the vault takes its cables through the sides and top by design
+        _bs = [b for b in blocks if b.get("blockName") in ("SGL_SW_3W", "SGL_BURD_SW_FUSED") and inside(((ext(b)[0] + ext(b)[2]) / 2, (ext(b)[1] + ext(b)[3]) / 2))]
         for end in (pts[0], pts[-1]):
-            if inside(end) and hits and hits[0][0] != "bottom" and len(hits) == 1:
+            if inside(end) and hits and hits[0][0] != "bottom" and len(hits) == 1 and not _bs:
                 add("vault-exit", end, f"way cable leaves its vault by the {hits[0][0]}")
 # in-line blocks sit ON their cable and turn with it: both arm ends must land on a cable (Kevin, PD 6397 skewed)
 ARMS = {"SGL_SW_CL_POLE": 13.5, "SGL_SW_PO_OPEN": 8.0, "SGL_BLF": 5.0}

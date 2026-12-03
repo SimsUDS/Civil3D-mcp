@@ -32,14 +32,20 @@ def compose_vault(block, ins_pt, terms, ties, gs_name=None, v_name=None, include
     ins("SGL_BOX", x0 + 10.0, y0 + 7.2, dyn={"Distance1": round(y1 - y0, 3), "Distance2": round(x1 - x0, 3)})
     if gs_name: _left_text(gs_name, bx0 + 1.5 if ex[0] < 0 else bx0 + 0.7, by1 + 1.5)
     if v_name: _left_text(v_name, x0 + 2.4, y1 + 1.7)
-    for k, (layer, words) in ties.items():
+    labelled = set()
+    for k, (layer, words) in sorted(ties.items()):
         t = terms[k]
         try: DRAWN_ARROWS
         except NameError: globals()["DRAWN_ARROWS"] = []
-        if any(math.dist(t, q) < 10 for q in DRAWN_ARROWS): continue       # one tie arrow per way (sheets overlap)
+        # one tie arrow per way: ways are 3.6 ft apart, so only an arrow on this very way counts (GS4856 lost 2 of 4)
+        if any(math.dist(t, q) < 1.5 for q in DRAWN_ARROWS): continue
         DRAWN_ARROWS.append(t)
         ins("SGL_SYM_ARR_DC", *t, rot=270, layer=layer)
         TIE_SEGS.append((t, (t[0], t[1] - 31.2)))
+        words = list(dict.fromkeys(words))               # "SHADOW / SHADOW" -> one line each
+        key = (layer, tuple(words))
+        if key in labelled: continue                     # ways tying to the same circuit share one two-line name
+        labelled.add(key)
         for j, w in enumerate(words): _left_text(w, t[0] - 5.9, y0 - 5.8 - 4.9 * j, layer=layer)
     return (x0, y0, x1, y1)
 def lower_way_legs(rect, drops, tied, keep=()):

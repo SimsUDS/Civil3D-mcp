@@ -26,7 +26,8 @@ DRAW_LAWRENCE = False
 '''
 PP = open(r"C:/civ3dmcp/jobs/Singleline/RoyerTest/page_part.py", encoding="utf-8").read()
 pages = json.load(open(sys.argv[3]))
-body = ""
+for _c in pages: _c["cloud"] = json.load(open(_c["extract"]))["cloud"]     # every sheet's cloud (redundant ties)
+body = "\nALL_PAGES = " + repr(pages) + "\n"
 for cfg in pages:
     body += f"\nPAGE = {cfg!r}\n" + PP + "\n"
 run = head + "\n" + glue + "\n" + borrowed + "\n" + body + "\n" + tail

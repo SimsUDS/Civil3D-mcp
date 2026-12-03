@@ -319,14 +319,32 @@ for pm in INV.get("pmes", []):
     PSTAT["PMEs"] += 1
 _jb = [sw for sw in INV["switches"] if sw.get("type") == "JBAR"]
 INV["switches"] = [sw for sw in INV["switches"] if sw.get("type") != "JBAR"]
-for jb in _jb:
-    c = F(jb["c_ref"]); n_ = max(3, min(4, jb["ways"]))
-    blk = f"SGL_JBAR_{n_}W"; span = 7.98 if n_ == 3 else 10.66
-    ip_ = (c[0] - span / 2, c[1] + 2.6); ins(blk, *ip_)
+def _draw_jbar(jb, ip_):
+    n_ = max(3, min(4, jb["ways"])); blk = f"SGL_JBAR_{n_}W"; span = 7.98 if n_ == 3 else 10.66
+    ins(blk, *ip_)
     legs_ = [(-0.09, -5.29), (3.91, -5.29), (7.91, -5.29)] if n_ == 3 else [(-0.07, -5.29), (3.33, -5.29), (7.17, -5.29), (10.59, -5.29)]
     for k in jb.get("caps", []):                       # grounded legs (Ash J495 legs 2 and 3): SGL_CAP r90 at the leg end
         if k < len(legs_): ins("SGL_CAP", ip_[0] + legs_[k][0], ip_[1] + legs_[k][1], rot=90, dyn={"Angle1": 0}); PSTAT["caps"] += 1
-    tx(jb["name"], c[0], c[1] + 9.5); PSTAT["junction bars"] += 1
+    tx(jb["name"], ip_[0] + span / 2, ip_[1] + 6.9)    # centred over its legs (block_conventions)
+    PSTAT["junction bars"] += 1
+    return span
+# a junction bar with no vault number of its own, beside a gear / BS switch, is in that switch's vault (Ash V5091495
+# GS2818 + J495, V5091496 BS0184 + J496): drawn with the switch, top-aligned beside it, inside one box
+JB_IN = collections.defaultdict(list)
+for jb in _jb:
+    hosts = INV["switches"] + INV.get("bs_switches", [])
+    same = [h for h in hosts if jb.get("vault") and h.get("vault") == jb["vault"]]   # J496 printed under V5091496 / BS0184
+    if same: JB_IN[same[0]["name"]].append(jb); jb["_member"] = same[0]["name"]; continue
+    if jb.get("vault"): continue
+    h = min(((math.dist(h["c_ref"], jb["c_ref"]), h["name"]) for h in hosts), default=None)
+    if h and h[0] < 25: JB_IN[h[1]].append(jb); jb["_member"] = h[1]
+for jb in _jb:
+    if jb.get("_member"): continue
+    c = F(jb["c_ref"]); n_ = max(3, min(4, jb["ways"])); span = 7.98 if n_ == 3 else 10.66
+    ip_ = (c[0] - span / 2, c[1] + 2.6); _draw_jbar(jb, ip_)
+    if jb.get("vault"):                                # its own vault (V5092573 / J573): a box round the bar, V# over it
+        box((ip_[0] + span / 2, ip_[1] - 3.0), d1=12.0, d2=span + 7.0)
+        tx(jb["vault"], ip_[0] + span / 2, ip_[1] + 11.4)
 CABLE_TXT = re.compile(r"#?\d+(/\d+)?\s*(A|C|JCN|CLP|JCN C)$")
 TIE_SUBS = ["FULLERTON", "GILBERT", "BASTA", "LA PALMA"]            # the substation a tie's second line names
 def _snap_word(w, names):
@@ -355,6 +373,10 @@ def _tie_words(ref_pt, raw):
                 second = _snap_word(r["text"], TIE_SUBS)
                 if second: break
     return first, [first] + ([second] if second else [])
+def _tie_drawn_here(layer, ref_pt):
+    """the tie circuit is drawn in this drawing and its own sheet covers this spot: its cables meet ours there, so no
+    tie arrow (GS4588: Putter's ties 1/2/4 to BERLIN are Berlin's cables on Berlin's sheet; GS4613 ASH / RICHMAN)"""
+    return any(c_["layer"] == layer and c_["page"] != PAGE["page"] and _in_poly(ref_pt, c_["cloud"]) for c_ in globals().get("ALL_PAGES", []))
 def _cable_end_near(q, r=45.0):
     """the nearest drawn cable end to q: (end point, unit direction pointing out of the cable)"""
     best = None
@@ -375,8 +397,11 @@ for bs in INV.get("bs_switches", []):
     dyn = {"Visibility1": bs["vis"], "Angle": 0, "Angle2": 0} if bs["block"] == "SGL_SW_3W" else {"Visibility": "Closed"}
     ins(bs["block"], c[0], c[1], rot=bs["rot"], dyn=dyn)
     hx, hy = (12.0, 8.0) if bs["block"] == "SGL_BURD_SW_FUSED" and bs["rot"] in (0, 180) else (8.0, 12.0) if bs["block"] == "SGL_BURD_SW_FUSED" else (8.0, 8.0)
+    xr = c[0] + hx
+    for jb in JB_IN.get(bs["name"], []):               # J496 sits top-aligned 13.3 ft right of BS0184 (block_conventions)
+        sp_ = _draw_jbar(jb, (xr + 5.3, c[1] + 2.6)); xr = xr + 5.3 + sp_ + 3.0
     if bs.get("vault"):
-        ins("SGL_BOX", c[0] - hx + 10, c[1] - hy + 7.2, dyn={"Distance1": round(2 * hy, 2), "Distance2": round(2 * hx, 2)})
+        ins("SGL_BOX", c[0] - hx + 10, c[1] - hy + 7.2, dyn={"Distance1": round(2 * hy, 2), "Distance2": round(xr - c[0] + hx, 2)})
         tx(bs["vault"], c[0], c[1] + hy + 6.5)
     tx(bs["name"], c[0], c[1] + hy + 2.5); PSTAT["BS switches"] += 1
 for sw in INV["switches"]:
@@ -386,7 +411,9 @@ for sw in INV["switches"]:
     ins_pt = (c[0] - (wx[0] + wx[-1]) / 2, c[1] - 7.0)
     ties = {int(k): v for k, v in sw["ties"].items()}
     # tie ways are drawn open (Ash GS4613 way 1: 20 deg RAM / 30 deg RAG)
-    dyn = {a: ((math.radians(20) if sw["type"] == "RAM" else math.radians(30)) if k in ties else 0)
+    # open ways = the reader's slanted blades (map); an old inventory without them falls back to the tie ways
+    _opn = set(sw["open"]) if "open" in sw else set(ties)
+    dyn = {a: ((math.radians(20) if sw["type"] == "RAM" else math.radians(30)) if k in _opn else 0)
            for k, a in enumerate(["Angle", "Angle2", "Angle3", "Angle4", "Angle5", "Angle6"][:sw["ways"]])}
     ins(name, *ins_pt, dyn=dyn)
     terms = [(ins_pt[0] + wx[k], ins_pt[1]) for k in range(sw["ways"])]
@@ -399,7 +426,10 @@ for sw in INV["switches"]:
             tie = next((w for w in words if w in PAGE["ties"]), tie)
         _tn2, _w2 = _tie_words(sw["c_ref"], tie)         # partial reads snapped ("MATLOCK / LLERTON" -> FULLERTON)
         if _tn2: tie, words = _tn2, _w2
+        if _tie_drawn_here(PAGE["ties"].get(tie, LY), sw["way_ref"][k] if k < len(sw["way_ref"]) else sw["c_ref"]):
+            PSTAT["switch ties dropped (tie circuit drawn there)"] += 1; continue
         tie_draw[k] = (PAGE["ties"].get(tie, LY), [w for w in words if w == tie] + [w for w in words if w != tie and w not in PAGE["ties"]][:1])
+    ties = {k: v for k, v in ties.items() if k in tie_draw}   # dropped ties: their way takes the other sheet's cable
     # cable ends that reach the body go to the nearest free way (by x), straight down out of the body
     hw, hh = sw["w"] / 2 + 3.0, sw["h"] / 2 + 3.0
     hits = []
@@ -432,6 +462,12 @@ for sw in INV["switches"]:
             if any(inc[0] - 4 <= p[0] <= inc[2] + 4 and inc[1] - 4 <= p[1] <= inc[3] + 4 for p in pts_):
                 keep.add(ci_); low = min(p[1] for p in pts_ if inc[0] - 30 <= p[0] <= inc[2] + 30)
                 floor_y = low - 3.0 if floor_y is None else min(floor_y, low - 3.0)
+    _ex = BLOCK_EXT.get(name, (-3.6, 0.0, 14.4, 14.0))
+    for jb in JB_IN.get(sw["name"], []):              # J495 top-aligned beside GS2818 (insertion = switch top - 4.45)
+        jx = ins_pt[0] + _ex[2] + 6.0 if inc is None else max(ins_pt[0] + _ex[2], inc[2]) + 6.0
+        sp_ = _draw_jbar(jb, (jx, ins_pt[1] + _ex[3] - 4.45))
+        jr = (jx - 1.0, ins_pt[1] + _ex[3] - 12.0, jx + sp_ + 1.0, ins_pt[1] + _ex[3] + 4.0)
+        inc = jr if inc is None else (min(inc[0], jr[0]), min(inc[1], jr[1]), max(inc[2], jr[2]), max(inc[3], jr[3]))
     rect = compose_vault(name, ins_pt, terms, tie_draw, gs_name=sw["name"], v_name=sw["vault"], include_rect=inc, floor_y=floor_y)
     VAULT_BOXES.append((sw["vault"], *rect, bool(ties)))
     PSTAT["way legs lowered under the floor"] += lower_way_legs(rect, DROPS[n_drops0:], bool(ties), keep)
@@ -542,6 +578,7 @@ for ti in INV["ties"]:
     if at_switch: continue
     _tn, _words = _tie_words(ti["arrow_ref"], ti["name"])
     if _tn is None: PSTAT["tie arrows with no readable name"] += 1; continue
+    if _tie_drawn_here(PAGE["ties"].get(_tn, LY), ti["arrow_ref"]): PSTAT["ties dropped (tie circuit drawn there)"] += 1; continue
     near_ps = min(INV["pole_switches"], key=lambda p: math.dist(p["line_ref"], ti["arrow_ref"]), default=None)
     if near_ps and math.dist(near_ps["line_ref"], ti["arrow_ref"]) <= 60 and near_ps["name"] in PS_PLACED:
         lp, th, arm = PS_PLACED[near_ps["name"]]
