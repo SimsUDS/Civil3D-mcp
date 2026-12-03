@@ -631,9 +631,11 @@ draw_rr(VAULT_BOXES if DRAW_LAWRENCE else ())
 TERM_LOCAL = {
     "SGL_PH": [(0, 0), (10.5, 0)], "SGL_PH_FUSED": [(0, 0), (16.1, 0)], "SGL_BLF": [(-5, 0), (5, 0)],
     "SGL_SW_CL_POLE": [(-13.5, 0), (13.5, 0)], "SGL_SW_PO_OPEN": [(-8, 0), (8, 0)], "SGL_BURD_SW_FUSED": [(-10, 0), (10, 0)],
+    "SGL_SW_3W": [(0, 4.8), (-4.8, 0), (4.8, 0)],     # BS circle: T, L, R (block_conventions, BS0184)
     "SGL_PMH_PME_05": [(0, 0), (0, -16.31)], "SGL_PMH_PME_01": [(0, 0), (12, 0)],
     "SGL_PMH_PME_06": [(0, 0), (0, -12), (8, -12)], "SGL_PMH_PME_09": [(0, 0), (8, -12)],
     "SGL_TRAN_PM_1PH_DEDF_NFUSED": [(-5.72, 0.02), (6.28, 0.02)],
+    "SGL_TRAN_PM_SW_FUSED": [(-4.1, -0.3), (3.7, -0.3)], "SGL_1PH_2SW_NF_LPM": [(0.2, 5.49), (12.1, 5.49)],   # Ash A/B pads
     "SGL_PO_WD_JO_IN": [(0, 0)],
     "SGL_TRAN": [(0, 0)],              # tap transformer on a short stub (J496 leg 3)
     # switch ways (y = 0, exact Ash x) and junction legs (y = -5.29): cables end on these too
@@ -673,7 +675,7 @@ def _small_boxes():
     return out
 JOG_SAVED = []
 MOVABLE = ("SGL_TRAN_DE", "SGL_PH", "SGL_PH_FUSED", "SGL_TRAN_FUSED", "SGL_TRAN", "SGL_TRAN_PM", "SGL_BURD_SW_FUSED",
-           "SGL_TRAN_PM_1PH_DEDF_NFUSED")
+           "SGL_TRAN_PM_1PH_DEDF_NFUSED", "SGL_TRAN_PM_SW_FUSED", "SGL_1PH_2SW_NF_LPM", "SGL_SW_3W")
 def _shift_owner(t, off, terms, towner, touched, d, lim=2.5):
     """Slide the block owning terminal t by off (< lim ft) when nothing else is wired to its other terminals; blocks
     sitting on those terminals (BS6094's SGL_TRAN) ride along. Updates INSERTS, copies and the terminal list."""
@@ -920,6 +922,34 @@ _deb = [d for d in cr if d["type"] == "polyline" and d["layer"].startswith("CIRC
 for d in _deb: cr.remove(d)
 print(f"debris removed: {len(_deb)}")
 stub_potheads()     # after the sweep: stub only what is still floating, against the final geometry
+
+# ---- elbows (SGL_LBE) at the map's ">>" chevrons, wherever a cable enters equipment: structure boxes, PME / JBAR
+# legs, A/B pads (reviewer: Ash 61 LBE vs our 32; X5600264, X5734720, J496). Placed on the FINAL cable end the chevron
+# sits at, as at a 1P dot: insertion = end + R(th)(-0.6, -4.4), rotation th = the cable's direction away from the
+# equipment. Pads whose block draws its own elbows (TRAN_DE, TRAN_PM) and ends that already have an LBE are skipped.
+def chevron_lbes():
+    o0 = P(0, 0); n = 0
+    ends = []
+    for d in cr:
+        if d["type"] != "polyline" or not d["layer"].startswith("CIRCUIT") or len(d["points"]) < 2: continue
+        ps = [(q["x"] - o0["x"], q["y"] - o0["y"]) for q in d["points"]]
+        for e_, nb_ in ((ps[0], ps[1]), (ps[-1], ps[-2])):
+            if math.dist(e_, nb_) > 0.1: ends.append((e_, nb_))
+    used = set()
+    for q in CHEVRONS_G:
+        cand = sorted((math.dist(e_, q), i) for i, (e_, nb_) in enumerate(ends) if math.dist(e_, q) < 12 and i not in used)
+        if not cand: continue
+        i = cand[0][1]; e_, nb_ = ends[i]; used.add(i)
+        if any(nm_ in ("SGL_TRAN_DE", "SGL_TRAN_PM") and math.dist((x, y), e_) < 9 for nm_, x, y, *_r in INSERTS): continue
+        if any(nm_ == "SGL_LBE" and math.dist((x, y), e_) < 6 for nm_, x, y, *_r in INSERTS): continue
+        th = math.atan2(nb_[1] - e_[1], nb_[0] - e_[0])
+        lx, ly = -0.6, -4.4
+        ins("SGL_LBE", e_[0] + lx * math.cos(th) - ly * math.sin(th), e_[1] + lx * math.sin(th) + ly * math.cos(th),
+            rot=math.degrees(th) % 360); n += 1
+    print(f"elbows at map chevrons: {n} of {len(CHEVRONS_G)}")
+try: CHEVRONS_G
+except NameError: CHEVRONS_G = []
+chevron_lbes()
 print("moved (x, y, gap ft):", sorted(SWEPT, key=lambda m: -m[2]))
 
 # ---- labels: a structure / pole / transformer number sitting on a conduit or another label moves to the first clear

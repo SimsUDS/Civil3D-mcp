@@ -6,6 +6,32 @@ import collections, re
 # PAGE = {"name", "extract", "text", "inventory", "layer", "ties": {tie name: layer}}
 PG = json.load(open(PAGE["extract"])); INV = json.load(open(PAGE["inventory"]))
 PGT = [r for r in json.load(open(PAGE["text"]))["lines"]]
+# traced sheets (k < 0.8, p15): a weak pole-number read one digit off a crisp detail sheet's number printed near the
+# same registered spot takes the crisp read (reviewer: 1228182E -> 1226182E, 4215465E -> 4245465E, 172165E -> 172185E)
+if INV.get("k", 1) < 0.8:
+    import glob as _glob, os as _os2
+    _crisp = []
+    for _f in _glob.glob(_os2.path.join(_os2.path.dirname(PAGE["text"]), "p*_text.json")):
+        if _os2.path.abspath(_f) == _os2.path.abspath(PAGE["text"]): continue
+        _crisp += [(r["text"], r["c_ref"]) for r in json.load(open(_f))["lines"] if re.fullmatch(r"\d{5,8}[EH]", r["text"])]
+    _fix = {}
+    _own = {r["text"] for r in PGT}
+    for _r in PGT:
+        t_ = _r["text"]
+        if not re.fullmatch(r"\d{5,8}[EH]", t_) or _r.get("score", 1) >= 0.70 or any(t_ == c_ for c_, _p in _crisp): continue
+        # the crisp number must sit at the same spot (25 ref), be the only one-digit neighbour there, and not be
+        # printed on this sheet already (sequential pole numbers: 1259254E / 1259256E both became 1259259E)
+        hits = {c_ for c_, p_ in _crisp if len(c_) == len(t_) and math.dist(p_, _r["c_ref"]) < 25 and sum(a != b for a, b in zip(c_, t_)) == 1}
+        if len(hits) == 1:
+            h_ = hits.pop()
+            if h_ not in _own and h_ not in _fix.values(): _fix[t_] = h_; _r["text"] = h_
+    for _p in INV.get("poles", []):
+        if _p.get("name") in _fix: _p["name"] = _fix[_p["name"]]
+    for _p in INV.get("pole_switches", []):
+        if _p.get("pole") in _fix: _p["pole"] = _fix[_p["pole"]]
+    for _h in INV.get("potheads", []):
+        _h["labels"] = [_fix.get(l, l) for l in _h.get("labels", [])]
+    if _fix: print("traced reads fixed from detail sheets:", _fix)
 for _r in PGT:                                         # phase labels: the reader gives Ø as O or ? (ABO, C?, BAO)
     if _r["fill"] == [0.0, 0.0, 0.0] and re.fullmatch(r"[ABC]{1,2}[O?0]", _r["text"].strip()): _r["text"] = _r["text"].strip()[:-1] + "Ø"
 for _r in PGT:                                         # a pole number never ends in F: the reader's traced E (page 15)
@@ -26,7 +52,7 @@ if _COV:
     PG["boxes"] = [b for b in PG["boxes"] if not cov(b["c"])]; PG["triangles"] = [t for t in PG["triangles"] if not cov(t["c"])]
     PG["hops"] = [h for h in PG.get("hops", []) if not cov(h["a"])]
     PG["streets"] = [sg for sg in PG["streets"] if not (cov(sg[0]) and cov(sg[1]))]
-    for k in ("switches", "boxes", "pole_switches", "poles", "potheads", "transformers", "fis", "meters", "blfs"):
+    for k in ("switches", "boxes", "pole_switches", "poles", "potheads", "transformers", "fis", "meters", "blfs", "bs_switches", "pmes"):
         INV[k] = [d for d in INV.get(k, []) if not cov(d.get("c_ref") or d.get("line_ref") or d.get("label_ref") or (0, 0))]
     INV["ties"] = [d for d in INV["ties"] if not cov(d["arrow_ref"])]
     INV["rings_ref"] = [p for p in INV.get("rings_ref", []) if not cov(p)]
@@ -276,7 +302,15 @@ SW_G = {}
 for pm in INV.get("pmes", []):
     c = F(pm["c_ref"]); n_ = pm["ways"]
     blk = {2: "SGL_PMH_PME_05", 3: "SGL_PMH_PME_09", 4: "SGL_PMH_PME_06"}.get(n_, "SGL_PMH_PME_09")
-    ins(blk, c[0] - 4.0, c[1] + 6.0, dyn={"Angle": 1.5707963267948966} if blk == "SGL_PMH_PME_05" else None)
+    if n_ == 2 and not pm.get("thin", True):         # a deeper 2-way box = PME_01, ways at its ends (Ash PME4737 / 5749)
+        blk = "SGL_PMH_PME_01"
+        if pm.get("horiz", True): ins(blk, c[0] - 6.0, c[1])
+        else: ins(blk, c[0], c[1] - 6.0, rot=90)
+    elif blk == "SGL_PMH_PME_05":                    # terminals (0,0) / (0,-16.31): upright box r0, lying box r90 (Ash)
+        if pm.get("horiz", True): ins(blk, c[0] - 8.155, c[1], rot=90, dyn={"Angle": 1.5707963267948966})
+        else: ins(blk, c[0], c[1] + 8.155, dyn={"Angle": 1.5707963267948966})
+    else:
+        ins(blk, c[0] - 4.0, c[1] + 6.0)
     p_lab = min((t for t in INV["transformers"] if t.get("name") and t.get("label_ref")),
                 key=lambda t: math.dist(F(t["label_ref"]), c), default=None)
     _left_text(pm["name"], c[0] - 18.0, c[1] + 8.9)
@@ -293,6 +327,58 @@ for jb in _jb:
     for k in jb.get("caps", []):                       # grounded legs (Ash J495 legs 2 and 3): SGL_CAP r90 at the leg end
         if k < len(legs_): ins("SGL_CAP", ip_[0] + legs_[k][0], ip_[1] + legs_[k][1], rot=90, dyn={"Angle1": 0}); PSTAT["caps"] += 1
     tx(jb["name"], c[0], c[1] + 9.5); PSTAT["junction bars"] += 1
+CABLE_TXT = re.compile(r"#?\d+(/\d+)?\s*(A|C|JCN|CLP|JCN C)$")
+TIE_SUBS = ["FULLERTON", "GILBERT", "BASTA", "LA PALMA"]            # the substation a tie's second line names
+def _snap_word(w, names):
+    """a partial red read ("LLERTON", "MA", "COMPL") -> the one known name it starts or ends (3+ letters)"""
+    w = (w or "").strip().upper()
+    if w in names: return w
+    hits = [n for n in names if len(w) >= 2 and (n.startswith(w) or (len(w) >= 3 and n.endswith(w)))]
+    return hits[0] if len(hits) == 1 else None
+def _tie_words(ref_pt, raw):
+    """the tie's lines, as Ash writes them: the circuit (snapped to the sheet's tie names), then the red word just
+    under it naming the substation (FULLERTON, GILBERT ...), also snapped"""
+    reds = sorted((r for r in PGT if r["fill"] == [1.0, 0.0, 0.0] and not CABLE_TXT.match(r["text"]) and not re.match(r"#?\d", r["text"])
+                   and math.dist(r["c_ref"], ref_pt) < 40), key=lambda r: math.dist(r["c_ref"], ref_pt))
+    first, fr = _snap_word(raw, list(PAGE["ties"])), None
+    for r in reds:
+        if first and fr is None and _snap_word(r["text"].split()[0], [first]): fr = r
+        if first is None and _snap_word(r["text"].split()[0], list(PAGE["ties"])): first, fr = _snap_word(r["text"].split()[0], list(PAGE["ties"])), r
+    if first is None: return None, []
+    second = None
+    if fr is not None:
+        tail = fr["text"].split()[1:]
+        if tail: second = _snap_word(" ".join(tail), TIE_SUBS) or _snap_word(tail[-1], TIE_SUBS)
+        if second is None:
+            under = [r for r in reds if r is not fr and 0 < r["c_ref"][1] - fr["c_ref"][1] < 9 and abs(r["c_ref"][0] - fr["c_ref"][0]) < 25]
+            for r in sorted(under, key=lambda r: r["c_ref"][1] - fr["c_ref"][1]):
+                second = _snap_word(r["text"], TIE_SUBS)
+                if second: break
+    return first, [first] + ([second] if second else [])
+def _cable_end_near(q, r=45.0):
+    """the nearest drawn cable end to q: (end point, unit direction pointing out of the cable)"""
+    best = None
+    for ci, ch in enumerate(CHg):
+        if ci in dropg or len(ch) < 2: continue
+        for e_, nb_ in ((ch[0], ch[1]), (ch[-1], ch[-2])):
+            dd = math.dist(e_, q)
+            if dd < r and (best is None or dd < best[0]) and math.dist(e_, nb_) > 0.1:
+                L_ = math.dist(e_, nb_); best = (dd, e_, ((e_[0] - nb_[0]) / L_, (e_[1] - nb_[1]) / L_))
+    return best
+# ---- BS switches: circles on the line (reader: SGL_SW_3W with its T/L/R state, SGL_BURD_SW_FUSED with the fuse
+# curve), centred on the map's circle; the end sweep lands the cables on their terminals. A V# stacked with the name
+# is the vault: an SGL_BOX around the switch (Ash BS3970, BS4066). Name (and V#) over the block, once per drawing.
+DRAWN_BS = globals().setdefault("DRAWN_BS", set())
+for bs in INV.get("bs_switches", []):
+    if bs["name"] in DRAWN_BS: continue
+    DRAWN_BS.add(bs["name"]); c = F(bs["c_ref"])
+    dyn = {"Visibility1": bs["vis"], "Angle": 0, "Angle2": 0} if bs["block"] == "SGL_SW_3W" else {"Visibility": "Closed"}
+    ins(bs["block"], c[0], c[1], rot=bs["rot"], dyn=dyn)
+    hx, hy = (12.0, 8.0) if bs["block"] == "SGL_BURD_SW_FUSED" and bs["rot"] in (0, 180) else (8.0, 12.0) if bs["block"] == "SGL_BURD_SW_FUSED" else (8.0, 8.0)
+    if bs.get("vault"):
+        ins("SGL_BOX", c[0] - hx + 10, c[1] - hy + 7.2, dyn={"Distance1": round(2 * hy, 2), "Distance2": round(2 * hx, 2)})
+        tx(bs["vault"], c[0], c[1] + hy + 6.5)
+    tx(bs["name"], c[0], c[1] + hy + 2.5); PSTAT["BS switches"] += 1
 for sw in INV["switches"]:
     name = f"SGL_SW_{sw['ways']}W_{sw['type']}"
     if name not in WAYX: PSTAT["switch type missing: " + name] += 1; continue
@@ -311,6 +397,8 @@ for sw in INV["switches"]:
                  if not re.match(r"#?\d", r["text"]) and math.dist(r["c_ref"], sw["c_ref"]) < 40]
         if tie not in PAGE["ties"]:                      # own circuit name or garbled: the nearest red word naming another circuit
             tie = next((w for w in words if w in PAGE["ties"]), tie)
+        _tn2, _w2 = _tie_words(sw["c_ref"], tie)         # partial reads snapped ("MATLOCK / LLERTON" -> FULLERTON)
+        if _tn2: tie, words = _tn2, _w2
         tie_draw[k] = (PAGE["ties"].get(tie, LY), [w for w in words if w == tie] + [w for w in words if w != tie and w not in PAGE["ties"]][:1])
     # cable ends that reach the body go to the nearest free way (by x), straight down out of the body
     hw, hh = sw["w"] / 2 + 3.0, sw["h"] / 2 + 3.0
@@ -450,29 +538,32 @@ for tail, tp, ang, labs in PH_G:
 # the tie's name lines (the map's red text, not its red cable size) stack at the arrow's tip, ending at it
 CABLE_TXT = re.compile(r"#?\d+(/\d+)?\s*(A|C|JCN|CLP|JCN C)$")
 for ti in INV["ties"]:
-    if not ti["name"]: continue
     at_switch = any(math.dist(ti["arrow_ref"], s_["c_ref"]) < 25 for s_ in INV["switches"] if s_["ties"])
+    if at_switch: continue
+    _tn, _words = _tie_words(ti["arrow_ref"], ti["name"])
+    if _tn is None: PSTAT["tie arrows with no readable name"] += 1; continue
     near_ps = min(INV["pole_switches"], key=lambda p: math.dist(p["line_ref"], ti["arrow_ref"]), default=None)
-    if at_switch or not near_ps or math.dist(near_ps["line_ref"], ti["arrow_ref"]) > 60 or near_ps["name"] not in PS_PLACED: continue
-    lp, th, arm = PS_PLACED[near_ps["name"]]
-    u = (math.cos(th), math.sin(th)); q = F(ti["arrow_ref"])
-    sg = 1 if (q[0] - lp[0]) * u[0] + (q[1] - lp[1]) * u[1] > 0 else -1          # which way the tie leaves
-    d = (sg * u[0], sg * u[1])
-    a0 = (lp[0] + arm * d[0], lp[1] + arm * d[1]); tip = (a0[0] + 31.2 * d[0], a0[1] + 31.2 * d[1])
-    _tn = ti["name"]
-    if _tn not in PAGE["ties"]:                          # garbled or own name: the nearest red word that names a circuit
-        _tn = next((r["text"] for r in sorted((r for r in PGT if r["fill"] == [1.0, 0.0, 0.0]), key=lambda r: math.dist(r["c_ref"], ti["arrow_ref"]))
-                    if r["text"] in PAGE["ties"] and math.dist(r["c_ref"], ti["arrow_ref"]) < 40), _tn)
-        ti = dict(ti, name=_tn)
+    if near_ps and math.dist(near_ps["line_ref"], ti["arrow_ref"]) <= 60 and near_ps["name"] in PS_PLACED:
+        lp, th, arm = PS_PLACED[near_ps["name"]]
+        u = (math.cos(th), math.sin(th)); q = F(ti["arrow_ref"])
+        sg = 1 if (q[0] - lp[0]) * u[0] + (q[1] - lp[1]) * u[1] > 0 else -1          # which way the tie leaves
+        d = (sg * u[0], sg * u[1])
+        a0 = (lp[0] + arm * d[0], lp[1] + arm * d[1])
+    else:
+        # any other tie on the map (ROUGH / GILBERT at 4693051E, ROMA / FULLERTON ...): the arrow at the end of the
+        # run nearest it, pointing on out of the run (reviewer: these were dropped)
+        ce = _cable_end_near(F(ti["arrow_ref"]))
+        if ce is None: PSTAT["tie arrows with no cable end"] += 1; continue
+        _dd, a0, d = ce
+    tip = (a0[0] + 31.2 * d[0], a0[1] + 31.2 * d[1])
+    ti = dict(ti, name=_tn)
     tl = PAGE["ties"].get(ti["name"], LY)
     try: DRAWN_ARROWS
     except NameError: DRAWN_ARROWS = []
     if any(math.dist(a0, q) < 10 for q in DRAWN_ARROWS): continue        # one tie arrow per spot (GS1307 had three)
     DRAWN_ARROWS.append(a0)
     ins("SGL_SYM_ARR_DC", *a0, rot=math.degrees(math.atan2(d[1], d[0])) % 360, layer=tl)
-    words = sorted((r for r in PGT if r["fill"] == [1.0, 0.0, 0.0] and not CABLE_TXT.match(r["text"])
-                    and math.dist(r["c_ref"], ti["arrow_ref"]) < 25), key=lambda r: r["c_ref"][1])
-    words = [ti["name"]] + [r["text"] for r in words if r["text"] != ti["name"]][:1]
+    words = _words
     for j, w in enumerate(words):
         wl = CW * len(w)
         c_ = (tip[0] + d[0] * (wl / 2 + 1.0), tip[1] + d[1] * (wl / 2 + 1.0) + 1.6 - 4.6 * j - 1.6)
@@ -533,8 +624,15 @@ for tr in INV.get("transformers", []):
     elif tr["kind"] == "1pab":
         # 1-phase A/B pad (Kevin, Lawrence): SGL_TRAN_PM_1PH_DEDF_NFUSED, terminals A (-5.72, 0.02) / B (+6.28, 0.02);
         # the two nearest cable ends go onto them, closest first
-        ins("SGL_TRAN_PM_1PH_DEDF_NFUSED", *c, dyn={"Angle2": 0, "Visibility1": "LB-Elbows-ON"})
-        terms_ab = [(c[0] - 5.72, c[1] + 0.02), (c[0] + 6.28, c[1] + 0.02)]
+        # which pad (reader, from the symbol inside the box) and its turn (A -> B); terminals measured in Ash
+        _abk = tr.get("ab", "dedf"); _r = tr.get("ab_rot", 0); _a = math.radians(_r)
+        _blk, _tl, _dyn = {"swf": ("SGL_TRAN_PM_SW_FUSED", [(-4.1, -0.3), (3.7, -0.3)], {"Angle2": math.pi, "Visibility1": "LB-ELBOWS-ALL"}),
+                           "lpm": ("SGL_1PH_2SW_NF_LPM", [(0.2, 5.49), (12.1, 5.49)], {"Angle": 0, "Angle2": 0}),
+                           }.get(_abk, ("SGL_TRAN_PM_1PH_DEDF_NFUSED", [(-5.72, 0.02), (6.28, 0.02)], {"Angle2": 0, "Visibility1": "LB-Elbows-ON"}))
+        if _abk == "lpm": c = (c[0] - 6.15 * math.cos(_a) + 5.49 * math.sin(_a), c[1] - 6.15 * math.sin(_a) - 5.49 * math.cos(_a))
+        ins(_blk, *c, rot=_r, dyn=_dyn)
+        terms_ab = [(c[0] + lx * math.cos(_a) - ly * math.sin(_a), c[1] + lx * math.sin(_a) + ly * math.cos(_a)) for lx, ly in _tl]
+        PSTAT["A/B pad " + _abk] += 1
         prs = sorted((math.dist(CHg[ci][end], t), ci, end, t) for t in terms_ab for ci in range(len(CHg)) if ci not in dropg and len(CHg[ci]) > 1
                      for end in (0, -1) if math.dist(CHg[ci][end], t) < 30)
         ut, ue = set(), set()
@@ -695,6 +793,11 @@ for sy in _SYMS:
         b = (a[0] + 3.25 * u_[0], a[1] + 3.25 * u_[1])
         ins("SGL_TRAN", *b, rot=rot); pl([a, b], UG, layer=LY); PSTAT["ground taps (TRAN)"] += 1
 
+CHEVRONS_G = globals().setdefault("CHEVRONS_G", [])    # ">>" elbows: LBEs placed after the end sweep (build tail)
+for sy in _SYMS:
+    if sy["kind"] != "chevron" or (_COV and any(_in_poly(sy["c"], c_) for c_ in _COV)) or not _in_cloud(sy["c"]): continue
+    q_ = F(sy["c"])
+    if not any(math.dist(q_, o_) < 3 for o_ in CHEVRONS_G): CHEVRONS_G.append(q_)
 # ---- taps (a slash across a branch on the map): Ash's TAP at the branch's junction end, turned along the branch.
 # TAP came in with the pasted Ash drawing (not in the template), so it is inserted by name at Ash's scale (40)
 for tp in INV.get("taps", []):
@@ -771,7 +874,9 @@ for ci, ch in enumerate(CHg):
     # 1-phase UG to the 1P dots and A/B pads is UG2PH (Kevin's rule; Ash's UG1PH there is the Ash error)
     if lt == UG:
         _1p = [(x, y) for nm_, x, y, *_r in INSERTS if nm_ == "SGL_TRAN_BP"]
-        _ab = [(x - 5.72, y) for nm_, x, y, *_r in INSERTS if nm_ == "SGL_TRAN_PM_1PH_DEDF_NFUSED"] +               [(x + 6.28, y) for nm_, x, y, *_r in INSERTS if nm_ == "SGL_TRAN_PM_1PH_DEDF_NFUSED"]
+        # only the plain A/B pad (DEDF): a fused A/B pad is fed by its printed 3-phase cable (Royer P5445377, 1/0 JCN)
+        _ab = [(x + lx * math.cos(math.radians(ro or 0)), y + lx * math.sin(math.radians(ro or 0)))
+               for nm_, x, y, ro, *_r in INSERTS if nm_ == "SGL_TRAN_PM_1PH_DEDF_NFUSED" for lx in (-5.72, 6.28)]
         if any(abs(math.dist(e, q) - 4.8) < 0.8 for e in (ch[0], ch[-1]) for q in _1p) or any(math.dist(e, q) < 1 for e in (ch[0], ch[-1]) for q in _ab):
             lt = "SGL-UG2PH"
     # a run that leaves the sheet's cloud gets Ash's continuation arrow, "TO <next device> & LOAD", when the map

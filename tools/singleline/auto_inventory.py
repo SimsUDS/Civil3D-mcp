@@ -149,7 +149,7 @@ CABLE_TXT = re.compile(r"#?\d+(/\d+)?\s*(A|C|JCN|CLP|JCN C)$")
 red = [r for r in TX if r["fill"] == [1.0, 0.0, 0.0] and not CABLE_TXT.match(r["text"])]   # tie names (not red cable sizes)
 # boxes in page coordinates (extract boxes are in the reference frame)
 to_page = lambda p: (BX + (p[0] - AX) / S, BY + (p[1] - AY) / S)
-boxes = [{"c": to_page(b["c"]), "w": b["w"] / S, "h": b["h"] / S, "c_ref": b["c"]} for b in E["boxes"]]
+boxes = [{"c": to_page(b["c"]), "w": b["w"] / S, "h": b["h"] / S, "c_ref": b["c"], "wide": b.get("wide", False)} for b in E["boxes"]]
 conds = [[to_page(p) for p in c["pts"]] for c in E["conductors"]]
 # the short strokes of a pole switch's X are symbol lines, not the circuit: leave chains under 9 pt out when looking
 # for "the line" (PD 6397 took its angle from an X arm and sat skewed off the run)
@@ -187,6 +187,8 @@ sw_labels = []
 for r in black_all:
     for w_ in r["text"].split():
         if re.fullmatch(r"(GS|OS|BS)\d{4}|J\d{3}[A-Z]?|PM[EH]\d{4}", w_): sw_labels.append(dict(r, text=w_))
+bs_labels = [r for r in sw_labels if r["text"].startswith("BS")]
+sw_labels = [r for r in sw_labels if not r["text"].startswith("BS")]   # BS = circle switches, read below
 _cand = [k for k, b in enumerate(boxes) if not b["pad"] and len([c_ for c_, _w in ways if in_box(c_, b)]) >= 2]
 _name_of = {}
 if _cand and sw_labels:
@@ -197,16 +199,20 @@ if _cand and sw_labels:
         bc = boxes[k]["c"]
         for j_, r in enumerate(sw_labels):
             d = math.dist(r["c"], bc)
-            if d < 60 * K: M[i_, j_] = d + (0 if r["c"][1] < bc[1] else 15 * K)
+            # a label whose own box (a non-switch box, e.g. the PME4804 pad) sits far nearer than this one is not
+            # this box's name (PME4804 took GS4800's box on Roma)
+            own = min((math.dist(r["c"], b2["c"]) for k2, b2 in enumerate(boxes) if k2 not in _cand), default=1e9)
+            if d < 60 * K and not (own < 15 * K and own * 2.0 < d): M[i_, j_] = d + (0 if r["c"][1] < bc[1] + boxes[k]["h"] / 2 else 15 * K)   # beside the box (GS4800) is not below it
     for i_, j_ in zip(*_lsa(M)):
         if M[i_, j_] < 1e6: _name_of[_cand[i_]] = sw_labels[j_]
 for k in _cand:
-    if k not in _name_of: boxes[k]["pad"] = True; boxes[k]["unnamed_ways"] = True   # a pad or 1P pad, not a switch
+    if k not in _name_of and not boxes[k]["wide"]: boxes[k]["pad"] = True; boxes[k]["unnamed_ways"] = True   # a pad or 1P pad, not a switch
 # a GS / OS / BS name that was read always makes a switch (reviewer: GS4588 read but no switch): the nearest box below
 # it, even if its way circles did not read; ways then = cable ends meeting the box floor
 _used_names = {id(v) for v in _name_of.values()}
 for r in sw_labels:
-    if id(r) in _used_names or not re.fullmatch(r"(GS|OS|BS)\d{4}", r["text"]): continue
+    # BS switches are drawn as circles (T/L/R, fused S-curve), never boxes: BS0184 / BS6094 had taken pad boxes
+    if id(r) in _used_names or not re.fullmatch(r"(GS|OS)\d{4}", r["text"]): continue
     kk = min((k for k, b in enumerate(boxes) if k not in _name_of and 3 * K < max(b["w"], b["h"]) and math.dist(b["c"], r["c"]) < 60 * K),
              key=lambda k: math.dist(boxes[k]["c"], r["c"]) + (0 if boxes[k]["c"][1] > r["c"][1] else 15 * K), default=None)
     if kk is None: continue
@@ -223,7 +229,20 @@ for k, b in enumerate(boxes):
     name = lab["text"]
     if name.startswith("PM"):                       # a PME / PMH: its own block, typed by its way count
         used_boxes.add(k)
-        inv.setdefault("pmes", []).append({"name": name, "ways": len(w_in), "c_ref": ref(b["c"]), "w": b["w"] * S, "h": b["h"] * S,
+        # the printed way numbers over the box decide the count: PMH5981 has 4 circles (two blade ends between
+        # its ways "1 2"), Ash draws PME_05
+        nums = [r_ for r_ in black_all if re.fullmatch(r"[1-6]( [1-6])*", r_["text"].strip())
+                and abs(r_["c"][0] - b["c"][0]) < b["w"] / 2 + 2 * K and 0 < (b["c"][1] - b["h"] / 2) - r_["c"][1] < 8 * K]
+        nn = max((int(d_) for r_ in nums for d_ in r_["text"].split()), default=0)
+        if 2 <= nn < len(w_in):
+            xs_ = sorted(w_in, key=lambda q: q[0]); w_in = [xs_[0]] + ([xs_[-1]] if nn == 2 else
+                  [xs_[round(i * (len(xs_) - 1) / (nn - 1))] for i in range(1, nn)])
+        # four circles in a line, the middle two touching (blade ends): two ways at the ends (Ash PME4599 / 6061 PME_05)
+        if len(w_in) == 4:
+            ax_ = 0 if b["w"] >= b["h"] else 1; wl = sorted(w_in, key=lambda q: q[ax_])
+            if abs(wl[2][ax_] - wl[1][ax_]) < 1.5 * K and max(abs(q[1 - ax_] - b["c"][1 - ax_]) for q in wl) < 1.5 * K: w_in = [wl[0], wl[3]]
+        inv.setdefault("pmes", []).append({"name": name, "ways": len(w_in), "thin": min(b["w"], b["h"]) < 0.58 * max(b["w"], b["h"]),
+                                           "horiz": b["w"] >= b["h"], "c_ref": ref(b["c"]), "w": b["w"] * S, "h": b["h"] * S,
                                            "way_ref": [ref(q) for q in w_in], "label_ref": ref(lab["c"])})
         continue
     used_boxes.add(k)
@@ -252,6 +271,78 @@ for k, b in enumerate(boxes):
                             "type": "JBAR" if name.startswith("J") else ("RAG" if rag else "RAM"),
                             "way_ref": [ref(q) for q in w_in], "ties": ties, "vault": vlab,
                             "label_ref": ref(lab["c"]) if lab else None})
+# junction bars drawn without a box (J496, J573 on Lawrence): the J name sits over a row of way circles joined by a
+# bar. A row of 2+ ways just under the J label beats a nearby box (J495 had taken a structure box beside it)
+def _cap_ways(w_in):
+    out = []
+    for wi, wc in enumerate(w_in):
+        for p_, q_ in _sing:
+            if abs(q_[1] - p_[1]) > 0.15 * math.dist(p_, q_) or not (0.8 * K < math.dist(p_, q_) < 3.5 * K): continue
+            m_ = ((p_[0] + q_[0]) / 2, (p_[1] + q_[1]) / 2)
+            if abs(m_[0] - wc[0]) < 1.5 * K and 2 * K < m_[1] - wc[1] < 10 * K: out.append(wi); break
+    return out
+_boxed = [boxes[k] for k in _name_of if not _name_of[k]["text"].startswith("J")]
+for r in sw_labels:
+    if not re.fullmatch(r"J\d{3}", r["text"]): continue
+    lx, ly = r["c"]
+    cand = [c_ for c_, _w in ways if abs(c_[0] - lx) < 20 * K and -4 * K < c_[1] - ly < 12 * K and not any(in_box(c_, b) for b in _boxed)]
+    rows = []
+    for c_ in sorted(cand, key=lambda q: q[1]):
+        if rows and abs(rows[-1][-1][1] - c_[1]) < 0.6 * K: rows[-1].append(c_)
+        else: rows.append([c_])
+    rows = [sorted(rw) for rw in rows if len(rw) >= 2]
+    if not rows: continue
+    rw = max(rows, key=lambda rw: (len(rw), -abs(rw[0][1] - ly)))
+    old = next((s_ for s_ in inv["switches"] if s_["name"] == r["text"]), None)
+    if old and old["ways"] >= len(rw): continue
+    if old:                                      # free the box the J name had taken (J495 / J496 took pads P5319466 / P5770324)
+        inv["switches"].remove(old)
+        for k_, b_ in enumerate(boxes):
+            if math.dist(ref(b_["c"]), old["c_ref"]) < 0.01: used_boxes.discard(k_)
+    cx = (rw[0][0] + rw[-1][0]) / 2; cy = sum(q[1] for q in rw) / len(rw)
+    inv["switches"].append({"name": r["text"], "ways": len(rw), "c_ref": ref((cx, cy)), "w": (rw[-1][0] - rw[0][0] + 2 * K) * S,
+                            "h": 2 * K * S, "caps": _cap_ways(rw), "type": "JBAR", "way_ref": [ref(q) for q in rw], "ties": {},
+                            "vault": None, "label_ref": ref(r["c"]), "boxless": True})
+# BS switches: a circle on the line (Ash: SGL_SW_3W when the map letters its T / L / R legs, SGL_BURD_SW_FUSED when a
+# fuse curve is drawn inside it; BS0184 / BS3970 / BS6094 / BS4066). Rotation from the T leg or the cable axis
+inv["bs_switches"] = []
+_ps_circ = [c_ for c_, rad in circles_big if any(math.dist(r["c"], c_) < rad and re.match(r"(PD|PS|RSR)", r["text"]) for r in black)]
+_bs_used = set()
+for r in bs_labels:
+    cands = [(math.dist(c_, r["c"]), i, c_, rad) for i, (c_, rad) in enumerate(circles_big)
+             if i not in _bs_used and c_ not in _ps_circ and 3 * K < rad < 9 * K and math.dist(c_, r["c"]) < 30 * K]
+    if not cands: continue
+    _d, i, c_, rad = min(cands); _bs_used.add(i)
+    if not inside(ref(c_)): continue
+    _v = [t_ for t_ in black_all if re.fullmatch(r"V\d{7}", t_["text"]) and abs(t_["c"][0] - r["c"][0]) < 10 * K and 0 < r["c"][1] - t_["c"][1] < 6 * K]
+    _vault = _v[0]["text"] if _v else None
+    lets = {}
+    for t_ in TX:
+        if t_["fill"] == [0.0, 0.0, 0.0] and t_["text"].strip() in ("T", "L", "R") and math.dist(t_["c"], c_) < rad + 5 * K:
+            lets.setdefault(t_["text"].strip(), t_["c"])
+    fuse = any(d["type"] == "s" and len(d["items"]) >= 6 and d["rect"].width < 1.6 * rad and d["rect"].height < 1.6 * rad
+               and math.dist(((d["rect"].x0 + d["rect"].x1) / 2, (d["rect"].y0 + d["rect"].y1) / 2), c_) < 0.5 * rad for d in D)
+    ends = [p for cc in conds for p in (cc[0], cc[-1]) if rad - 1.5 * K < math.dist(p, c_) < rad + 3 * K]
+    if "T" in lets and len(lets) >= 2:
+        v = (lets["T"][0] - c_[0], lets["T"][1] - c_[1])           # page y points down
+        rot = {0: 0, 1: 90, 2: 180, 3: 270}[round(((math.degrees(math.atan2(-v[1], v[0])) - 90) % 360) / 90) % 4]
+        a_ = math.radians(rot); lx = lambda q: (q[0] - c_[0]) * math.cos(a_) - (c_[1] - q[1]) * math.sin(a_)
+        left = min((k_ for k_ in lets if k_ != "T"), key=lambda k_: lx(lets[k_]))
+        vis = ("LTR" if left == "L" else "RTL") + "-UP"
+        inv["bs_switches"].append({"name": r["text"], "block": "SGL_SW_3W", "c_ref": ref(c_), "rot": rot, "vis": vis,
+                                   "label_ref": ref(r["c"]), "r": rad * S, "vault": _vault})
+    else:
+        if ends:
+            ang = math.degrees(math.atan2(-(ends[0][1] - c_[1]), ends[0][0] - c_[0])) % 180
+            rot = 270 if 45 < ang < 135 else 0          # Ash BS4066 (vertical) r270
+        else: rot = 0
+        inv["bs_switches"].append({"name": r["text"], "block": "SGL_BURD_SW_FUSED" if fuse or not lets else "SGL_SW_3W",
+                                   "c_ref": ref(c_), "rot": rot, "vis": "Closed" if fuse or not lets else "LTR-UP", "label_ref": ref(r["c"]), "r": rad * S, "fuse": fuse, "vault": _vault})
+sw_labels = sw_labels + bs_labels
+# gate: every GS / OS / BS / J name read on the sheet must become a switch, or is logged as a failure
+_made = {s_["name"] for s_ in inv["switches"]} | {s_["name"] for s_ in inv.get("pmes", [])} | {s_["name"] for s_ in inv["bs_switches"]}
+inv["switch_failures"] = sorted({r["text"] for r in sw_labels if r["text"] not in _made and inside(ref(r["c"]))})
+if inv["switch_failures"]: print("switch names with no switch:", " ".join(inv["switch_failures"]))
 # 2. pole switches: black circles holding PD / PS text
 for c_, rad in circles_big:
     t_in = [r for r in black if math.dist(r["c"], c_) < rad]
@@ -299,6 +390,9 @@ for r in black:
     t = r["text"]
     if re.fullmatch(r"[VMXP][\dBOSIZ?]{7}", t): t = r["text"] = t[0] + t[1:].translate(_LOOK)
     if re.fullmatch(r"[\d?]{5,8}F", t): t = r["text"] = t[:-1] + "E"      # pole numbers end in E (traced E reads as F)
+    # a V# stacked over a BS name is that circle switch's vault (V5091496 / BS0184): not a structure box of its own
+    if re.fullmatch(r"V[\d?]{7}", t) and any(abs(b_["c"][0] - r["c"][0]) < 10 * K and 0 < b_["c"][1] - r["c"][1] < 6 * K for b_ in bs_labels):
+        continue
     if re.fullmatch(r"[VMX][\d?]{7}", t) and not any(s["vault"] == t for s in inv["switches"]):
         k = box_near(r["c"], 14 * K, lambda b: max(b["w"], b["h"]) < 12 * K and not b["pad"])
         if k is None: inv["unmatched_labels"].append(t); continue
@@ -323,15 +417,42 @@ for r in black:
                                     "c_ref": boxes[k]["c_ref"] if k is not None else r["c_ref"],
                                     "label_ref": r["c_ref"], "box": k is not None, "elbows": boxes[k]["elbows"] if k is not None else 0})
         if k is not None: used_boxes.add(k)
+# a P# with no pad box near it: retry with any free box (no fuse squiggle read, or drawn as separate lines: Roma
+# P5303505-10, Lawrence P5770324 / P5319466). A P# is never silently dropped; still none = "label only", flagged
+for t_ in inv["transformers"]:
+    if t_["kind"] != "label only": continue
+    lp = next((r for r in black if r["text"] == t_["name"]), None)
+    if lp is None: continue
+    k = box_near(lp["c"], 22 * K, lambda b: not b["wide"] and max(b["w"], b["h"]) < 14 * K)
+    if k is None: continue
+    used_boxes.add(k); boxes[k]["pad"] = True
+    t_.update(kind="pad", c_ref=boxes[k]["c_ref"], box=True, elbows=boxes[k]["elbows"], relaxed=True)
 # 3a. a pad with an "A" and a "B" printed at its feeds is a 1-phase A/B pad (Lawrence P5091471, Roma P5311501)
 _ab = [r for r in TX if r["fill"] == [0.0, 0.0, 0.0] and r["text"].strip() in ("A", "B")]
 for t_ in inv["transformers"]:
     if t_.get("kind") != "pad": continue
     near = {r["text"].strip() for r in _ab if math.dist(r["c_ref"], t_["c_ref"]) < 9 * max(K, 0.5) * S}
-    if near == {"A", "B"}: t_["kind"] = "1pab"
+    if near == {"A", "B"}:
+        t_["kind"] = "1pab"
+        # which A/B pad (Ash): a fuse curl inside = SGL_TRAN_PM_SW_FUSED (P5445377, P5710635), a "\/\/" zig-zag
+        # = SGL_1PH_2SW_NF_LPM (P5090432, P5303505-10), otherwise SGL_TRAN_PM_1PH_DEDF_NFUSED. Rotation = A -> B
+        bx_ = next((b for b in boxes if math.dist(b["c_ref"], t_["c_ref"]) < 0.01), None)
+        if bx_ is not None:
+            inb = lambda q: abs(q[0] - bx_["c"][0]) < bx_["w"] / 2 and abs(q[1] - bx_["c"][1]) < bx_["h"] / 2
+            zz = any(d["type"] == "s" and col(d, "color") == (0, 0, 0) and 4 <= len(d["items"]) <= 6 and all(it[0] == "l" for it in d["items"])
+                     and inb(((d["rect"].x0 + d["rect"].x1) / 2, (d["rect"].y0 + d["rect"].y1) / 2))
+                     and max(d["rect"].width, d["rect"].height) < 0.9 * max(bx_["w"], bx_["h"]) and min(d["rect"].width, d["rect"].height) > 0.15 * K
+                     and len({(round(q_.x, 1), round(q_.y, 1)) for it in d["items"] for q_ in (it[1], it[2])}) >= 5 for d in D)
+            # both draw a "\/\/"; the plain DEDF also hangs a dot under its middle way (P5090430 vs P5090432)
+            drop = any(inb(q) and q[1] > bx_["c"][1] + 0.8 * K for q, _w in circles_small)
+            t_["ab"] = "swf" if any(inb(q) for q in squiggles) else ("lpm" if zz and not drop else "dedf")
+        la = min((r for r in _ab if r["text"].strip() == "A"), key=lambda r: math.dist(r["c_ref"], t_["c_ref"]))
+        lb = min((r for r in _ab if r["text"].strip() == "B"), key=lambda r: math.dist(r["c_ref"], t_["c_ref"]))
+        v_ = (lb["c_ref"][0] - la["c_ref"][0], lb["c_ref"][1] - la["c_ref"][1])
+        t_["ab_rot"] = round(math.degrees(math.atan2(-v_[1], v_[0])) / 90) % 4 * 90     # ref y points down
 # 3b. symbols whose label did not read: still drawn, unnamed (the map draws them)
 for k, b in enumerate(boxes):
-    if k in used_boxes: continue
+    if k in used_boxes or b["wide"]: continue     # a wide body with no switch name is not a pad or structure box
     if b["pad"]:
         used_boxes.add(k); inv["transformers"].append({"name": "", "kind": "pad", "c_ref": b["c_ref"], "label_ref": None, "box": True, "elbows": b["elbows"]})
     elif max(b["w"], b["h"]) < 12 * K and nearest_line(b["c"], 1.5 * K):
@@ -378,10 +499,19 @@ _xarm = set()
 for i_, (p_, q_) in enumerate(_sing):
     m1 = ((p_[0] + q_[0]) / 2, (p_[1] + q_[1]) / 2)
     if any(math.dist(m1, xc) < 2 * K for xc in xcentres): _xarm.add(i_)
-for i_, (p_, q_) in enumerate(_sing):
+# the slash may share its path with a short piece of the run it crosses (p15 1245970E / 1259267E): each piece of a
+# two-piece stroke is a candidate too (the piece along the run fails the angle test). On p15 the slashes are 2.2-2.4 pt
+# at k 0.42, so the window reaches 6.5k
+_tapc = [(i_, pq) for i_, pq in enumerate(_sing)]
+for d in D:
+    if d["type"] == "s" and col(d, "color") in ((0, 1, 0), (0, 0, 0)) and len(d["items"]) == 2 and all(it[0] == "l" for it in d["items"]):
+        sg_ = [((it[1].x, it[1].y), (it[2].x, it[2].y)) for it in d["items"]]
+        _tapc.append((-1, sg_[0], sg_[1])); _tapc.append((-1, sg_[1], sg_[0]))
+_tapc = [(t_[0], t_[1], t_[2] if len(t_) > 2 else None) for t_ in _tapc]
+for i_, (p_, q_), partner in _tapc:
     if i_ in _xarm: continue
     L_ = math.dist(p_, q_)
-    if not (1.5 * K < L_ < 5.5 * K): continue
+    if not (1.5 * K < L_ < 6.5 * K): continue
     m_ = ((p_[0] + q_[0]) / 2, (p_[1] + q_[1]) / 2)
     if not inside(ref(m_)): continue
     # any conductor piece, dashes included (the slash usually crosses a dashed branch in a gap between dashes)
@@ -391,6 +521,9 @@ for i_, (p_, q_) in enumerate(_sing):
     a_, b_ = ln[2], ln[3]; La = math.dist(a_, b_)
     if La < 0.5: continue
     cs_ = abs(((b_[0] - a_[0]) * (q_[0] - p_[0]) + (b_[1] - a_[1]) * (q_[1] - p_[1])) / (La * L_))
+    if partner is not None:                     # the other piece must run along the cable (a chevron's arms both slant)
+        Lp_ = math.dist(*partner)
+        if Lp_ < 0.2 or abs(((b_[0] - a_[0]) * (partner[1][0] - partner[0][0]) + (b_[1] - a_[1]) * (partner[1][1] - partner[0][1])) / (La * Lp_)) < 0.97: continue
     if 0.34 < cs_ < 0.94 and not any(math.dist(m_, t_["_m"]) < 3 * K for t_ in inv["taps"]):
         inv["taps"].append({"_m": m_, "c_ref": ref(m_), "line_ref": ref(ln[1])})
 for t_ in inv["taps"]: t_.pop("_m")
@@ -400,7 +533,10 @@ for ti, tr in enumerate(E["triangles"]):
     cp = to_page(cen)
     # a fuse wave beside the triangle = fused pothead (SGL_PH_FUSED; Ash 4925990E / 4925449E)
     fused = sum(1 for w in small_waves if math.dist(cp, w) < 6 * K) >= 2 or any(math.dist(cp, w) < 7 * K for w in s_curves)
-    inv["potheads"].append({"c_ref": cen, "pts_ref": P3, "fused": fused})
+    # or a fuse number (FD#####) printed by it (reviewer: FD07534 at 1659859E, Roma 1260185E were plain PH)
+    fd = min((r for r in TX if re.fullmatch(r"FD\d{5}", r["text"].strip())), key=lambda r: math.dist(r["c"], cp), default=None)
+    if fd is not None and math.dist(fd["c"], cp) < 20 * K: fused = True
+    inv["potheads"].append({"c_ref": cen, "pts_ref": P3, "fused": fused, "fd": fd["text"].strip() if fused and fd is not None and math.dist(fd["c"], cp) < 20 * K else None})
 # 5. poles: a pole number on an overhead run, unless a pothead or pole switch claims it
 ps_poles = {p["pole"] for p in inv["pole_switches"] if p["pole"]}
 for r in black:

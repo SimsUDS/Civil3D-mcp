@@ -137,7 +137,7 @@ if ANYW:
                         if abs(u1[0] * u2[1] - u1[1] * u2[0]) < 0.1 and abs(((m2[0] - m1[0]) * u1[0] + (m2[1] - m1[1]) * u1[1]) / dm) < 0.3:
                             SYMBOL_STROKE.update((e[0], f_[0]))
     boxes_r = [g['rect'] for g in dr if g['type'] == 's' and col(g, 'color') == (0, 0, 0) and len(g['items']) == 1
-               and g['items'][0][0] in ('re', 'qu') and 3 * K < g['rect'].width < 14 * K and 3 * K < g['rect'].height < 14 * K]
+               and g['items'][0][0] in ('re', 'qu') and 3 * K < min(g['rect'].width, g['rect'].height) < 14 * K and max(g['rect'].width, g['rect'].height) < 45 * K]
     for gi, g in enumerate(dr):
         if gi in SYMBOL_STROKE or g['type'] != 's' or col(g, 'color') not in ((0, 1, 0), (0, 0, 0)): continue
         r = g['rect']; m = ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
@@ -218,10 +218,31 @@ for g in dr:
             if inside(c): dots.append(c)
 
 boxes = []
+def _line_box(g):
+    # a box drawn as 4-5 separate straight lines (Roma A/B pads P5303505-10) whose corners are square: its rectangle
+    its = g['items']
+    if not (4 <= len(its) <= 5 and all(it[0] == 'l' for it in its)): return None
+    r = g['rect']
+    for it in its:
+        a, b = it[1], it[2]
+        if not (abs(a.x - b.x) < 0.15 or abs(a.y - b.y) < 0.15): return None
+        on = lambda p: min(abs(p.x - r.x0), abs(p.x - r.x1)) < 0.15 or min(abs(p.y - r.y0), abs(p.y - r.y1)) < 0.15
+        if not (on(a) and on(b)): return None
+    if sum(math.dist((it[1].x, it[1].y), (it[2].x, it[2].y)) for it in its) < 1.85 * (r.width + r.height): return None
+    return r
+for g in dr:
+    if g['type'] == 's' and col(g, 'color') == (0, 0, 0) and (round(g.get('width') or 0, 2) == 0.48 or ANYW):
+        r = _line_box(g)
+        if r is not None and 3 * K < min(r.width, r.height) and max(r.width, r.height) < 14 * K:
+            pts = [X((r.x0, r.y0)), X((r.x1, r.y1))]
+            c = ((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2)
+            if inside(c) or near_cloud(c, 20 * s * K): boxes.append({'c': c, 'w': r.width * s, 'h': r.height * s, 'quad': False, 'wide': False, 'lines': True})
 for g in dr:
     if g['type'] == 's' and col(g, 'color') == (0, 0, 0) and (round(g.get('width') or 0, 2) == 0.48 or ANYW) and len(g['items']) == 1 and g['items'][0][0] in ('re', 'qu'):
         r = g['rect']
-        if 3 * K < r.width < 14 * K and 3 * K < r.height < 14 * K:
+        # 4- and 5-way gear switch bodies are up to ~45K long (reviewer: GS2818 20.8 pt, GS5700, GS4379/4380 were
+        # never extracted, losing their switch, vault, caps, ties and way cables); 'wide' ones only feed the switches
+        if 3 * K < min(r.width, r.height) < 14 * K and max(r.width, r.height) < 45 * K:
             q = g['items'][0][1]
             if g['items'][0][0] == 're':
                 pts = [X((q.x0, q.y0)), X((q.x1, q.y1))]
@@ -230,7 +251,7 @@ for g in dr:
             c = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
             # a vault on the red cloud line is still drawn (reviewer: GS4380, GS4379, GS0137, GS2812 sit on the cloud
             # edge and were dropped, leaving their way cables hanging)
-            if inside(c) or near_cloud(c, 20 * s * K): boxes.append({'c': c, 'w': r.width * s, 'h': r.height * s, 'quad': g['items'][0][0] == 'qu'})
+            if inside(c) or near_cloud(c, 20 * s * K): boxes.append({'c': c, 'w': r.width * s, 'h': r.height * s, 'quad': g['items'][0][0] == 'qu', 'wide': max(r.width, r.height) >= 14 * K})
 
 tris = []
 for g in dr:
