@@ -256,7 +256,9 @@ for k, b in enumerate(boxes):
     used_boxes.add(k)
     ties = {}
     for wi, wc in enumerate(w_in):
-        leg = [s for s in red_strokes if min(math.dist(wc, s[0]), math.dist(wc, s[1])) < 1.2 * K]
+        # the red tie leg starts at the way circle, or under an open blade's foot (GS2818 way 3)
+        leg = [s for s in red_strokes if min(math.dist(wc, s[0]), math.dist(wc, s[1])) < 1.2 * K
+               or any(abs(q[0] - wc[0]) < 1.4 * K and 1.0 * K < q[1] - wc[1] < 8 * K and abs(q[1] - wc[1]) < abs(max(s[0][1], s[1][1]) - wc[1]) + 0.01 for q in (s[0], s[1]))]
         if leg:
             far = max((p for s in leg for p in s), key=lambda p: math.dist(p, wc))
             tn = min(red, key=lambda r: math.dist(r["c"], far), default=None)

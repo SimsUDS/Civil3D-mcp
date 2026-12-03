@@ -319,10 +319,35 @@ for pm in INV.get("pmes", []):
     PSTAT["PMEs"] += 1
 _jb = [sw for sw in INV["switches"] if sw.get("type") == "JBAR"]
 INV["switches"] = [sw for sw in INV["switches"] if sw.get("type") != "JBAR"]
+BLOCK_MOVES = globals().setdefault("BLOCK_MOVES", [])   # (map point, drawn point): symbols on a moved block follow it
+def _snap_end0(ci, end, t):
+    """move a cable end onto t; its last straight run slides sideways so the cable stays square (as _snap_end)"""
+    seq = CHg[ci] if end == 0 else CHg[ci][::-1]
+    if len(seq) < 2: return
+    vert = abs(seq[0][0] - seq[1][0]) <= abs(seq[0][1] - seq[1][1])
+    j = 0
+    while j + 1 < len(seq) and (abs(seq[j + 1][0] - seq[j][0]) < 0.35 * abs(seq[j + 1][1] - seq[j][1]) + 0.3 if vert
+                                else abs(seq[j + 1][1] - seq[j][1]) < 0.35 * abs(seq[j + 1][0] - seq[j][0]) + 0.3): j += 1
+    seq = [((t[0], p[1]) if vert else (p[0], t[1])) for p in seq[:j + 1]] + seq[j + 1:]
+    seq[0] = t
+    CHg[ci] = seq if end == 0 else seq[::-1]
 def _draw_jbar(jb, ip_):
     n_ = max(3, min(4, jb["ways"])); blk = f"SGL_JBAR_{n_}W"; span = 7.98 if n_ == 3 else 10.66
     ins(blk, *ip_)
     legs_ = [(-0.09, -5.29), (3.91, -5.29), (7.91, -5.29)] if n_ == 3 else [(-0.07, -5.29), (3.33, -5.29), (7.17, -5.29), (10.59, -5.29)]
+    # every leg's cable comes along: the map cable ending at that leg's way circle ends on the block's leg terminal,
+    # wherever the bar is drawn (v12: J495 / J496 moved into their vaults and left their cables behind)
+    taken = set()
+    for k, wr in enumerate(jb.get("way_ref", [])[:len(legs_)]):
+        old = F(wr); new = (ip_[0] + legs_[k][0], ip_[1] + legs_[k][1])
+        BLOCK_MOVES.append((old, new))
+        best = None
+        for ci, ch in enumerate(CHg):
+            if ci in dropg or len(ch) < 2: continue
+            for end in (0, -1):
+                d_ = math.dist(ch[end], old)
+                if d_ < 9 and (ci, end) not in taken and (best is None or d_ < best[0]): best = (d_, ci, end)
+        if best: taken.add(best[1:]); _snap_end0(best[1], best[2], new); PSTAT["junction-bar legs joined"] += 1
     for k in jb.get("caps", []):                       # grounded legs (Ash J495 legs 2 and 3): SGL_CAP r90 at the leg end
         if k < len(legs_): ins("SGL_CAP", ip_[0] + legs_[k][0], ip_[1] + legs_[k][1], rot=90, dyn={"Angle1": 0}); PSTAT["caps"] += 1
     tx(jb["name"], ip_[0] + span / 2, ip_[1] + 6.9)    # centred over its legs (block_conventions)
@@ -348,30 +373,42 @@ for jb in _jb:
 CABLE_TXT = re.compile(r"#?\d+(/\d+)?\s*(A|C|JCN|CLP|JCN C)$")
 TIE_SUBS = ["FULLERTON", "GILBERT", "BASTA", "LA PALMA"]            # the substation a tie's second line names
 def _snap_word(w, names):
-    """a partial red read ("LLERTON", "MA", "COMPL") -> the one known name it starts or ends (3+ letters)"""
-    w = (w or "").strip().upper()
-    if w in names: return w
-    hits = [n for n in names if len(w) >= 2 and (n.startswith(w) or (len(w) >= 3 and n.endswith(w)))]
+    """a partial red read ("LLERTON", "MA", "COMPL") -> the one known name it starts or ends (3+ letters); spaces
+    ignored ("LAPALMA" = LA PALMA)"""
+    w = (w or "").strip().upper().replace(" ", "")
+    flat = {n.replace(" ", ""): n for n in names}
+    if w in flat: return flat[w]
+    hits = [n for f, n in flat.items() if len(w) >= 2 and (f.startswith(w) or (len(w) >= 3 and f.endswith(w)))]
     return hits[0] if len(hits) == 1 else None
+def _red_lines(ref_pt, r=55):
+    """the map's red words near ref_pt merged into lines: the reader splits a name into pieces ("SHAD" "OW",
+    "LA" "PAL" "MA"); pieces on one baseline with small gaps are one line"""
+    reds = sorted((q for q in PGT if q["fill"] == [1.0, 0.0, 0.0] and not CABLE_TXT.match(q["text"]) and not re.match(r"#?\d", q["text"])
+                   and q["text"].strip("? ") and math.dist(q["c_ref"], ref_pt) < r), key=lambda q: (round(q["c_ref"][1] / 2.5), q["c_ref"][0]))
+    lines = []
+    for q in reds:
+        L = lines[-1] if lines else None
+        if L and abs(q["c_ref"][1] - L["c_ref"][1]) < 2.0 and q["c_ref"][0] - L["x1"] < 8:
+            L["text"] += q["text"]; L["x1"] = q["c_ref"][0]
+        else: lines.append({"text": q["text"], "c_ref": list(q["c_ref"]), "x1": q["c_ref"][0]})
+    return sorted(lines, key=lambda L: math.dist(L["c_ref"], ref_pt))
 def _tie_words(ref_pt, raw):
-    """the tie's lines, as Ash writes them: the circuit (snapped to the sheet's tie names), then the red word just
-    under it naming the substation (FULLERTON, GILBERT ...), also snapped"""
-    reds = sorted((r for r in PGT if r["fill"] == [1.0, 0.0, 0.0] and not CABLE_TXT.match(r["text"]) and not re.match(r"#?\d", r["text"])
-                   and math.dist(r["c_ref"], ref_pt) < 40), key=lambda r: math.dist(r["c_ref"], ref_pt))
+    """the tie's lines, as Ash writes them: the circuit (snapped to the sheet's tie names), then the red line just
+    under it naming the substation (FULLERTON, GILBERT, LA PALMA ...), also snapped"""
+    lines = _red_lines(ref_pt)
     first, fr = _snap_word(raw, list(PAGE["ties"])), None
-    for r in reds:
-        if first and fr is None and _snap_word(r["text"].split()[0], [first]): fr = r
-        if first is None and _snap_word(r["text"].split()[0], list(PAGE["ties"])): first, fr = _snap_word(r["text"].split()[0], list(PAGE["ties"])), r
+    for L in lines:
+        sn = _snap_word(L["text"], list(PAGE["ties"]))
+        if first and fr is None and sn == first: fr = L
+        if first is None and sn: first, fr = sn, L
     if first is None: return None, []
     second = None
     if fr is not None:
-        tail = fr["text"].split()[1:]
-        if tail: second = _snap_word(" ".join(tail), TIE_SUBS) or _snap_word(tail[-1], TIE_SUBS)
-        if second is None:
-            under = [r for r in reds if r is not fr and 0 < r["c_ref"][1] - fr["c_ref"][1] < 9 and abs(r["c_ref"][0] - fr["c_ref"][0]) < 25]
-            for r in sorted(under, key=lambda r: r["c_ref"][1] - fr["c_ref"][1]):
-                second = _snap_word(r["text"], TIE_SUBS)
-                if second: break
+        under = [L for L in lines if L is not fr and 0 < L["c_ref"][1] - fr["c_ref"][1] < 9 and abs(L["c_ref"][0] - fr["c_ref"][0]) < 25]
+        for L in sorted(under, key=lambda L: L["c_ref"][1] - fr["c_ref"][1]):
+            second = _snap_word(L["text"], TIE_SUBS)
+            if second: break
+    if second is None: PSTAT["tie names with no second line"] += 1
     return first, [first] + ([second] if second else [])
 def _tie_drawn_here(layer, ref_pt):
     """the tie circuit is drawn in this drawing and its own sheet covers this spot: its cables meet ours there, so no
@@ -438,15 +475,18 @@ for sw in INV["switches"]:
         for end in (0, -1):
             q = ch[end]; cs = F(sw["c_ref"])
             if abs(q[0] - cs[0]) <= hw * 3 and abs(q[1] - cs[1]) <= hh * 3: hits.append((q[0], ci, end))
-    for k in sw.get("caps", []):                       # a grounded way: SGL_CAP r90 at its terminal (Ash J495 / GS0136)
-        if k < len(terms): ins("SGL_CAP", *terms[k], rot=90, dyn={"Angle1": 0}); PSTAT["caps"] += 1
-    free = [k for k in range(sw["ways"]) if k not in ties and k not in sw.get("caps", [])]
+    # each cable goes to the way it starts at on the map (closest pairs first), not just the next free way by x
+    # (GS0137: the GS0136 link landed on way 3 and the sub feed on grounded way 2)
+    free = [k for k in range(sw["ways"]) if k not in ties]
     n_drops0 = len(DROPS)
-    wxr = [F(w)[0] for w in sw["way_ref"]]
-    for xq, ci, end in sorted(hits):
-        if not free: break
-        k = min(free, key=lambda k: abs(wxr[k] - xq)); free.remove(k)
-        drop_to(ci, end, terms[k])
+    wpr = [F(w) for w in sw["way_ref"]]
+    prs = sorted((math.dist(wpr[k], CHg[ci][end]) if k < len(wpr) else 1e9, k, ci, end) for xq, ci, end in hits for k in free)
+    used_k, used_e = set(), set()
+    for _d, k, ci, end in prs:
+        if k in used_k or (ci, end) in used_e or _d > 25: continue
+        used_k.add(k); used_e.add((ci, end)); drop_to(ci, end, terms[k])
+    for k in sw.get("caps", []):                       # a grounded way with no cable: SGL_CAP r90 at its terminal
+        if k < len(terms) and k not in used_k: ins("SGL_CAP", *terms[k], rot=90, dyn={"Angle1": 0}); PSTAT["caps"] += 1
     # the vault, laid out by the shared builder (Ash's vaults); its own box on the line above is taken inside it
     own = next((bx for bx in INV["boxes"] if bx.get("vault_of") == sw["name"]), None)
     inc = None
@@ -818,6 +858,8 @@ for sy in _SYMS:
     if sy["kind"] not in ("fuse", "tap") or not sy.get("attach") or not _segs_all: continue
     if _COV and any(_in_poly(sy["attach"], c_) for c_ in _COV): continue
     a0 = F(sy["attach"])
+    mv = min(BLOCK_MOVES, key=lambda m: math.dist(m[0], a0), default=None)
+    if mv and math.dist(mv[0], a0) < 8: a0 = (a0[0] + mv[1][0] - mv[0][0], a0[1] + mv[1][1] - mv[0][1])   # fuse on a moved leg
     a = min((nearest_on(a0, u_, v_) for u_, v_ in _segs_all), key=lambda q: math.dist(q, a0))
     if math.dist(a, a0) > 8: continue                   # not on this sheet's drawn runs
     if any(r[0] in ("SGL_TRAN_FUSED", "SGL_TRAN") and math.dist(r[1:3], a) < 30 for r in INSERTS): continue
@@ -834,6 +876,8 @@ CHEVRONS_G = globals().setdefault("CHEVRONS_G", [])    # ">>" elbows: LBEs place
 for sy in _SYMS:
     if sy["kind"] != "chevron" or (_COV and any(_in_poly(sy["c"], c_) for c_ in _COV)) or not _in_cloud(sy["c"]): continue
     q_ = F(sy["c"])
+    mv = min(BLOCK_MOVES, key=lambda m: math.dist(m[0], q_), default=None)
+    if mv and math.dist(mv[0], q_) < 8: q_ = (q_[0] + mv[1][0] - mv[0][0], q_[1] + mv[1][1] - mv[0][1])
     if not any(math.dist(q_, o_) < 3 for o_ in CHEVRONS_G): CHEVRONS_G.append(q_)
 # ---- taps (a slash across a branch on the map): Ash's TAP at the branch's junction end, turned along the branch.
 # TAP came in with the pasted Ash drawing (not in the template), so it is inserted by name at Ash's scale (40)
