@@ -5,6 +5,7 @@ import collections, re
 # tx, box, pothead, on_line, readable, nearest_on, T, WAYX, drop_to, on_conductor ...).
 # PAGE = {"name", "extract", "text", "inventory", "layer", "ties": {tie name: layer}}
 PG = json.load(open(PAGE["extract"])); INV = json.load(open(PAGE["inventory"]))
+_SW_ALL = [dict(d) for d in INV.get("switches", [])]   # before "already drawn" filtering (later sheets' way cables)
 PGT = [r for r in json.load(open(PAGE["text"]))["lines"]]
 # traced sheets (k < 0.8, p15): a weak pole-number read one digit off a crisp detail sheet's number printed near the
 # same registered spot takes the crisp read (reviewer: 1228182E -> 1226182E, 4215465E -> 4245465E, 172165E -> 172185E)
@@ -198,6 +199,34 @@ while True:
 for ch in CHg: _trim_backtracks(ch)
 dropg = {i for i in range(len(CHg)) if not alive[i]}
 PSTAT["dash pieces joined"] = len(dropg)
+def _snap_end0(ci, end, t):
+    """move a cable end onto t; its last straight run slides sideways so the cable stays square (as _snap_end)"""
+    seq = CHg[ci] if end == 0 else CHg[ci][::-1]
+    if len(seq) < 2: return
+    vert = abs(seq[0][0] - seq[1][0]) <= abs(seq[0][1] - seq[1][1])
+    j = 0
+    while j + 1 < len(seq) and (abs(seq[j + 1][0] - seq[j][0]) < 0.35 * abs(seq[j + 1][1] - seq[j][1]) + 0.3 if vert
+                                else abs(seq[j + 1][1] - seq[j][1]) < 0.35 * abs(seq[j + 1][0] - seq[j][0]) + 0.3): j += 1
+    seq = [((t[0], p[1]) if vert else (p[0], t[1])) for p in seq[:j + 1]] + seq[j + 1:]
+    seq[0] = t
+    CHg[ci] = seq if end == 0 else seq[::-1]
+# a switch an EARLIER sheet drew (GS0137 by Lawrence, GS4588 by Putter): this sheet's cables at its ways end on the
+# drawn terminals, way by way (GS0137 ways 3/4 are Complex's cables; GS4588 ways 1/2/4 Berlin's), wherever the
+# earlier sheet put the block (a shared vault moves it) and however the two sheets' placements differ (~1 ref)
+SW_TERMS = globals().setdefault("SW_TERMS", {})
+for _sw in _SW_ALL:
+    if _sw["name"] not in SW_TERMS: continue
+    _terms, _used = SW_TERMS[_sw["name"]]
+    _wp = [F(w) for w in _sw["way_ref"]]; _cs = F(_sw["c_ref"])
+    _hw, _hh = _sw["w"] / 2 * 3 + 9.0, _sw["h"] / 2 * 3 + 30.0
+    _hits = [(ci, end) for ci, ch in enumerate(CHg) if ci not in dropg and len(ch) >= 2 for end in (0, -1)
+             if abs(ch[end][0] - _cs[0]) <= _hw and abs(ch[end][1] - _cs[1]) <= _hh]
+    _prs = sorted((math.dist(_wp[k], CHg[ci][end]), k, ci, end) for ci, end in _hits for k in range(min(len(_wp), len(_terms))) if k not in _used)
+    _uk, _ue = set(), set()
+    for _d, k, ci, end in _prs:
+        if k in _uk or (ci, end) in _ue or _d > 25: continue
+        _uk.add(k); _ue.add((ci, end)); _used.add(k); _snap_end0(ci, end, _terms[k])
+        PSTAT["cable ends put on an earlier sheet's switch"] += 1
 for ps in INV["pole_switches"]:
     lp = F(ps["line_ref"])
     for ci, ch in enumerate(CHg):
@@ -320,17 +349,6 @@ for pm in INV.get("pmes", []):
 _jb = [sw for sw in INV["switches"] if sw.get("type") == "JBAR"]
 INV["switches"] = [sw for sw in INV["switches"] if sw.get("type") != "JBAR"]
 BLOCK_MOVES = globals().setdefault("BLOCK_MOVES", [])   # (map point, drawn point): symbols on a moved block follow it
-def _snap_end0(ci, end, t):
-    """move a cable end onto t; its last straight run slides sideways so the cable stays square (as _snap_end)"""
-    seq = CHg[ci] if end == 0 else CHg[ci][::-1]
-    if len(seq) < 2: return
-    vert = abs(seq[0][0] - seq[1][0]) <= abs(seq[0][1] - seq[1][1])
-    j = 0
-    while j + 1 < len(seq) and (abs(seq[j + 1][0] - seq[j][0]) < 0.35 * abs(seq[j + 1][1] - seq[j][1]) + 0.3 if vert
-                                else abs(seq[j + 1][1] - seq[j][1]) < 0.35 * abs(seq[j + 1][0] - seq[j][0]) + 0.3): j += 1
-    seq = [((t[0], p[1]) if vert else (p[0], t[1])) for p in seq[:j + 1]] + seq[j + 1:]
-    seq[0] = t
-    CHg[ci] = seq if end == 0 else seq[::-1]
 try: _SYMS0 = json.load(open(PAGE["symbols"]))["symbols"] if PAGE.get("symbols") else []
 except Exception: _SYMS0 = []
 FUSE_DONE = globals().setdefault("FUSE_DONE", [])    # map fuse symbols already drawn on a way (drawing points)
@@ -429,7 +447,10 @@ def _tie_words(ref_pt, raw):
 def _tie_drawn_here(layer, ref_pt):
     """the tie circuit is drawn in this drawing and its own sheet covers this spot: its cables meet ours there, so no
     tie arrow (GS4588: Putter's ties 1/2/4 to BERLIN are Berlin's cables on Berlin's sheet; GS4613 ASH / RICHMAN)"""
-    return any(c_["layer"] == layer and c_["page"] != PAGE["page"] and _in_poly(ref_pt, c_["cloud"]) for c_ in globals().get("ALL_PAGES", []))
+    # an unnamed tie (layer unknown = own layer): any other circuit's sheet covering the spot draws what it ties to
+    # (GS0137 ways 3/4: Complex's cables on Complex's sheet)
+    want = (lambda L: L != LY) if layer == LY else (lambda L: L == layer)
+    return any(want(c_["layer"]) and c_["page"] != PAGE["page"] and _in_poly(ref_pt, c_["cloud"]) for c_ in globals().get("ALL_PAGES", []))
 def _cable_end_near(q, r=45.0):
     """the nearest drawn cable end to q: (end point, unit direction pointing out of the cable)"""
     best = None
@@ -522,6 +543,7 @@ for sw in INV["switches"]:
         for end in (0, -1):
             q = ch[end]; cs = F(sw["c_ref"])
             if abs(q[0] - cs[0]) <= hw * 3 and abs(q[1] - cs[1]) <= hh * 3: hits.append((q[0], ci, end))
+    BLOCK_MOVES.extend((F(w), terms[k]) for k, w in enumerate(sw["way_ref"]) if k < len(terms))
     # each cable goes to the way it starts at on the map (closest pairs first), not just the next free way by x
     # (GS0137: the GS0136 link landed on way 3 and the sub feed on grounded way 2)
     free = [k for k in range(sw["ways"]) if k not in ties]
@@ -532,6 +554,7 @@ for sw in INV["switches"]:
     for _d, k, ci, end in prs:
         if k in used_k or (ci, end) in used_e or _d > 25: continue
         used_k.add(k); used_e.add((ci, end)); drop_to(ci, end, terms[k])
+    SW_TERMS[sw["name"]] = (list(terms), set(used_k) | {k for k in ties})
     for k, sy in _way_fuses(sw["way_ref"]).items():   # a fuse under a way with no cable: TRAN_FUSED r270 on it
         if k < len(terms) and k not in used_k and k not in ties:
             ins("SGL_TRAN_FUSED", *terms[k], rot=270); FUSE_DONE.append(F(sy["attach"])); used_k.add(k); PSTAT["fuses on ways / legs"] += 1
@@ -1022,6 +1045,10 @@ for ci, ch in enumerate(CHg):
     n_before = len(cr)
     has_hop = any(min(_psd(((a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2), u_, v_) for u_, v_ in zip(ch, ch[1:])) < 1.5
                   for a_, b_, _x in _HOPS_G)
+    # every cable off a switch way or a BS circle switch is UG (Kevin: way cables are UG; BS6094 / BS3970 stubs read OH)
+    if lt != UG and any(nm_ in ("SGL_SW_3W", "SGL_BURD_SW_FUSED") and min(math.dist(e_, (x, y)) for e_ in (ch[0], ch[-1])) < 12
+                        for nm_, x, y, *_r in INSERTS):
+        lt = UG; PSTAT["BS cables made UG"] += 1
     # 1-phase UG to the 1P dots and A/B pads is UG2PH (Kevin's rule; Ash's UG1PH there is the Ash error)
     if lt == UG:
         _1p = [(x, y) for nm_, x, y, *_r in INSERTS if nm_ == "SGL_TRAN_BP"]

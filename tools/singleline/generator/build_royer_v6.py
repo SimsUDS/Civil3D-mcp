@@ -674,8 +674,8 @@ def _small_boxes():
                      y + (-10 + d2 / 2) * math.sin(a_) + (-7.2 + d1 / 2) * math.cos(a_)), min(d1, d2) / 2 + 0.3))
     return out
 JOG_SAVED = []
-MOVABLE = ("SGL_TRAN_DE", "SGL_PH", "SGL_PH_FUSED", "SGL_TRAN_FUSED", "SGL_TRAN", "SGL_TRAN_PM", "SGL_BURD_SW_FUSED",
-           "SGL_TRAN_PM_1PH_DEDF_NFUSED", "SGL_TRAN_PM_SW_FUSED", "SGL_TRAN_PM_SW_FUSED2", "SGL_1PH_2SW_NF_LPM", "SGL_SW_3W")
+MOVABLE = ("SGL_TRAN_DE", "SGL_PH", "SGL_PH_FUSED", "SGL_TRAN_FUSED", "SGL_TRAN", "SGL_TRAN_PM",   # BS switches stay: their vault and TRAN are laid out round them (BS6094)
+           "SGL_TRAN_PM_1PH_DEDF_NFUSED", "SGL_TRAN_PM_SW_FUSED", "SGL_TRAN_PM_SW_FUSED2", "SGL_1PH_2SW_NF_LPM")
 def _shift_owner(t, off, terms, towner, touched, d, lim=2.5):
     """Slide the block owning terminal t by off (< lim ft) when nothing else is wired to its other terminals; blocks
     sitting on those terminals (BS6094's SGL_TRAN) ride along. Updates INSERTS, copies and the terminal list."""
