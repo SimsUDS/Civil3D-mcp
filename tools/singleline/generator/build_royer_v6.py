@@ -1145,7 +1145,7 @@ def trim_foldbacks(tol=0.3):
                 A, B, Cc = ((V[j]["x"] - o0["x"], V[j]["y"] - o0["y"]) for j in (i - 1, i, i + 1))
                 u = (B[0] - A[0], B[1] - A[1]); w = (Cc[0] - B[0], Cc[1] - B[1]); lu, lw = math.hypot(*u), math.hypot(*w)
                 if lu < 0.05 or lw < 0.05 or (u[0] * w[0] + u[1] * w[1]) / lu / lw > -0.95: continue
-                if lw > lu + tol: continue                              # C is not back on A-B
+                # either C lies back on A-B or A lies on B-C: A -> C keeps the line either way
                 if any(math.dist(B, e) < tol for e in ends) or any(math.dist(B, t) < tol for t in terms): continue
                 del V[i]; n += 1; changed = True; break
     print(f"fold-backs trimmed: {n}")

@@ -291,6 +291,111 @@ for ci in range(len(CHg)):
         if best: CHg[ci][end] = best[1]; PSTAT["T-junction ends put back on their run"] += 1
 PSTAT["run vertices before / after cleaning"] = f"{_v0} / {sum(len(ch) for ci, ch in enumerate(CHg) if ci not in dropg)}"
 
+# ---- runs another sheet already drew alongside (Kevin 2026-12-04, S Lemon St trunk 3 ft from page 1's). Ash draws two
+# circuits that share a route exactly 7 ft apart (16,000 ft of its parallel runs sit at 7.0 ft). So where this sheet's
+# run lies within 6.5 ft of an earlier sheet's run, same direction within 15 deg, for 30 ft or more:
+#   - another circuit: the stretch moves out to 7 ft from it, on the side it already lies (square jogs at each end);
+#   - the same circuit (an index sheet repeating a detail sheet): it is the same cable, not drawn again, and what
+#     remains of the run joins the earlier one.
+SHARE_GAP = 7.0
+DEDUP_LOG = globals().setdefault("DEDUP_LOG", [])
+def _dedup_runs(near=6.5, min_len=30.0, step=2.0):
+    o0 = P(0, 0)
+    old = [(d["layer"], (a["x"] - o0["x"], a["y"] - o0["y"]), (b["x"] - o0["x"], b["y"] - o0["y"])) for d in cr
+           if d["type"] == "polyline" and d["layer"].startswith("CIRCUIT") for a, b in zip(d["points"], d["points"][1:])
+           if math.dist((a["x"], a["y"]), (b["x"], b["y"])) > 0.5]
+    if not old: return
+    G_ = collections.defaultdict(list)
+    for sg in old:
+        for t_ in (0, 0.25, 0.5, 0.75, 1):
+            G_[(int((sg[1][0] + t_ * (sg[2][0] - sg[1][0])) // 40), int((sg[1][1] + t_ * (sg[2][1] - sg[1][1])) // 40))].append(sg)
+    def cover(p, th):
+        best = None
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for ly_, a, b in G_.get((int(p[0] // 40) + dx, int(p[1] // 40) + dy), ()):
+                    q = nearest_on(p, a, b); d = math.dist(p, q)
+                    if d > near: continue
+                    if abs(math.sin(math.atan2(b[1] - a[1], b[0] - a[0]) - th)) > 0.26: continue
+                    if best is None or d < best[0]: best = (d, q, ly_, math.atan2(b[1] - a[1], b[0] - a[0]))
+        return best
+    for ci in range(len(CHg)):
+        ch = CHg[ci]
+        if ci in dropg or len(ch) < 2: continue
+        S = []                                          # (point, cover record or None)
+        for k in range(len(ch) - 1):
+            a, b = ch[k], ch[k + 1]; L = math.dist(a, b)
+            if L < 1e-6: continue
+            th = math.atan2(b[1] - a[1], b[0] - a[0]); n = max(1, int(L // step))
+            for i in range(n + (1 if k == len(ch) - 2 else 0)):
+                p = (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)
+                S.append((p, cover(p, th), th))
+        runs_, i = [], 0
+        while i < len(S):
+            if S[i][1] is None: i += 1; continue
+            j = i
+            while j + 1 < len(S) and S[j + 1][1] is not None and (S[j + 1][1][2] == LY) == (S[i][1][2] == LY): j += 1
+            if sum(math.dist(S[t][0], S[t + 1][0]) for t in range(i, j)) >= min_len: runs_.append((i, j, S[i][1][2] == LY))
+            i = j + 1
+        if not runs_: continue
+        cut = sum(math.dist(S[t][0], S[t + 1][0]) for i, j, _s in runs_ for t in range(i, j))
+        DEDUP_LOG.append((PAGE["page"], LY, round(cut), [(r_[2], S[r_[0]][1][2]) for r_ in runs_]))
+        # 1) other circuits: offset the stretch to SHARE_GAP, the side taken from the stretch's mean side
+        pts = [s_[0] for s_ in S]
+        # one side for the whole run (a run never crosses over the other circuit between two shared stretches); the
+        # side is measured against this run's own direction, so it holds where the other run turns a corner
+        def _side(t):
+            q = S[t][1][1]; th_ = S[t][2]
+            return (S[t][0][0] - q[0]) * -math.sin(th_) + (S[t][0][1] - q[1]) * math.cos(th_)
+        _sum = sum(_side(t) for i, j, same in runs_ if not same for t in range(i, j + 1))
+        sg_run = 1.0 if _sum >= 0 else -1.0
+        for i, j, same in runs_:
+            if same: continue
+            for t in range(i, j + 1):
+                th_ = S[t][2]; q = S[t][1][1]
+                # the 7 ft line: the old run's point pushed out along THIS run's left normal (sg_run side)
+                pts[t] = (q[0] - sg_run * SHARE_GAP * math.sin(th_), q[1] + sg_run * SHARE_GAP * math.cos(th_))
+            PSTAT["run length set 7 ft off another circuit (ft)"] += round(sum(math.dist(S[t][0], S[t + 1][0]) for t in range(i, j)))
+        # square step at each inner end of a moved stretch: along the old line to the stretch's first / last sample,
+        # then straight across to the 7 ft line
+        jog_before = {i for i, j, same in runs_ if not same and i > 0}
+        jog_after = {j for i, j, same in runs_ if not same and j < len(S) - 1}
+        sq = []
+        for t, p_ in enumerate(pts):
+            if t in jog_before: sq.append(S[t][0])
+            sq.append(p_)
+            if t in jog_after: sq.append(S[t][0])
+        pts = sq
+        idx_map = []                                    # sample index -> index in pts (for the same-circuit cut below)
+        k_ = 0
+        for t in range(len(S)):
+            if t in jog_before: k_ += 1
+            idx_map.append(k_); k_ += 1
+            if t in jog_after: k_ += 1
+        # 2) the same circuit: drop the stretch, join what remains
+        same_runs = [(i, j) for i, j, same in runs_ if same]
+        if not same_runs:
+            CHg[ci] = _clean(pts) if len(pts) > 2 else pts; continue
+        pieces, start = [], 0
+        for i, j in same_runs:
+            if i > start: pieces.append((start, i, S[i][1][1]))
+            start = j
+        if start < len(S) - 1: pieces.append((start, len(S) - 1, None))
+        new = []
+        for a_i, b_i, join_end in pieces:
+            pp = pts[idx_map[a_i]:idx_map[b_i] + 1]
+            if a_i > 0 and S[a_i][1] is not None and S[a_i][1][2] == LY: pp[0] = S[a_i][1][1]
+            if join_end is not None: pp[-1] = join_end
+            pp = _clean(pp) if len(pp) > 2 else pp
+            if sum(math.dist(u, v) for u, v in zip(pp, pp[1:])) >= 3.0: new.append(pp)
+        PSTAT["run length already drawn by its own circuit (ft)"] += round(sum(math.dist(S[t][0], S[t + 1][0]) for i, j in same_runs for t in range(i, j)))
+        if not new: dropg.add(ci); continue
+        CHg[ci] = new[0]
+        for extra in new[1:]: CHg.append(extra); META.append(dict(META[ci]))
+_dedup_runs()
+for _l in DEDUP_LOG[-20:]:
+    if _l[0] == PAGE["page"]: print("SHARE", _l, flush=True)
+
 # ---- what each run's ends touch ON THE MAP, recorded now while the runs still sit where the map drew them (before any
 # switch, box or pothead is moved): a switch way, a pothead tip / tail, a structure box, a pad transformer, a pole,
 # the substation, another run, or nothing. Kept in META[ci]["lk"] = [start, end] through every later split, carried
@@ -860,7 +965,7 @@ _ps_pts = [F(p["line_ref"]) for p in INV["pole_switches"]]
 _nums = [(r["text"], F(r["c_ref"])) for r in PGT if r["fill"] == [0.0, 0.0, 0.0] and re.fullmatch(r"\d{5,8}E", r["text"])
          and _in_cloud(r["c_ref"]) and r["text"] not in _claimed]
 _cs_live = [(a_, b_) for ci, ch in enumerate(CHg) if ci not in dropg for a_, b_ in zip(ch, ch[1:]) if math.dist(a_, b_) > 0.5]
-POLES_G = []
+POLES_G = []; POLES_MAP = []                   # drawn pole, and where the map draws it (numbers pair on the map)
 for q0 in _PDF_POLES:
     CUR_DEV = None
     if any(math.dist(q0, p_) < 15 for p_ in _ps_pts): continue
@@ -868,13 +973,13 @@ for q0 in _PDF_POLES:
     best = min(((math.dist(q0, nearest_on(q0, a_, b_)), nearest_on(q0, a_, b_)) for a_, b_ in _cs_live), default=None)
     q = best[1] if best and best[0] < 12 else q0
     if any(math.dist(q, p_) < 2 for p_ in POLES_G): continue
-    POLES_G.append(q)
+    POLES_G.append(q); POLES_MAP.append(q0)
 # How far a number may sit from its pole scales with the sheet: on a small-scale overview (symbols k ~0.42 of normal)
 # the map's labels stand 35-95 ft off their pole in drawing feet (page 15), against under 35 ft on the detail sheets.
 # One best overall assignment (least total distance), not nearest-first: with the wider reach a greedy pass lets one
 # number take its neighbour's pole.
 POLE_R = min(100.0, 35.0 / min(1.0, INV.get("k", 1.0)) * 1.2) if INV.get("k", 1.0) < 0.8 else 35.0
-pairs = sorted((math.dist(q, c_), i, t_) for i, q in enumerate(POLES_G) for t_, c_ in _nums if math.dist(q, c_) < POLE_R)
+pairs = sorted((math.dist(q, c_), i, t_) for i, q in enumerate(POLES_MAP) for t_, c_ in _nums if math.dist(q, c_) < POLE_R)
 _used_p, _used_t, POLE_NUM = set(), set(), {}
 try:
     import numpy as _np
