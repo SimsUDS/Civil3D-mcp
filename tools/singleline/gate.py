@@ -50,8 +50,9 @@ def shape_faults(E):
     return {"fold-backs": back, "overlaps": ov, "pieces < 3 ft": short}
 
 
-def layout_counts(path):
-    out = subprocess.run([sys.executable, os.path.join(HERE, "layout_check.py"), path], capture_output=True, text=True).stdout
+def layout_counts(path, clouds=None):
+    extra = ["--clouds-dwg", clouds] if clouds and os.path.exists(clouds) else []
+    out = subprocess.run([sys.executable, os.path.join(HERE, "layout_check.py"), path] + extra, capture_output=True, text=True).stdout
     m = re.search(r"layout check: (\d+) issues (\{.*\})", out)
     d = eval(m.group(2)) if m else {}
     d["layout total"] = int(m.group(1)) if m else -1
@@ -173,12 +174,15 @@ def model_from_job(job_path, base_path, out_path):
     return out_path
 
 
+CLOUDS = {}
 def main():
     a = sys.argv[1:]
     if a and a[0] == "--job":
         # gate.py --job <new job> <its base query> <previous job> <its base query>: check BEFORE applying. Both sides
         # are modelled from their jobs the same way, so the model's estimates (text widths, block extents) cancel out
         nj, nb, pj, pb = a[1:5]
+        if os.path.exists(pj + ".clouds.json") and os.path.exists(nj + ".clouds.json"):   # sheet edges are not loose
+            CLOUDS["prev"], CLOUDS["new"] = pj + ".clouds.json", nj + ".clouds.json"     # ends (both sides or neither)
         a = [model_from_job(pj, pb, os.path.splitext(pj)[0] + ".model.json"),
              model_from_job(nj, nb, os.path.splitext(nj)[0] + ".model.json")] + a[5:]
     prev, new = a[0], a[1]
@@ -189,7 +193,7 @@ def main():
     E0, E1 = load(prev), load(new)
     rows = {}
     for name, f in (("prev", prev), ("new", new)):
-        d = layout_counts(f); d.update(block_failures(f, ash))
+        d = layout_counts(f, CLOUDS.get(name) or opt("--clouds-" + name, None)); d.update(block_failures(f, ash))
         for k, v in d.items(): rows.setdefault(k, {})[name] = v
     s0, s1 = shape_faults(E0), shape_faults(E1)
     for k in s0: rows[k] = {"prev": len(s0[k]), "new": len(s1[k])}

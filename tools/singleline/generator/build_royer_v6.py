@@ -1540,6 +1540,17 @@ def _condense(keep=12.0, frac=0.30, margin=3.0):
         if "mirrorX" in c: c["mirrorX"] = round(wt[0], 4)
     for k, (nm_, x, y, rot, mir, dyn) in enumerate(INSERTS):
         w_ = W((x + OX, y + OY)); INSERTS[k] = (nm_, w_[0] - OX, w_[1] - OY, rot, mir, dyn)
+    # the sheets' clouds and map runs through the same squeeze, for layout_check --clouds-dwg (a cable end at a sheet's
+    # cloud, or where the map's own run ends, is where the drawing stops, not a loose end)
+    try:
+        side = {"clouds": [], "conductors": []}
+        for cfg_ in globals().get("ALL_PAGES", []):
+            ex_ = json.load(open(cfg_["extract"]))
+            ab = lambda q: (lambda d_: (d_["x"], d_["y"]))(P(*F(q)))
+            side["clouds"].append([[round(v, 2) for v in W(ab(q))] for q in ex_["cloud"]])
+            side["conductors"] += [[[round(v, 2) for v in W(ab(q))] for q in c_["pts"]] for c_ in ex_.get("conductors", [])]
+        json.dump(side, open(sys.argv[1] + ".clouds.json", "w"))
+    except Exception as e_: print("cloud sidecar not written:", e_)
     print(f"condensed: x {maps[0][-1][0] - maps[0][0][0]:.0f} -> {maps[0][-1][1] - maps[0][0][1]:.0f} ft, "
           f"y {maps[1][-1][0] - maps[1][0][0]:.0f} -> {maps[1][-1][1] - maps[1][0][1]:.0f} ft ({n_pts} vertices moved)")
 if CONDENSE:

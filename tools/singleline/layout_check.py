@@ -171,12 +171,19 @@ for p, k in ends:
     if not touch: add("loose-end", p, "cable end touches nothing")
 
 # cable ends at a sheet's red cloud are where the drawing stops, not loose (--clouds: extract_page.py outputs)
-if arg("--clouds"):
+# --clouds-dwg <job>.clouds.json: the same, already in drawing feet through the build's condense (build_all writes it)
+if arg("--clouds") or arg("--clouds-dwg"):
     _ox, _oy = map(float, (arg("--origin") or "24600,14900").split(","))
     T = lambda p: (_ox + (p[0] - 150) * 3, _oy - (p[1] - 290) * 3)
+    if arg("--clouds-dwg"):
+        _sd = json.load(open(arg("--clouds-dwg"))); T = lambda p: tuple(p)
+        _CL = _sd["clouds"]; _XC = _sd["conductors"]
+    else:
+        _CL = [json.load(open(f_))["cloud"] for f_ in arg("--clouds").split(",")]
+        _XC = [c["pts"] for f_ in arg("--clouds").split(",") for c in json.load(open(f_)).get("conductors", [])]
     edges = []
-    for f_ in arg("--clouds").split(","):
-        poly = [T(p) for p in json.load(open(f_))["cloud"]]
+    for cl_ in _CL:
+        poly = [T(p) for p in cl_]
         edges += list(zip(poly, poly[1:] + poly[:1]))
     def near_cloud(p):
         for a, b in edges:
@@ -187,9 +194,7 @@ if arg("--clouds"):
     issues = [i for i in issues if not (i["kind"] == "loose-end" and near_cloud(i["at"]))]
     # ... and an end where the map's own run ends: the extract has a conductor ending there and nothing of the
     # cable carries on ahead of it within 60 ft (+-25 deg). Page 15: dead ends past the last pole or at a ring marker
-    XC = []
-    for f_ in arg("--clouds").split(","):
-        XC += [[T(p) for p in c["pts"]] for c in json.load(open(f_)).get("conductors", [])]
+    XC = [[T(p) for p in c] for c in _XC]
     end_dir = {}
     for k_, pts in enumerate(cables):
         for e_, nb in ((pts[0], pts[1:3]), (pts[-1], pts[-2:-4:-1])):
