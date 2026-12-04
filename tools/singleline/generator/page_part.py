@@ -1,4 +1,5 @@
 import collections, re
+CUR_DEV = None
 # Generic circuit page, driven by the map itself (2026-11-30): auto_inventory.py says what each device is and where
 # (from its label and the vector symbols next to it), glyph_reader.py gives every label's text, extract_page.py the
 # geometry. No per-device tables. exec()'d from build_royer_v6.py after Lawrence, so it shares the helpers (ins, pl,
@@ -241,6 +242,7 @@ for _sw in _SW_ALL:
         _uk.add(k); _ue.add((ci, end)); _used.add(k); _snap_end0(ci, end, _terms[k])
         PSTAT["cable ends put on an earlier sheet's switch"] += 1
 for ps in INV["pole_switches"]:
+    CUR_DEV = ps.get("pole")
     lp = F(ps["line_ref"])
     for ci, ch in enumerate(CHg):
         L = sum(math.dist(a, b) for a, b in zip(ch, ch[1:]))
@@ -289,10 +291,57 @@ for ci in range(len(CHg)):
         if best: CHg[ci][end] = best[1]; PSTAT["T-junction ends put back on their run"] += 1
 PSTAT["run vertices before / after cleaning"] = f"{_v0} / {sum(len(ch) for ci, ch in enumerate(CHg) if ci not in dropg)}"
 
+# ---- what each run's ends touch ON THE MAP, recorded now while the runs still sit where the map drew them (before any
+# switch, box or pothead is moved): a switch way, a pothead tip / tail, a structure box, a pad transformer, a pole,
+# the substation, another run, or nothing. Kept in META[ci]["lk"] = [start, end] through every later split, carried
+# onto the drawn polylines, and used by the end sweep instead of the nearest free terminal (Kevin 2026-12-04: "start
+# the links"; BS4066 / CIRCUIT-7 and GS4801's fuse lead were distance guesses after things had moved).
+_S1 = math.dist(F((0.0, 0.0)), F((1.0, 0.0)))                  # drawing ft per map unit
+def _ph_name(j, h): return (h.get("labels") or [None])[0] or f"p{PAGE['page']}:PH{j}"
+def _in_r(p, c, w, h, m): return abs(p[0] - c[0]) <= (w / 2 + m) * _S1 and abs(p[1] - c[1]) <= (h / 2 + m) * _S1
+def _link_end(ci, p):
+    best = None
+    def take(d, rec):
+        nonlocal best
+        if best is None or d < best[0]: best = (d, rec)
+    for s in INV["switches"]:
+        if _in_r(p, F(s["c_ref"]), s["w"], s["h"], 4.5):
+            k = min(range(len(s["way_ref"])), key=lambda k: abs(F(s["way_ref"][k])[0] - p[0]) + 0.2 * abs(F(s["way_ref"][k])[1] - p[1])) if s.get("way_ref") else None
+            take(0.0, {"kind": "way", "dev": s["name"], "way": k})
+    for j, h in enumerate(INV["potheads"]):
+        P3 = [F(q) for q in h["pts_ref"]]
+        sd = [math.dist(P3[(i + 1) % 3], P3[(i + 2) % 3]) for i in range(3)]
+        k = max(range(3), key=lambda i: abs(sd[i] - (sum(sd) - sd[i]) / 2))
+        bm = ((P3[(k + 1) % 3][0] + P3[(k + 2) % 3][0]) / 2, (P3[(k + 1) % 3][1] + P3[(k + 2) % 3][1]) / 2)
+        take(math.dist(p, P3[k]) / _S1, {"kind": "tip", "dev": _ph_name(j, h)})
+        take(math.dist(p, bm) / _S1 - 1.0, {"kind": "tail", "dev": _ph_name(j, h)})
+    for b in INV["boxes"]:
+        if _in_r(p, F(b["c_ref"]), b["w"], b["h"], 0.8): take(0.0, {"kind": "box", "dev": b["name"]})
+    for t in INV.get("transformers", []):
+        take(math.dist(p, F(t["c_ref"])) / _S1 - 3.0, {"kind": "tran", "dev": t["name"]})
+    for po in INV.get("poles", []):
+        take(math.dist(p, F(po["c_ref"])) / _S1, {"kind": "pole", "dev": po["name"]})
+    for sb in INV.get("subs", []):
+        take(math.dist(p, F(sb["c_ref"])) / _S1 - sb["r"], {"kind": "sub", "dev": "SUB"})
+    if best and best[0] <= 1.5: return best[1]
+    for cj, cg in enumerate(CHg):
+        if cj == ci or cj in dropg or len(cg) < 2: continue
+        if any(_psd(p, a_, b_) < 2.5 for a_, b_ in zip(cg, cg[1:])): return {"kind": "run"}
+    return {"kind": "free"}
+for ci in range(len(CHg)):
+    if ci in dropg or len(CHg[ci]) < 2: META[ci]["lk"] = [None, None]; continue
+    META[ci]["lk"] = [_link_end(ci, CHg[ci][0]), _link_end(ci, CHg[ci][-1])]
+    for _l in META[ci]["lk"]: PSTAT[f"ends linked: {_l['kind']}"] += 1
+def _lk_split(ci, mid_a, mid_b):
+    """META for the two halves of run ci split in the middle: (first half's links, second half's links)"""
+    l0, l1 = META[ci].get("lk") or [None, None]
+    return [l0, mid_a], [mid_b, l1]
+
 # ---- potheads (same rule as Lawrence: the triangle's odd vertex is the tip, on the cable under it)
 _cs = [(a, b) for ci, ch in enumerate(CHg) if ci not in dropg for a, b in zip(ch, ch[1:]) if math.dist(a, b) > 0.5]
-PH_G = []
-for h in INV["potheads"]:
+PH_G = []; PH_NM = []
+for _jh, h in enumerate(INV["potheads"]):
+    CUR_DEV = _ph_name(_jh, h)
     P3 = [F(p) for p in h["pts_ref"]]; cen = (sum(p[0] for p in P3) / 3, sum(p[1] for p in P3) / 3)
     # the triangle says which way it points: the apex is opposite the odd side. Only a cable along that axis can carry
     # it (GS4801's 1748173E sat where the sub cable passes way 2's riser and was laid along the sub cable, sideways)
@@ -315,7 +364,8 @@ for h in INV["potheads"]:
     ang = math.degrees(math.atan2(uy * sgn, ux * sgn))
     tail = pothead(tp, ang, fused=h.get("fused", False))
     if h.get("fused"): PSTAT["fused potheads"] += 1
-    PH_G.append((tail, tp, ang, ([h["fd"]] if h.get("fd") else []) + h.get("labels", [])))
+    PH_G.append((tail, tp, ang, ([h["fd"]] if h.get("fd") else []) + h.get("labels", []))); PH_NM.append(CUR_DEV)
+CUR_DEV = None
 # a run that passes straight through a pothead (PD 0034: switch - pothead - UG on one chain) is split there: the
 # part before ends on the tip, the part after starts at the tail, as Ash draws it; nothing runs through the body
 def _chain_param(ch, p):
@@ -332,9 +382,12 @@ for tail, tp, _a, _l in PH_G:
         (dt, st, kt, qt), Ltot = _chain_param(ch, tp)
         (dl, sl, kl, ql), _L = _chain_param(ch, tail)
         if dt > 2.0 or dl > 2.0 or min(st, sl) < 1.0 or max(st, sl) > Ltot - 1.0: continue
-        if st < sl: first, second = ch[:kt + 1] + [tp], [tail] + ch[kl + 1:]
-        else: first, second = ch[:kl + 1] + [tail], [tp] + ch[kt + 1:]
-        CHg[ci] = first; CHg.append(second); META.append(dict(META[ci])); PSTAT["runs split at a pothead"] += 1
+        if st < sl: first, second = ch[:kt + 1] + [tp], [tail] + ch[kl + 1:]; _ma, _mb = "tip", "tail"
+        else: first, second = ch[:kl + 1] + [tail], [tp] + ch[kt + 1:]; _ma, _mb = "tail", "tip"
+        _phn = PH_NM[next(j for j, g in enumerate(PH_G) if g[1] == tp)]
+        _la, _lb = _lk_split(ci, {"kind": _ma, "dev": _phn}, {"kind": _mb, "dev": _phn})
+        CHg[ci] = first; CHg.append(second); META.append(dict(META[ci])); META[ci]["lk"] = _la; META[-1]["lk"] = _lb
+        PSTAT["runs split at a pothead"] += 1
         break
 # a run that reaches a pothead's tip and carries on (not through the tail) ends at the tip; what lay beyond is dropped
 # when it only retraces other runs (GS4801 way 2: the trace ran on into half of the sub cable's hop arc), otherwise
@@ -349,9 +402,13 @@ for tail, tp, _a, _l in PH_G:
         if any(math.dist(tail, nearest_on(tail, u_, v_)) < 2.0 for s_ in (A_, B_) for u_, v_ in zip(s_, s_[1:])): continue
         oth = [(u_, v_) for cj, cg in enumerate(CHg) if cj != ci and cj not in dropg for u_, v_ in zip(cg, cg[1:])]
         rt = lambda s_: all(any(math.dist(p, nearest_on(p, u_, v_)) < 3.0 for u_, v_ in oth) for p in s_ if math.dist(p, tp) > 0.5)
-        if rt(B_): CHg[ci] = A_; PSTAT["run tails past a pothead tip dropped"] += 1
-        elif rt(A_): CHg[ci] = B_; PSTAT["run tails past a pothead tip dropped"] += 1
-        else: CHg[ci] = A_; CHg.append(B_); META.append(dict(META[ci])); PSTAT["runs split at a pothead tip"] += 1
+        _tipl = {"kind": "tip", "dev": PH_NM[next(j for j, g in enumerate(PH_G) if g[1] == tp)]}
+        _la, _lb = _lk_split(ci, _tipl, _tipl)
+        if rt(B_): CHg[ci] = A_; META[ci]["lk"] = _la; PSTAT["run tails past a pothead tip dropped"] += 1
+        elif rt(A_): CHg[ci] = B_; META[ci]["lk"] = _lb; PSTAT["run tails past a pothead tip dropped"] += 1
+        else:
+            CHg[ci] = A_; CHg.append(B_); META.append(dict(META[ci])); META[ci]["lk"] = _la; META[-1]["lk"] = _lb
+            PSTAT["runs split at a pothead tip"] += 1
 for ch in CHg:                                       # cable ends that stop short of / run past a pothead
     for end in (0, -1):
         if not PH_G: break
@@ -370,6 +427,7 @@ SW_G = {}
 # ---- PMEs (named PME / PMH box with ways) and junction bars (J###): their own blocks (block_conventions: PME_05 two
 # ways at (0,0)/(0,-16.31) r?, PME_09 three, PME_06 four; JBAR_3W / 4W legs at y -5.29). Labels: name over the P#.
 for pm in INV.get("pmes", []):
+    CUR_DEV = pm.get("name")
     c = F(pm["c_ref"]); n_ = pm["ways"]
     blk = {2: "SGL_PMH_PME_05", 3: "SGL_PMH_PME_09", 4: "SGL_PMH_PME_06"}.get(n_, "SGL_PMH_PME_09")
     if n_ == 2 and not pm.get("thin", True):         # a deeper 2-way box = PME_01, ways at its ends (Ash PME4737 / 5749)
@@ -441,6 +499,7 @@ def _draw_jbar(jb, ip_):
 # GS2818 + J495, V5091496 BS0184 + J496): drawn with the switch, top-aligned beside it, inside one box
 JB_IN = collections.defaultdict(list)
 for jb in _jb:
+    CUR_DEV = jb.get("name")
     hosts = INV["switches"] + INV.get("bs_switches", [])
     same = [h for h in hosts if jb.get("vault") and h.get("vault") == jb["vault"]]   # J496 printed under V5091496 / BS0184
     if same: JB_IN[same[0]["name"]].append(jb); jb["_member"] = same[0]["name"]; continue
@@ -448,6 +507,7 @@ for jb in _jb:
     h = min(((math.dist(h["c_ref"], jb["c_ref"]), h["name"]) for h in hosts), default=None)
     if h and h[0] < 25: JB_IN[h[1]].append(jb); jb["_member"] = h[1]
 for jb in _jb:
+    CUR_DEV = jb.get("name")
     if jb.get("_member"): continue
     c = F(jb["c_ref"]); n_ = max(3, min(4, jb["ways"])); span = 7.98 if n_ == 3 else 10.66
     ip_ = (c[0] - span / 2, c[1] + 2.6); _draw_jbar(jb, ip_)
@@ -516,6 +576,7 @@ def _cable_end_near(q, r=45.0):
 # is the vault: an SGL_BOX around the switch (Ash BS3970, BS4066). Name (and V#) over the block, once per drawing.
 DRAWN_BS = globals().setdefault("DRAWN_BS", set())
 for bs in INV.get("bs_switches", []):
+    CUR_DEV = bs.get("name")
     if bs["name"] in DRAWN_BS: continue
     DRAWN_BS.add(bs["name"]); c = F(bs["c_ref"])
     dyn = {"Visibility1": bs["vis"], "Angle": 0, "Angle2": 0} if bs["block"] == "SGL_SW_3W" else {"Visibility": "Closed"}
@@ -607,6 +668,7 @@ for v_, grp in _byv.items():
         SW_PLAN[q["name"]] = ip; x_next = ip[0] + ex_[2] + 8.0
     SW_PLAN["_rect_" + host] = (min(SW_PLAN[q["name"]][0] for q in grp if q["name"] in SW_PLAN) - 4.0, y_top - 14.0, x_next - 6.0, y_top)
 for sw in INV["switches"]:
+    CUR_DEV = sw.get("name")
     name = f"SGL_SW_{sw['ways']}W_{sw['type']}"
     if name not in WAYX: PSTAT["switch type missing: " + name] += 1; continue
     wx = WAYX[name]; c = F(sw["c_ref"])
@@ -733,6 +795,7 @@ for _i, (tail, tp, ang, labs) in enumerate(PH_G):
 
 # ---- structure boxes (V / M / X) on the line, number on the side the map shows
 for bx in INV["boxes"]:
+    CUR_DEV = bx.get("name")
     if bx["name"] in VAULT_OWN: continue
     c = F(bx["c_ref"]); box(c)
     PSTAT["boxes"] += 1
@@ -749,6 +812,7 @@ except NameError: DRAWN_PS = set()
 INV["pole_switches"] = [ps for ps in INV["pole_switches"] if ps["name"] not in DRAWN_PS]   # PS 0906: Royer + Lawrence
 DRAWN_PS.update(ps["name"] for ps in INV["pole_switches"])
 for ps in INV["pole_switches"]:
+    CUR_DEV = ps.get("pole")
     # sit ON the drawn circuit, turned with the segment it lands on (never with a stroke of the map's X symbol)
     lp0 = F(ps["line_ref"])
     seg = min(((a, b) for ci, ch in enumerate(CHg) if ci not in dropg for a, b in zip(ch, ch[1:]) if math.dist(a, b) > 1),
@@ -777,6 +841,7 @@ _nums = [(r["text"], F(r["c_ref"])) for r in PGT if r["fill"] == [0.0, 0.0, 0.0]
 _cs_live = [(a_, b_) for ci, ch in enumerate(CHg) if ci not in dropg for a_, b_ in zip(ch, ch[1:]) if math.dist(a_, b_) > 0.5]
 POLES_G = []
 for q0 in _PDF_POLES:
+    CUR_DEV = None
     if any(math.dist(q0, p_) < 15 for p_ in _ps_pts): continue
     if any(x0 - 1 < q0[0] < x1 + 1 and y0 - 1 < q0[1] < y1 + 1 for _vn, x0, y0, x1, y1, *_r in VAULT_BOXES): continue
     best = min(((math.dist(q0, nearest_on(q0, a_, b_)), nearest_on(q0, a_, b_)) for a_, b_ in _cs_live), default=None)
@@ -803,6 +868,7 @@ except ImportError:
         if i in _used_p or t_ in _used_t: continue
         _used_p.add(i); _used_t.add(t_); POLE_NUM[i] = t_
 for i, q in enumerate(POLES_G):
+    CUR_DEV = POLE_NUM.get(i)
     ins("SGL_PO_WD_JO_IN", *q); PSTAT["poles"] += 1
     if i in POLE_NUM:
         # on a vertical run a number centred above the pole lies on the cable: set it beside the pole instead, on the
@@ -832,6 +898,7 @@ for tail, tp, ang, labs in PH_G:
 # the tie's name lines (the map's red text, not its red cable size) stack at the arrow's tip, ending at it
 CABLE_TXT = re.compile(r"#?\d+(/\d+)?\s*(A|C|JCN|CLP|JCN C)$")
 for ti in INV["ties"]:
+    CUR_DEV = None
     at_switch = any(math.dist(ti["arrow_ref"], s_["c_ref"]) < 25 for s_ in INV["switches"] if s_["ties"])
     if at_switch: continue
     _tn, _words = _tie_words(ti["arrow_ref"], ti["name"])
@@ -885,6 +952,7 @@ def _snap_end(ci, end, t):
     _snap_end0: an end already put on a terminal stays, the run takes a dogleg)"""
     if len(CHg[ci]) >= 2: _snap_end0(ci, end, t)
 for tr in INV.get("transformers", []):
+    CUR_DEV = tr.get("name")
     c = F(tr["c_ref"]); nm = tr["name"]
     ne = _near_end(c, 40)
     if tr["kind"] == "pad":
@@ -962,6 +1030,7 @@ for tr in INV.get("transformers", []):
     else: PSTAT["transformer labels with no symbol"] += 1
     if not nm and tr["kind"] in ("pad", "1p"): PSTAT["transformers with no readable number"] += 1
 for fi in INV.get("fis", []):
+    CUR_DEV = None
     if not fi.get("line_ref"): continue
     tip = F(fi["label_ref"]); c0 = F(fi["line_ref"])
     q = min((nearest_on(c0, u, v) for ci, ch in enumerate(CHg) if ci not in dropg for u, v in zip(ch, ch[1:])), key=lambda z: math.dist(z, c0))
@@ -978,6 +1047,7 @@ for fi in INV.get("fis", []):
 _red = [r for r in PGT if r["fill"] == [1.0, 0.0, 0.0] and _in_cloud(r["c_ref"])]
 _KIND = {"F": "Fixed", "A": "Automatic", "S": "Switched"}
 for kv in [r for r in _red if re.fullmatch(r"\d{2,4}", r["text"])]:
+    CUR_DEV = None
     let = min((r for r in _red if r["text"] in _KIND), key=lambda r: math.dist(r["c_ref"], kv["c_ref"]), default=None)
     if not let or math.dist(let["c_ref"], kv["c_ref"]) > 30: continue
     eq = next((r["text"] for r in _red if re.fullmatch(r"[\d?]{7}", r["text"]) and abs(r["c_ref"][0] - kv["c_ref"][0]) < 8
@@ -1001,6 +1071,7 @@ for kv in [r for r in _red if re.fullmatch(r"\d{2,4}", r["text"])]:
 try: DRAWN_SUBS
 except NameError: DRAWN_SUBS = []
 for sb in INV.get("subs", []):
+    CUR_DEV = "SUB"
     c = F(sb["c_ref"])
     if any(math.dist(c, q) < 60 for q in DRAWN_SUBS): continue
     DRAWN_SUBS.append(c); ins("SGL_SUB_SOURCE", *c)
@@ -1025,6 +1096,7 @@ def _ends_near(q, r):
             if math.dist(ch[end], q) < r: out.append((math.dist(ch[end], q), ci, end))
     return sorted(out)
 for mt in INV.get("meters", []):
+    CUR_DEV = mt.get("name")
     c = F(mt["c_ref"]); ip = (c[0] - 7.4, c[1])
     t_h, t_v = (ip[0] - 7.95, ip[1] + 1.16), (ip[0] - 19.45, ip[1] - 2.62)
     used = set()
@@ -1044,6 +1116,7 @@ for mt in INV.get("meters", []):
     PSTAT["primary meters"] += 1
 # SGL_BLF: on the line, turned with it, the run broken at its +-5.4 ft terminals (Ash, 25 fuses)
 for bf in INV.get("blfs", []):
+    CUR_DEV = None
     q0 = F(bf["c_ref"])
     seg = min(((a_, b_) for ci, ch in enumerate(CHg) if ci not in dropg for a_, b_ in zip(ch, ch[1:]) if math.dist(a_, b_) > 1),
               key=lambda sg: math.dist(q0, nearest_on(q0, *sg)), default=None)
@@ -1057,7 +1130,9 @@ for bf in INV.get("blfs", []):
         (dq, sq_, kq, qq), Ltot = _chain_param(ch, q)
         if dq > 1.0 or sq_ < 6 or sq_ > Ltot - 6: continue
         t_a, t_b = (terms[0], terms[1]) if math.dist(ch[kq], terms[0]) < math.dist(ch[kq], terms[1]) else (terms[1], terms[0])
+        _la, _lb = _lk_split(ci, {"kind": "fuse", "dev": bf.get("name")}, {"kind": "fuse", "dev": bf.get("name")})
         CHg[ci] = ch[:kq + 1] + [t_a]; CHg.append([t_b] + ch[kq + 1:]); META.append(dict(META[ci]))
+        META[ci]["lk"] = _la; META[-1]["lk"] = _lb
         PSTAT["runs broken at a line fuse"] += 1
         break
     for t in terms:
@@ -1080,6 +1155,7 @@ try: _SYMS = json.load(open(PAGE["symbols"]))["symbols"] if PAGE.get("symbols") 
 except Exception: _SYMS = []
 _segs_all = [(u_, v_) for ci_, ch_ in enumerate(CHg) if ci_ not in dropg for u_, v_ in zip(ch_, ch_[1:])]
 for sy in _SYMS:
+    CUR_DEV = None
     if sy["kind"] not in ("fuse", "tap") or not sy.get("attach") or not _segs_all: continue
     if sy["kind"] == "fuse" and any(math.dist(F(sy["attach"]), q) < 1 for q in FUSE_DONE): continue
     if _COV and any(_in_poly(sy["attach"], c_) for c_ in _COV): continue
@@ -1105,6 +1181,7 @@ for sy in _SYMS:
 
 CHEVRONS_G = globals().setdefault("CHEVRONS_G", [])    # ">>" elbows: LBEs placed after the end sweep (build tail)
 for sy in _SYMS:
+    CUR_DEV = None
     if sy["kind"] != "chevron" or (_COV and any(_in_poly(sy["c"], c_) for c_ in _COV)) or not _in_cloud(sy["c"]): continue
     q_ = F(sy["c"])
     mv = min(BLOCK_MOVES, key=lambda m: math.dist(m[0], q_), default=None)
@@ -1113,6 +1190,7 @@ for sy in _SYMS:
 # ---- taps (a slash across a branch on the map): Ash's TAP at the branch's junction end, turned along the branch.
 # TAP came in with the pasted Ash drawing (not in the template), so it is inserted by name at Ash's scale (40)
 for tp in INV.get("taps", []):
+    CUR_DEV = None
     q0 = F(tp["c_ref"]); best = None
     for ci, ch in enumerate(CHg):
         if ci in dropg or len(ch) < 2: continue
@@ -1218,6 +1296,12 @@ for ci, ch in enumerate(CHg):
     if has_hop: pl_hopped(ch, lt, LY, _HOPS_G, others)        # (its vertex tidying shifts runs: only where a hop is)
     else: pl(ch, lt, layer=LY)
     if len(cr) > n_before and any("bulge" in p_ for p_ in cr[-1]["points"]): PSTAT["hops drawn"] += sum("bulge" in p_ for p_ in cr[-1]["points"])
+    _lk_ = m_.get("lk") or [None, None]; _e0, _e1 = P(*ch[0]), P(*ch[-1])       # the map links ride on the drawn run
+    for _d in cr[n_before:]:
+        if _d["type"] != "polyline" or not _d["points"]: continue
+        _m = lambda v: _lk_[0] if math.dist((v["x"], v["y"]), (_e0["x"], _e0["y"])) < 1.0 else (
+            _lk_[1] if math.dist((v["x"], v["y"]), (_e1["x"], _e1["y"])) < 1.0 else None)
+        _d["_lk"] = [_m(_d["points"][0]), _m(_d["points"][-1])]
     PSTAT["cables"] += 1
 
 # ---- streets from the map (clipped to the cloud, doubled strokes removed), names from the reader

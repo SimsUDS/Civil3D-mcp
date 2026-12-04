@@ -21,6 +21,8 @@ DRAW_LAWRENCE = True
 
 cr, copies, edits = [], [], []
 INSERTS = []                         # every block placed: (name, x, y, rot, mirror, dyn) -- for the terminal sweep
+DEV_OF = {}                          # INSERTS index -> the map device it belongs to (page_part CUR_DEV), for the links
+CUR_DEV = None
 
 def T(x, y):                        # PDF point -> local feet
     return ((x - PX0) * S, -(y - PY0) * S)
@@ -279,6 +281,7 @@ def ins(name, x, y, rot=0.0, layer=SL, attrs=None, dyn=None, mirror=False):
     copies.append({"id": cid, "handles": [h], "dx": round(t["x"] - s["position"]["x"], 4), "dy": round(t["y"] - s["position"]["y"], 4)})
     if mirror: copies[-1]["mirrorX"] = t["x"]
     INSERTS.append((name, x, y, rot, mirror, dyn or {}))
+    if globals().get("CUR_DEV"): DEV_OF[len(INSERTS) - 1] = CUR_DEV
     if attrs and attrs.get("POLE_NUMBER"): POLES_ON_SWITCH.add(attrs["POLE_NUMBER"])   # shown by the PS/PD circle
     e = {"ref": f"{cid}:{h}"}
     if rot: e["rotationDeg"] = round(rot % 360, 4)
@@ -705,6 +708,8 @@ def _shift_owner(t, off, terms, towner, touched, d, lim=2.5):
     for k in mine: terms[k] = (terms[k][0] + off[0], terms[k][1] + off[1])
     JOG_SAVED.append((INSERTS[ii][0], round(off[0] + off[1], 2), len(riders)))
     return True
+import collections as _col_lk
+LINK_STAT = _col_lk.Counter()
 def sweep_ends(maxd=25.0, tol=0.3):
     o0 = P(0, 0)
     C = [d for d in cr if d["type"] == "polyline" and d["layer"].startswith("CIRCUIT")]
@@ -732,16 +737,52 @@ def sweep_ends(maxd=25.0, tol=0.3):
     # never lands on a gear switch's way or a junction leg (v18: CIRCUIT-7's loose OH end was pulled onto way 1)
     _occ = [(x, y) for nm_, x, y, *_r in INSERTS if nm_ in ("SGL_TRAN_FUSED", "SGL_CAP", "SGL_TRAN", "SGL_LBE")]
     _gear = lambda ti: INSERTS[towner[ti]][0].startswith("SGL_JBAR_") or "W_RA" in INSERTS[towner[ti]][0]
+    # the map's links (page_part, read before anything moved): an end the map draws to a device may land only on that
+    # device's terminals (the same way of a switch), from further off; an end the map joins to another run never lands
+    # on equipment; an end the map leaves free only closes a small gap. Ends with no link keep the distance rules.
+    _named = set(DEV_OF.values())
+    _dot_own = {}
+    for ii, (nm_, x, y, *_r) in enumerate(INSERTS):
+        if nm_ in ("SGL_TRAN_BP", "SGL_SUB_SOURCE"): _dot_own[(round(x, 3), round(y, 3))] = ii
+    def _way_no(ti):                                  # order of this terminal among its owner's terminals
+        return [k_ for k_, o in enumerate(towner) if o == towner[ti]].index(ti)
+    _STRICT = ("way", "switch", "tran", "pole", "sub", "run")
+    def _allowed(ti, lk, g):
+        if lk is None or lk["kind"] not in _STRICT or (lk["kind"] != "run" and lk.get("dev") not in _named):
+            return g < maxd                            # no link, or its device was never drawn: distance rules
+        kd, dv = lk["kind"], lk.get("dev"); own = towner[ti]; nm_ = INSERTS[own][0]
+        if kd in ("way", "switch"):
+            if DEV_OF.get(own) != dv: return False
+            if kd == "way" and lk.get("way") is not None and ("W_RA" in nm_) and _way_no(ti) != lk["way"]: return False
+            return g < 60.0
+        if kd == "tran": return DEV_OF.get(own) == dv and g < 40.0
+        if kd == "pole":                               # anything at that pole (its line fuse, switch), not another pole
+            return not (nm_ == "SGL_PO_WD_JO_IN" and DEV_OF.get(own) not in (dv, None)) and not _gear(ti) and g < maxd
+        return False                                   # tip / tail / box / fuse / run / sub: not a block terminal
+    def _dot_ok(c, lk, g):
+        if lk is None or lk["kind"] not in _STRICT or (lk["kind"] != "run" and lk.get("dev") not in _named):
+            return g < (40 if c[2] == 5.0 else maxd)
+        own = _dot_own.get((round(c[0], 3), round(c[1], 3)))
+        if lk["kind"] == "sub": return c[2] == 5.0 and g < 60.0
+        if lk["kind"] == "tran": return own is not None and DEV_OF.get(own) == lk["dev"] and g < 40.0
+        return False
     for d, k, q in loose:
         if (id(d), k) in inbox: continue
         _oh = "OH" in str(d.get("linetype", ""))
+        lk = (d.get("_lk") or [None, None])[0 if k == 0 else 1]
         for ti, t in enumerate(terms):
             if any(math.dist(t, o_) < tol for o_ in _occ): continue
             if _oh and _gear(ti): continue
-            if math.dist(q, t) < maxd: cand.append((math.dist(q, t), id(d), k, d, t))
+            g = math.dist(q, t)
+            if g < 60.0:
+                if _allowed(ti, lk, g): cand.append((g, id(d), k, d, t))
+                elif g < maxd: LINK_STAT[f"sweep moves refused ({lk['kind'] if lk else '-'})"] += 1
         for cx_, cy_, rr in dots:
-            g = math.dist(q, (cx_, cy_)); reach = 40 if rr == 5.0 else maxd     # a feeder may stop well short of its sub
-            if 0 < g < reach + rr:
+            g = math.dist(q, (cx_, cy_))
+            if 0 < g < 60 + rr:
+                if not _dot_ok((cx_, cy_, rr), lk, g - rr):
+                    if g - rr < maxd: LINK_STAT[f"sweep moves refused ({lk['kind'] if lk else '-'})"] += 1
+                    continue
                 t = (cx_ + (q[0] - cx_) * rr / g, cy_ + (q[1] - cy_) * rr / g)
                 cand.append((g - rr, id(d), k, d, t))
     used_t, used_e, moved = set(), set(), []
@@ -808,6 +849,10 @@ def sweep_ends(maxd=25.0, tol=0.3):
         if best:
             e = d["points"][k]; e["x"], e["y"] = round(o0["x"] + best[1][0], 4), round(o0["y"] + best[1][1], 4)
             joined += 1; moved.append((round(q[0]), round(q[1]), round(best[0], 1)))
+    for d, k, q in loose:
+        _l3 = (d.get("_lk") or [None, None])[0 if k == 0 else 1]
+        LINK_STAT[f"loose ends linked {_l3['kind'] if _l3 else 'none'}"] += 1
+    print("links at the end sweep:", dict(LINK_STAT))
     print(f"end sweep: {len(loose)} loose ends, {len(moved) - joined} pulled onto equipment, {joined} joined to a run ahead; "
           f"jogs avoided by sliding the block: {JOG_SAVED}")
     return moved
@@ -1489,6 +1534,7 @@ if TXT_SRC in TPL and TPL[TXT_SRC].get("style") == "Standard":
         if d.get("colorIndex") is not None: e["colorIndex"] = d["colorIndex"]
         edits.append(e)
     cr = keep
+for _d in cr: _d.pop("_lk", None)
 job = {"version": 1, "creates": cr, "copies": copies, "edits": edits, "erase": erase}
 json.dump(job, open(sys.argv[1], "w"), indent=1)
 xs = [p["x"] for c in cr if "points" in c for p in c["points"]]; ys = [p["y"] for c in cr if "points" in c for p in c["points"]]
