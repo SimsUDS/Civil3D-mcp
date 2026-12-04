@@ -20,7 +20,7 @@ HARD_SPOTS = ["BS4066", "GS4801", "GS4800", "J496", "J573", "V5092205", "GS2812"
 
 def load(p):
     q = json.load(open(p))
-    return q.get("entities") or q["result"]["entities"]
+    return q["entities"] if "entities" in q else q["result"]["entities"]        # an empty base query is valid
 
 
 def shape_faults(E):

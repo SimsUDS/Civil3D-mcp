@@ -21,6 +21,7 @@ DRAW_LAWRENCE = True
 
 cr, copies, edits = [], [], []
 INSERTS = []                         # every block placed: (name, x, y, rot, mirror, dyn) -- for the terminal sweep
+INS_COPY = []                        # INSERTS index -> its copies index (None: drawn as a create, e.g. TAP)
 DEV_OF = {}                          # INSERTS index -> the map device it belongs to (page_part CUR_DEV), for the links
 CUR_DEV = None
 
@@ -280,7 +281,7 @@ def ins(name, x, y, rot=0.0, layer=SL, attrs=None, dyn=None, mirror=False):
     cid = f"b{len(copies)}"; t = P(x, y)
     copies.append({"id": cid, "handles": [h], "dx": round(t["x"] - s["position"]["x"], 4), "dy": round(t["y"] - s["position"]["y"], 4)})
     if mirror: copies[-1]["mirrorX"] = t["x"]
-    INSERTS.append((name, x, y, rot, mirror, dyn or {}))
+    INSERTS.append((name, x, y, rot, mirror, dyn or {})); INS_COPY.append(len(copies) - 1)
     if globals().get("CUR_DEV"): DEV_OF[len(INSERTS) - 1] = CUR_DEV
     if attrs and attrs.get("POLE_NUMBER"): POLES_ON_SWITCH.add(attrs["POLE_NUMBER"])   # shown by the PS/PD circle
     e = {"ref": f"{cid}:{h}"}
@@ -703,7 +704,8 @@ def _shift_owner(t, off, terms, towner, touched, d, lim=2.5):
     if any(touched(terms[k], d) for k in mine if terms[k] != t): return False
     riders = [jj for jj, r in enumerate(INSERTS) if jj != ii and any(math.dist(r[1:3], terms[k]) < 0.3 for k in mine)]
     for jj in [ii] + riders:
-        copies[jj]["dx"] = round(copies[jj]["dx"] + off[0], 4); copies[jj]["dy"] = round(copies[jj]["dy"] + off[1], 4)
+        _c = INS_COPY[jj] if jj < len(INS_COPY) else None
+        if _c is not None: copies[_c]["dx"] = round(copies[_c]["dx"] + off[0], 4); copies[_c]["dy"] = round(copies[_c]["dy"] + off[1], 4)
         r = INSERTS[jj]; INSERTS[jj] = (r[0], r[1] + off[0], r[2] + off[1], r[3], r[4], r[5])
     for k in mine: terms[k] = (terms[k][0] + off[0], terms[k][1] + off[1])
     JOG_SAVED.append((INSERTS[ii][0], round(off[0] + off[1], 2), len(riders)))
@@ -926,7 +928,8 @@ def stub_potheads(reach=30.0, tol=0.3):
 # conductor point within 8 ft. Structure boxes the same: a small SGL_BOX with no cable through it slides onto the
 # nearest cable within 20 ft (X5745268, X5194396, M5091494, X5177783), its number moving with it.
 def _move_insert(i, dx, dy):
-    copies[i]["dx"] = round(copies[i]["dx"] + dx, 4); copies[i]["dy"] = round(copies[i]["dy"] + dy, 4)
+    _c = INS_COPY[i] if i < len(INS_COPY) else None
+    if _c is not None: copies[_c]["dx"] = round(copies[_c]["dx"] + dx, 4); copies[_c]["dy"] = round(copies[_c]["dy"] + dy, 4)
     r = INSERTS[i]; INSERTS[i] = (r[0], r[1] + dx, r[2] + dy, r[3], r[4], r[5])
 WIDENED = []
 def snap_equipment():

@@ -1001,7 +1001,7 @@ for _i, (tail, tp, ang, labs) in enumerate(PH_G):
     for _k, r_ in enumerate(INSERTS):
         if r_[0] in ("SGL_PH", "SGL_PH_FUSED") and math.dist(r_[1:3], tail) < 0.01:
             INSERTS[_k] = (r_[0], r_[1] + dx_, r_[2], *r_[3:])
-            copies[_k]["dx"] = round(copies[_k]["dx"] + dx_, 4)
+            if INS_COPY[_k] is not None: copies[INS_COPY[_k]]["dx"] = round(copies[INS_COPY[_k]]["dx"] + dx_, 4)
             break
     PH_G[_i] = ((tail[0] + dx_, tail[1]), (tp[0] + dx_, tp[1]), ang, labs); PSTAT["potheads moved with their way"] += 1
     for _ch in CHg:                                   # the overhead leaving its tail comes along
@@ -1418,7 +1418,7 @@ for tp in INV.get("taps", []):
     if any(nm_ == "TAP" and math.dist((x, y), e_) < 8 for nm_, x, y, *_r in INSERTS): continue
     rot = math.degrees(math.atan2(nb_[1] - e_[1], nb_[0] - e_[0])) % 360
     cr.append({"type": "insert", "blockName": "TAP", "layer": SL, "position": P(*e_), "rotationDeg": round(rot, 4), "scale": 40})
-    INSERTS.append(("TAP", e_[0], e_[1], rot, False, {})); PSTAT["taps"] += 1
+    INSERTS.append(("TAP", e_[0], e_[1], rot, False, {})); INS_COPY.append(None); PSTAT["taps"] += 1
 
 # ---- cables: linetype from the stroke pattern; solid runs with neutral ring markers are OH3PHwN (Ash Richman)
 # Hops at EVERY crossing of two runs (Ash: 157 hops, only 4 plain crossings). The more horizontal run takes the hop;
