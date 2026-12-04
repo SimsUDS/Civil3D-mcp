@@ -294,7 +294,19 @@ _cs = [(a, b) for ci, ch in enumerate(CHg) if ci not in dropg for a, b in zip(ch
 PH_G = []
 for h in INV["potheads"]:
     P3 = [F(p) for p in h["pts_ref"]]; cen = (sum(p[0] for p in P3) / 3, sum(p[1] for p in P3) / 3)
-    a, b = min(_cs, key=lambda sg: math.dist(cen, nearest_on(cen, *sg)))
+    # the triangle says which way it points: the apex is opposite the odd side. Only a cable along that axis can carry
+    # it (GS4801's 1748173E sat where the sub cable passes way 2's riser and was laid along the sub cable, sideways)
+    _sd = [math.dist(P3[(i + 1) % 3], P3[(i + 2) % 3]) for i in range(3)]          # side opposite vertex i
+    _odd = max(range(3), key=lambda i: abs(_sd[i] - (sum(_sd) - _sd[i]) / 2))
+    _cand = _cs
+    if abs(_sd[_odd] - (sum(_sd) - _sd[_odd]) / 2) > 0.1 * max(_sd):
+        _bm = ((P3[(_odd + 1) % 3][0] + P3[(_odd + 2) % 3][0]) / 2, (P3[(_odd + 1) % 3][1] + P3[(_odd + 2) % 3][1]) / 2)
+        _ax = math.atan2(P3[_odd][1] - _bm[1], P3[_odd][0] - _bm[0])
+        _par = [sg for sg in _cs if abs(math.cos(math.atan2(sg[1][1] - sg[0][1], sg[1][0] - sg[0][0]) - _ax)) > 0.98
+                and math.dist(P3[_odd], nearest_on(P3[_odd], *sg)) < 4.0]      # the apex touches its cable
+        if _par: _cand = _par; cen = P3[_odd]
+        elif _cs: PSTAT["potheads with no cable along their axis"] += 1
+    a, b = min(_cand, key=lambda sg: math.dist(cen, nearest_on(cen, *sg)))
     L = math.dist(a, b); ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
     pr = [p[0] * ux + p[1] * uy for p in P3]
     k = max(range(3), key=lambda i: abs(pr[i] - (sum(pr) - pr[i]) / 2))
@@ -324,6 +336,22 @@ for tail, tp, _a, _l in PH_G:
         else: first, second = ch[:kl + 1] + [tail], [tp] + ch[kt + 1:]
         CHg[ci] = first; CHg.append(second); META.append(dict(META[ci])); PSTAT["runs split at a pothead"] += 1
         break
+# a run that reaches a pothead's tip and carries on (not through the tail) ends at the tip; what lay beyond is dropped
+# when it only retraces other runs (GS4801 way 2: the trace ran on into half of the sub cable's hop arc), otherwise
+# it becomes a run of its own
+for tail, tp, _a, _l in PH_G:
+    for ci in range(len(CHg)):
+        ch = CHg[ci]
+        if ci in dropg or len(ch) < 3: continue
+        kk = next((k for k in range(1, len(ch) - 1) if math.dist(ch[k], tp) < 0.5), None)
+        if kk is None: continue
+        A_, B_ = ch[:kk + 1], ch[kk:]                     # the two sides, both ending / starting at the tip
+        if any(math.dist(tail, nearest_on(tail, u_, v_)) < 2.0 for s_ in (A_, B_) for u_, v_ in zip(s_, s_[1:])): continue
+        oth = [(u_, v_) for cj, cg in enumerate(CHg) if cj != ci and cj not in dropg for u_, v_ in zip(cg, cg[1:])]
+        rt = lambda s_: all(any(math.dist(p, nearest_on(p, u_, v_)) < 3.0 for u_, v_ in oth) for p in s_ if math.dist(p, tp) > 0.5)
+        if rt(B_): CHg[ci] = A_; PSTAT["run tails past a pothead tip dropped"] += 1
+        elif rt(A_): CHg[ci] = B_; PSTAT["run tails past a pothead tip dropped"] += 1
+        else: CHg[ci] = A_; CHg.append(B_); META.append(dict(META[ci])); PSTAT["runs split at a pothead tip"] += 1
 for ch in CHg:                                       # cable ends that stop short of / run past a pothead
     for end in (0, -1):
         if not PH_G: break
@@ -682,6 +710,26 @@ for sw in INV["switches"]:
     PSTAT["internal vault cables"] += len(keep)
     PSTAT["switches"] += 1
 CH = _CH_save
+
+# a pothead hanging straight under a way (GS4801 way 2's riser 1748173E) follows the way's column sideways when the
+# switch is set to its drawn way spacing, as the fuses do; its cable came across with the way
+for _i, (tail, tp, ang, labs) in enumerate(PH_G):
+    col_ = [wc for wc in WAY_COLS if abs(wc[1][0] - tp[0]) < 4.0 and abs(wc[0][0] - tp[0]) < 4.0
+            and 0 < wc[1][1] - tp[1] < wc[2] and abs(math.sin(math.radians(ang))) > 0.9]
+    if not col_: continue
+    w0_, t0_, _dpth = min(col_, key=lambda wc: abs(wc[0][0] - tp[0]))
+    if abs(tp[0] + t0_[0] - w0_[0] - t0_[0]) > 1.0: continue           # only a pothead on the way's own line
+    dx_ = t0_[0] - tp[0]                                                # ... and exactly on it
+    if abs(dx_) < 0.05: continue
+    for _k, r_ in enumerate(INSERTS):
+        if r_[0] in ("SGL_PH", "SGL_PH_FUSED") and math.dist(r_[1:3], tail) < 0.01:
+            INSERTS[_k] = (r_[0], r_[1] + dx_, r_[2], *r_[3:])
+            copies[_k]["dx"] = round(copies[_k]["dx"] + dx_, 4)
+            break
+    PH_G[_i] = ((tail[0] + dx_, tail[1]), (tp[0] + dx_, tp[1]), ang, labs); PSTAT["potheads moved with their way"] += 1
+    for _ch in CHg:                                   # the overhead leaving its tail comes along
+        for _e in (0, -1):
+            if len(_ch) > 1 and math.dist(_ch[_e], tail) < 1.5: _ch[_e] = (tail[0] + dx_, tail[1])
 
 # ---- structure boxes (V / M / X) on the line, number on the side the map shows
 for bx in INV["boxes"]:

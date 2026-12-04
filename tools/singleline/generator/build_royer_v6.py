@@ -177,8 +177,19 @@ def n_hits(rect, segs, rects, host=None):
         if host and math.dist(u, host[0]) + math.dist(v, host[1]) < 0.05: continue
         if _inside(u, rect) or _inside(v, rect) or any(_seg_x(u, v, a, b) for a, b in zip(rect, rect[1:] + rect[:1])): n += 1
     for r in rects:
-        if any(_inside(p, rect) for p in r) or any(_inside(p, r) for p in rect): n += 1
+        if _quads_overlap(r, rect): n += 1
     return n
+
+def _quads_overlap(r1, r2, eps=0.01):
+    """Two convex outlines overlap by more than eps (separating axes). The corner-inside test missed two labels of
+    one width set exactly on top of each other (1748173E / 1748175E): every corner sits on the other's edge."""
+    for poly in (r1, r2):
+        for a, b in zip(poly, poly[1:] + poly[:1]):
+            nx, ny = a[1] - b[1], b[0] - a[0]; L = math.hypot(nx, ny)
+            if L < 1e-9: continue
+            p1 = [(p[0] * nx + p[1] * ny) / L for p in r1]; p2 = [(p[0] * nx + p[1] * ny) / L for p in r2]
+            if min(max(p1), max(p2)) - max(min(p1), min(p2)) <= eps: return False
+    return True
 
 def offset(pts, d):
     """Offset an open polyline by d (positive = left of travel), mitred."""
@@ -937,6 +948,56 @@ _deb = [d for d in cr if d["type"] == "polyline" and d["layer"].startswith("CIRC
         and sum(math.dist((a["x"], a["y"]), (b["x"], b["y"])) for a, b in zip(d["points"], d["points"][1:])) < 0.5]
 for d in _deb: cr.remove(d)
 print(f"debris removed: {len(_deb)}")
+
+# ---- an overhead run left with a loose end belongs to what it was drawn to reach: a pothead whose OH side is free
+# (within 40 ft of where the run passes), or else a corner pole of another overhead run it passes within 6 ft of. The
+# run is cut back to that point and joined there, square to the run; the part cut off must carry nothing (GS4801:
+# the other sheet's OH from riser 1748173E ended loose inside the vault and ran down beside page 1's riser OH)
+def oh_ends_to_potheads(end_reach=110.0, ph_reach=40.0, corner_reach=6.0, tol=0.3):
+    o0 = P(0, 0); terms, _dots = _terms(); n = 0
+    C = [d for d in cr if d["type"] == "polyline" and d["layer"].startswith("CIRCUIT") and len(d["points"]) >= 2]
+    pts_of = lambda d: [(v["x"] - o0["x"], v["y"] - o0["y"]) for v in d["points"]]
+    is_oh = lambda d: str(d.get("linetype", "")).startswith("SGL-OH")
+    def touches(p, skip):
+        return any(_segdist(p, a, b) < tol for e in C if e is not skip for a, b in zip(pts_of(e), pts_of(e)[1:]))             or any(math.dist(p, t) < tol for t in terms)
+    tails = [(x, y) for name, x, y, rot, mir, dyn in INSERTS if name in ("SGL_PH", "SGL_PH_FUSED")]
+    for d in C:
+        if not is_oh(d): continue
+        for end in (0, -1):
+            P_ = pts_of(d)
+            if len(P_) < 2 or touches(P_[end], d): continue
+            Q = P_ if end == 0 else P_[::-1]
+            tg = [(t, ph_reach) for t in tails if not touches(t, None)]
+            for e in C:
+                if e is d or not is_oh(e): continue
+                E_ = pts_of(e)
+                for i in range(1, len(E_) - 1):
+                    u = (E_[i][0] - E_[i - 1][0], E_[i][1] - E_[i - 1][1]); w = (E_[i + 1][0] - E_[i][0], E_[i + 1][1] - E_[i][1])
+                    lu, lw = math.hypot(*u), math.hypot(*w)
+                    if lu > 1 and lw > 1 and (u[0] * w[0] + u[1] * w[1]) / lu / lw < 0.87: tg.append((E_[i], corner_reach))
+            best = None
+            for t, reach in tg:
+                if math.dist(Q[0], t) > end_reach: continue
+                k, q = min(((k, nearest_on(t, Q[k], Q[k + 1])) for k in range(len(Q) - 1)), key=lambda z: math.dist(t, z[1]))
+                if math.dist(t, q) > reach or math.dist(q, Q[-1]) < 1.0: continue
+                cut = Q[:k + 1] + [q]                     # the spur that goes: nothing else may hang off it
+                if any(e is not d and any(_segdist(p, a, b) < tol for a, b in zip(cut, cut[1:]))
+                       for e in C for p in (pts_of(e)[0], pts_of(e)[-1])): continue
+                if any(_segdist(tm, a, b) < tol for tm in terms for a, b in zip(cut, cut[1:])): continue
+                if best is None or math.dist(t, q) < best[0]: best = (math.dist(t, q), t, k, q, reach)
+            if not best: continue
+            _dq, t, k, q, reach = best
+            V = d["points"] if end == 0 else d["points"][::-1]
+            if any(v.get("bulge") for v in V[:k + 1]): continue          # never cut through a hop
+            mk = lambda p: {"x": round(p[0] + o0["x"], 4), "y": round(p[1] + o0["y"], 4)}
+            head_ = [mk(t)] if reach == corner_reach else [mk(t)] + ([mk(q)] if math.dist(t, q) > tol else [])
+            new = head_ + [dict(v) for v in V[k + 1:]]
+            if end == -1:
+                if any(v.get("bulge") for v in new): continue
+                new = new[::-1]
+            d["points"] = new; n += 1
+    print(f"loose overhead ends joined to a pothead / corner pole: {n}")
+oh_ends_to_potheads()
 stub_potheads()     # after the sweep: stub only what is still floating, against the final geometry
 
 # ---- elbows (SGL_LBE) at the map's ">>" chevrons, wherever a cable enters equipment: structure boxes, PME / JBAR
@@ -1022,6 +1083,28 @@ def vault_detours(clear=2.0):
             d["points"] = pts
     print(f"cables routed round vaults they only pass: {n}")
 vault_detours()
+
+# ---- a cable never doubles back on itself: A -> B -> C where C lies back on A-B (it turns straight back over its
+# own track) loses the overshoot B, unless something hangs on B (another cable's end, a block terminal) or a hop arc
+# starts there (V5092205's 350 CLP ran 4.9 ft past its corner and back).
+def trim_foldbacks(tol=0.3):
+    o0 = P(0, 0); terms, _d = _terms(); n = 0
+    C = [d for d in cr if d["type"] == "polyline" and d["layer"].startswith("CIRCUIT")]
+    ends = [(v["x"] - o0["x"], v["y"] - o0["y"]) for d in C if d["points"] for v in (d["points"][0], d["points"][-1])]
+    for d in C:
+        changed = True
+        while changed:
+            changed = False; V = d["points"]
+            for i in range(1, len(V) - 1):
+                if V[i - 1].get("bulge") or V[i].get("bulge"): continue
+                A, B, Cc = ((V[j]["x"] - o0["x"], V[j]["y"] - o0["y"]) for j in (i - 1, i, i + 1))
+                u = (B[0] - A[0], B[1] - A[1]); w = (Cc[0] - B[0], Cc[1] - B[1]); lu, lw = math.hypot(*u), math.hypot(*w)
+                if lu < 0.05 or lw < 0.05 or (u[0] * w[0] + u[1] * w[1]) / lu / lw > -0.95: continue
+                if lw > lu + tol: continue                              # C is not back on A-B
+                if any(math.dist(B, e) < tol for e in ends) or any(math.dist(B, t) < tol for t in terms): continue
+                del V[i]; n += 1; changed = True; break
+    print(f"fold-backs trimmed: {n}")
+trim_foldbacks()
 # ---- short UG zig-zags squared: a map hop traced as arc pieces (not read as a hop) leaves short slanted chords and
 # hops on a slant (GS2812 ways 2/4, GS4856 way 1, BS3970 R). Kevin: conduits run square; Ash's diagonals are long OH
 # runs along streets. A slanted UG piece under 25 ft becomes an L (turning off the run before it, so the run stays
