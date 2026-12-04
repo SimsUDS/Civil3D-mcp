@@ -306,8 +306,12 @@ def _link_end(ci, p):
         if best is None or d < best[0]: best = (d, rec)
     for s in INV["switches"]:
         if _in_r(p, F(s["c_ref"]), s["w"], s["h"], 4.5):
-            k = min(range(len(s["way_ref"])), key=lambda k: abs(F(s["way_ref"][k])[0] - p[0]) + 0.2 * abs(F(s["way_ref"][k])[1] - p[1])) if s.get("way_ref") else None
-            take(0.0, {"kind": "way", "dev": s["name"], "way": k})
+            W_ = [F(w) for w in s.get("way_ref", [])]
+            k = min(range(len(W_)), key=lambda k: abs(W_[k][0] - p[0])) if W_ else None
+            sp_ = min((abs(W_[i + 1][0] - W_[i][0]) for i in range(len(W_) - 1)), default=0)
+            if k is not None and sp_ > 0 and abs(W_[k][0] - p[0]) <= 0.3 * sp_:     # clearly in that way's column
+                take(0.0, {"kind": "way", "dev": s["name"], "way": k})
+            else: take(0.0, {"kind": "switch", "dev": s["name"]})            # between ways: the pairing decides
     for j, h in enumerate(INV["potheads"]):
         P3 = [F(q) for q in h["pts_ref"]]
         sd = [math.dist(P3[(i + 1) % 3], P3[(i + 2) % 3]) for i in range(3)]
@@ -711,7 +715,23 @@ for sw in INV["switches"]:
     free = [k for k in range(sw["ways"]) if k not in ties]
     n_drops0 = len(DROPS)
     wpr = [F(w) for w in sw["way_ref"]]
-    prs = sorted((math.dist(wpr[k], CHg[ci][end]) if k < len(wpr) else 1e9, k, ci, end) for xq, ci, end in hits for k in free)
+    # the map's links first (read before anything moved): an end drawn to way k of this switch takes way k; an end
+    # drawn to another device (another switch, a pad, a pole, a pothead, a box) is not this switch's cable at all
+    def _lk_of(ci, end):
+        l_ = (META[ci].get("lk") or [None, None])[0 if end == 0 else 1] if ci < len(META) else None
+        return l_
+    def _pair_ok(k, ci, end):
+        l_ = _lk_of(ci, end)
+        if not l_ or l_["kind"] in ("free", "run"): return True
+        if l_["kind"] in ("way", "switch") and l_.get("dev") == sw["name"]:
+            return l_["kind"] == "switch" or l_.get("way") in (None, k) or l_["way"] in ties
+        PSTAT["switch hits skipped (map links them elsewhere)"] += 1; return False
+    def _pinned(k, ci, end):
+        l_ = _lk_of(ci, end)
+        return bool(l_ and l_["kind"] == "way" and l_.get("dev") == sw["name"] and l_.get("way") == k)
+    prs = sorted((math.dist(wpr[k], CHg[ci][end]) if k < len(wpr) else 1e9, k, ci, end) for xq, ci, end in hits for k in free
+                 if _pair_ok(k, ci, end))
+    prs = [x for x in prs if _pinned(x[1], x[2], x[3])] + [x for x in prs if not _pinned(x[1], x[2], x[3])]
     used_k, used_e = set(), set()
     # a way whose only "cable" is the short lead down to its own fuse (GS4801 way 1 on the map): the lead is the fuse,
     # not a cable - it is dropped and the fuse goes on the way's terminal below
@@ -725,7 +745,8 @@ for sw in INV["switches"]:
                 dropg.add(ci); PSTAT["fuse leads dropped (fuse on the way)"] += 1
     prs = [x for x in prs if x[2] not in dropg]
     for _d, k, ci, end in prs:
-        if k in used_k or (ci, end) in used_e or _d > 25: continue
+        if k in used_k or (ci, end) in used_e or _d > (60 if _pinned(k, ci, end) else 25): continue
+        if _pinned(k, ci, end): PSTAT["way cables placed by their map link"] += 1
         used_k.add(k); used_e.add((ci, end)); drop_to(ci, end, terms[k])
     SW_TERMS[sw["name"]] = (list(terms), set(used_k) | {k for k in ties})
     for k, sy in _way_fuses(sw["way_ref"]).items():   # a fuse under a way with no cable: TRAN_FUSED r270 on it
