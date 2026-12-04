@@ -1,0 +1,50 @@
+[
+ {
+  "kind": "vault-exit",
+  "at": [
+   25131.4,
+   15582.9
+  ],
+  "why": "BS0184 (SGL_SW_3W, LTR-UP): its T terminal points up by design (Ash V5091496)"
+ },
+ {
+  "kind": "vault-exit",
+  "at": [
+   25136.2,
+   15582.9
+  ],
+  "why": "BS0184 (SGL_SW_3W): T terminal up, as Ash"
+ },
+ {
+  "kind": "vault-exit",
+  "at": [
+   24792.1,
+   15440.4
+  ],
+  "why": "BS6094 (SGL_BURD_SW_FUSED): side terminals; the cable leaves sideways as in Ash V5091492"
+ },
+ {
+  "kind": "loose-end",
+  "at": [
+   24578.1,
+   15504.0
+  ],
+  "why": "open on the PDF itself (Lawrence)"
+ },
+ {
+  "kind": "loose-end",
+  "at": [
+   25216.2,
+   15239.1
+  ],
+  "why": "open on the PDF itself (capbank 0006161, Lawrence)"
+ },
+ {
+  "kind": "vault-exit",
+  "at": [
+   23900.3,
+   14814.7
+  ],
+  "why": "GS4613 way 2 runs up out of its vault's top to the run going north; correct (Kevin, 2026-12-01)"
+ }
+]
