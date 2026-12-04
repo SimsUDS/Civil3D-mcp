@@ -1317,19 +1317,34 @@ erase = [e["handle"] for e in json.load(open(sys.argv[2]))["entities"]] if len(s
 # every sheet is merged, each crossing of two runs that has no hop yet gets one on the more horizontal run, bulging up
 # (horizontal) or left (vertical), chord HOP, never within 4 ft of a run end
 def _global_hops():
+    """Hops on the finished geometry. Every existing hop (the map's, the page pass's) is laid flat first, remembering
+    which run carries it; then every crossing of two runs gets a hop on the more horizontal run (or on the run that
+    carried a hop there). Crossings closer together than one hop merge into one wide hop over all of them, about 2 ft
+    high (bulge 4 / chord), as Ash draws GS2812's feed over the adjacent way cables (9.2 ft chord, bulge 0.43)."""
     runs = [d for d in cr if d["type"] == "polyline" and d.get("layer", "").startswith("CIRCUIT")]
+    held = collections.defaultdict(list)                 # run -> centres of the hops it carried
+    for ri, d in enumerate(runs):
+        P_ = d["points"]
+        if not any(v.get("bulge") for v in P_[:-1]): continue
+        out, drop = [], set()
+        for k, v in enumerate(P_):
+            if v.get("bulge") and k + 1 < len(P_):
+                a_, b_ = (v["x"], v["y"]), (P_[k + 1]["x"], P_[k + 1]["y"])
+                held[ri].append(((a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2))
+                if 0 < k: drop.add(k)
+                if k + 1 < len(P_) - 1: drop.add(k + 1)
+        d["points"] = [{"x": v["x"], "y": v["y"]} for k, v in enumerate(P_) if k not in drop]
     segs = []
     for ri, d in enumerate(runs):
         P_ = d["points"]
         for k in range(len(P_) - 1):
-            if P_[k].get("bulge"): continue
             a, b = (P_[k]["x"], P_[k]["y"]), (P_[k + 1]["x"], P_[k + 1]["y"])
-            if math.dist(a, b) > HOP + 2: segs.append((ri, k, a, b))
+            if math.dist(a, b) > 1.0: segs.append((ri, k, a, b))
     grid = collections.defaultdict(list)
     for si, (ri, k, a, b) in enumerate(segs):
         for gx in range(int(min(a[0], b[0]) // 60), int(max(a[0], b[0]) // 60) + 1):
             for gy in range(int(min(a[1], b[1]) // 60), int(max(a[1], b[1]) // 60) + 1): grid[(gx, gy)].append(si)
-    adds = collections.defaultdict(list); seen = set()
+    adds = collections.defaultdict(list); seen = set(); used_held = set()
     for cell in grid.values():
         for x_ in range(len(cell)):
             for y_ in range(x_ + 1, len(cell)):
@@ -1347,25 +1362,41 @@ def _global_hops():
                 ends = [(runs[r]["points"][e]["x"], runs[r]["points"][e]["y"]) for r in (ri, rj) for e in (0, -1)]
                 if min(math.dist(x, e) for e in ends) < 4: continue
                 hi = abs(b[0] - a[0]) / math.dist(a, b) >= abs(d2[0] - c[0]) / math.dist(c, d2)
+                hk = [(r, n_) for r in (ri, rj) for n_, h in enumerate(held[r]) if math.dist(h, x) < 2.0]
+                if hk: hi = hk[0][0] == ri; used_held.update(hk)       # the run that carried a hop here keeps it
                 r_, k_, p, q = (ri, ki, a, b) if hi else (rj, kj, c, d2)
-                L = math.dist(p, q); t = math.dist(p, x)
-                if t < HOP / 2 + 0.5 or t > L - HOP / 2 - 0.5: continue
-                adds[(r_, k_)].append(t)
-    n = 0
+                adds[(r_, k_)].append(math.dist(p, x))
+    for ri, hs in held.items():                          # a hop over a run no longer drawn here stays as it was
+        for n_, h in enumerate(hs):
+            if (ri, n_) in used_held: continue
+            best = min(((math.dist(h, nearest_on(h, (s_[2]), (s_[3]))), s_) for s_ in segs if s_[0] == ri), default=None, key=lambda z: z[0])
+            if best and best[0] < 0.5: adds[(ri, best[1][1])].append(math.dist(best[1][2], h))
+    n = nw = 0
     for (r_, k_), ts in sorted(adds.items(), key=lambda z: (z[0][0], -z[0][1])):
         d = runs[r_]; P_ = d["points"]; a = (P_[k_]["x"], P_[k_]["y"]); b = (P_[k_ + 1]["x"], P_[k_ + 1]["y"])
         L = math.dist(a, b); ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
         horiz = abs(ux) >= abs(uy)
         apex = (0, 1) if horiz else (-1, 0)
         bg = 1.0 if (apex[0] * uy - apex[1] * ux) > 0 else -1.0        # >0: apex right of travel (pl_hopped's rule)
-        new = []; last = -1e9
+        groups = []
         for t in sorted(ts):
-            if t - last < HOP + 1.0: continue
-            last = t
-            new += [{"x": round(a[0] + ux * (t - HOP / 2), 4), "y": round(a[1] + uy * (t - HOP / 2), 4), "bulge": bg},
-                    {"x": round(a[0] + ux * (t + HOP / 2), 4), "y": round(a[1] + uy * (t + HOP / 2), 4)}]; n += 1
+            if groups and t - groups[-1][-1] < HOP + 1.0: groups[-1].append(t)
+            else: groups.append([t])
+        new = []
+        for g in groups:
+            t0, t1 = max(0.3, g[0] - HOP / 2), min(L - 0.3, g[-1] + HOP / 2)
+            if t0 < 3.0: t0 = 0.0                   # no sliver at a corner: the hop runs into it (Ash GS2812)
+            if L - t1 < 3.0: t1 = L
+            if t1 - t0 < 3.0: continue
+            ch_ = t1 - t0; bulge = bg if len(g) == 1 else bg * min(1.0, 4.0 / ch_)
+            new += [{"x": round(a[0] + ux * t0, 4), "y": round(a[1] + uy * t0, 4), "bulge": round(bulge, 4)},
+                    {"x": round(a[0] + ux * t1, 4), "y": round(a[1] + uy * t1, 4)}]
+            n += 1; nw += len(g) > 1
+        if new and abs(new[0]["x"] - a[0]) < 1e-3 and abs(new[0]["y"] - a[1]) < 1e-3:     # hop starts at the corner
+            P_[k_]["bulge"] = new[0]["bulge"]; new = new[1:]
+        if new and abs(new[-1]["x"] - b[0]) < 1e-3 and abs(new[-1]["y"] - b[1]) < 1e-3: new = new[:-1]
         d["points"] = P_[:k_ + 1] + new + P_[k_ + 1:]
-    print(f"hops added between runs after merging: {n}")
+    print(f"hops on the finished drawing: {n} ({nw} wide hops over adjacent crossings)")
 # ---- condense the whole picture (Kevin 2026-12-02: circuits stay together, they share vaults, so shrink the whole
 # drawing as one). Per axis, every band that holds no block, vault box or hop is squeezed (a band over 12 ft keeps
 # 12 ft + 30 % of the rest). Cables and streets only get shorter there; blocks, boxes and hops keep their exact shape;

@@ -272,6 +272,95 @@ def _clean(ch, eps=2.5, short=3.0):
             if math.dist(pts[i - 1], pts[i]) < short or math.dist(pts[i], pts[i + 1]) < short:
                 del pts[i]; changed = True; break
     return pts
+# ---- before cleaning: shapes the trace picked up that are not cable route (Kevin: GS2812 / P5303508 tangles)
+#  - a big hop: the map jumps a run over several cables at once with one arc (GS2812's sub feed over ways 1-3). A
+#    stretch of short pieces turning one way through 140 deg or more, bulging well off its chord, is that arc: the
+#    run goes straight along the chord, and the crossing pass below hops each cable it crosses;
+#  - a closed loop: the trace went round a symbol outline and came back (P5303508's tap triangle on run 7). A run
+#    that returns within 0.6 map units of a point it passed, after a short way round, loses the loop.
+_S0 = math.dist(F((0.0, 0.0)), F((1.0, 0.0)))
+def _turn(a, b, c):
+    t = math.atan2(c[1] - b[1], c[0] - b[0]) - math.atan2(b[1] - a[1], b[0] - a[0])
+    return (t + math.pi) % (2 * math.pi) - math.pi
+def _flatten_arcs(ch):
+    out, i, n = list(ch), 0, 0
+    while i < len(out) - 2:
+        j, tot, sg = i + 1, 0.0, 0
+        while j < len(out) - 1:
+            if math.dist(out[j - 1], out[j]) > 2.5 * _S0: break
+            t = _turn(out[j - 1], out[j], out[j + 1])
+            s_ = 1 if t > 0 else -1
+            if abs(t) < 1e-3 or abs(t) > math.radians(75) or (sg and s_ != sg): break
+            sg = s_; tot += abs(t); j += 1
+        chord = math.dist(out[i], out[j])
+        if tot >= math.radians(140) and 6.0 * _S0 <= chord <= 20 * _S0 and j - i >= 4:   # a multi-cable arc, not one small hop
+            dev = max(_psd(p, out[i], out[j]) for p in out[i + 1:j])
+            if dev >= 0.25 * chord:
+                del out[i + 1:j]; n += 1; continue
+        i += 1
+    return out, n
+def _cut_loops(ch, others=()):
+    out, n, i = list(ch), 0, 0
+    while i < len(out):
+        cut = None; acc = 0.0
+        for j in range(i + 1, len(out)):
+            acc += math.dist(out[j - 1], out[j])
+            if acc > 15 * _S0: break
+            if j - i >= 3 and math.dist(out[i], out[j]) < 0.6 * _S0:
+                ring = out[i:j + 1]                     # a symbol outline encloses area; an out-and-back branch does not
+                area = abs(sum(ring[m][0] * ring[m + 1][1] - ring[m + 1][0] * ring[m][1] for m in range(len(ring) - 1))) / 2
+                hang = any(_psd(e_, ring[m], ring[m + 1]) < 1.0 * _S0 for e_ in others for m in range(len(ring) - 1))
+                if area >= 1.5 * _S0 * _S0 and not hang: cut = j        # nothing may hang on a loop that goes
+        if cut: del out[i + 1:cut + 1]; n += 1; continue
+        i += 1
+    return out, n
+def _dejitter(ch):
+    out = list(ch); k = 1
+    while k < len(out) - 1:                          # a, b, a: the trace stepped back over itself
+        if math.dist(out[k - 1], out[k + 1]) < 0.15 * _S0 and math.dist(out[k - 1], out[k]) < 1.0 * _S0:
+            del out[k:k + 2]; k = max(1, k - 1); continue      # (a longer out-and-back is a traced branch: kept)
+        k += 1
+    return out
+def _curved_end(ch, end, n=4):
+    Q = ch if end == 0 else ch[::-1]
+    if len(Q) < n + 2: return False
+    ts = [_turn(Q[k + 2], Q[k + 1], Q[k]) for k in range(n)]
+    return all(math.dist(Q[k], Q[k + 1]) < 2.5 * _S0 for k in range(n)) and abs(sum(ts)) >= math.radians(30)         and all(t * sum(ts) >= 0 for t in ts)
+for ci in range(len(CHg)):
+    if ci not in dropg and len(CHg[ci]) > 2: CHg[ci] = _dejitter(CHg[ci])
+# an arc the extractor split at its top between two runs: the run whose curved end stops at a point of another run
+# is joined to that run's curved side there (GS2812: the sub feed's west half and way 2's east half met at the top,
+# and way 1's cable was fused on). Kept only if the join makes a whole hop arc, which is then straightened.
+for ci in range(len(CHg)):
+    if ci in dropg or len(CHg[ci]) < 4: continue
+    for end in (0, -1):
+        A = CHg[ci]
+        if not _curved_end(A, end): continue
+        E = A[end]; done = False
+        for cj in range(len(CHg)):
+            if cj == ci or cj in dropg or len(CHg[cj]) < 3: continue
+            B = CHg[cj]
+            v = next((k for k in range(len(B)) if math.dist(B[k], E) < 0.5 * _S0), None)
+            if v is None: continue
+            for side in (B[:v + 1][::-1], B[v:]):            # each side of B, starting at the meeting point
+                if len(side) < 4 or not _curved_end(side, 0): continue
+                A_in = A if end == -1 else A[::-1]           # A ending at E
+                merged, na = _flatten_arcs(A_in + side[1:])
+                if not na: continue
+                rest = B[v:] if side[-1] == B[0] else B[:v + 1][::-1]
+                rest = rest[::-1] if rest and rest[0] == B[-1] else rest
+                if len(rest) >= 2 and math.dist(rest[0], rest[1]) < 3.0 * _S0: rest = rest[1:]
+                CHg[ci] = merged
+                if len(rest) >= 2: CHg[cj] = rest
+                else: dropg.add(cj)
+                PSTAT["split hop arcs joined and straightened"] += 1; done = True; break
+            if done: break
+        if done: break
+for ci in range(len(CHg)):
+    if ci in dropg or len(CHg[ci]) < 4: continue
+    _oth = [cg[e_] for cj, cg in enumerate(CHg) if cj != ci and cj not in dropg and len(cg) > 1 for e_ in (0, -1)]
+    CHg[ci], _na = _flatten_arcs(CHg[ci]); CHg[ci], _nl = _cut_loops(CHg[ci], _oth)
+    PSTAT["big hop arcs straightened"] += _na; PSTAT["traced symbol loops cut out"] += _nl
 _v0 = sum(len(ch) for ci, ch in enumerate(CHg) if ci not in dropg)
 for ci in range(len(CHg)):
     if ci not in dropg and len(CHg[ci]) > 2: CHg[ci] = _clean(CHg[ci])
