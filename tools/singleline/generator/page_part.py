@@ -361,6 +361,7 @@ for pm in INV.get("pmes", []):
     PSTAT["PMEs"] += 1
 _jb = [sw for sw in INV["switches"] if sw.get("type") == "JBAR"]
 INV["switches"] = [sw for sw in INV["switches"] if sw.get("type") != "JBAR"]
+WAY_COLS = globals().setdefault("WAY_COLS", [])    # (map way point, drawn terminal, depth ft): see the fuse pass
 BLOCK_MOVES = globals().setdefault("BLOCK_MOVES", [])   # (map point, drawn point): symbols on a moved block follow it
 try: _SYMS0 = json.load(open(PAGE["symbols"]))["symbols"] if PAGE.get("symbols") else []
 except Exception: _SYMS0 = []
@@ -506,18 +507,13 @@ for bs in INV.get("bs_switches", []):
             c = (c[0] + rt_, c[1]) if (rt_ <= lf_ or c[0] >= (bx0 + bx1) / 2) else (c[0] - lf_, c[1])
         PSTAT["BS switches moved off another vault"] += 1
     c0_ = F(bs["c_ref"])
-    if math.dist(c, c0_) > 0.1:                        # its cables follow it (ends at the old terminals move by the shift)
-        d_ = (c[0] - c0_[0], c[1] - c0_[1])
-        for ci_ in range(len(CHg)):
-            if ci_ in dropg: continue
-            for end_ in (0, -1):
-                q_ = CHg[ci_][end_]
-                if math.dist(q_, c0_) < max(hx, hy) + 4.0: _snap_end0(ci_, end_, (q_[0] + d_[0], q_[1] + d_[1]))
-        BLOCK_MOVES.append((c0_, c))
+    if math.dist(c, c0_) > 0.1: BLOCK_MOVES.append((c0_, c))   # only its own feed cables follow (T/L/R snap below);
+    # a cable that merely ends near the old spot stays (v16: BS4066 took CIRCUIT-7's pothead run off its partner)
     ins(bs["block"], c[0], c[1], rot=bs["rot"], dyn=dyn)
     # the map's circle is bigger than the block (BS0184: r 13 ft vs terminals 4.8 ft out): a cable ending on the circle's
     # edge at T / L / R lands on that terminal, not on whatever free terminal the end sweep finds nearest (J496 leg 2)
-    _tl = [(0, 4.8), (-4.8, 0), (4.8, 0)] if bs["block"] == "SGL_SW_3W" else [(-10, 0), (10, 0)]
+    # (a BURD's +10 side carries its own SGL_TRAN ground, not a cable)
+    _tl = [(0, 4.8), (-4.8, 0), (4.8, 0)] if bs["block"] == "SGL_SW_3W" else [(-10, 0)]
     _a = math.radians(bs["rot"]); _R = bs.get("r", 4.0) * 3.0
     _taken = set()
     for lx_, ly_ in _tl:
@@ -617,11 +613,9 @@ for sw in INV["switches"]:
             q = ch[end]; cs = F(sw["c_ref"])
             if abs(q[0] - cs[0]) <= hw * 3 and abs(q[1] - cs[1]) <= hh * 3: hits.append((q[0], ci, end))
     BLOCK_MOVES.extend((F(w), terms[k]) for k, w in enumerate(sw["way_ref"]) if k < len(terms))
-    # a symbol hanging under a way (fuse at GS2898 way 1's corner) follows that way when the switch moves: the way's
-    # shift is also keyed at points straight down its leg, through the box and a little below it
-    _shift_dn = [s_ * 3.0 for s_ in range(2, int(sw["h"] + 12), 2)]
-    BLOCK_MOVES.extend(((F(w)[0], F(w)[1] - s_), (terms[k][0], terms[k][1] - s_))
-                       for k, w in enumerate(sw["way_ref"]) if k < len(terms) for s_ in _shift_dn)
+    # a symbol hanging straight under a way (fuse at GS2898 way 1's corner) follows that way when the switch moves:
+    # the way's column (same x within 0.8 ref, through the box and 12 ref below) is keyed for the fuse pass only
+    WAY_COLS.extend((F(w), terms[k], (sw["h"] + 12) * 3.0) for k, w in enumerate(sw["way_ref"]) if k < len(terms))
     # each cable goes to the way it starts at on the map (closest pairs first), not just the next free way by x
     # (GS0137: the GS0136 link landed on way 3 and the sub feed on grounded way 2)
     free = [k for k in range(sw["ways"]) if k not in ties]
@@ -629,6 +623,17 @@ for sw in INV["switches"]:
     wpr = [F(w) for w in sw["way_ref"]]
     prs = sorted((math.dist(wpr[k], CHg[ci][end]) if k < len(wpr) else 1e9, k, ci, end) for xq, ci, end in hits for k in free)
     used_k, used_e = set(), set()
+    # a way whose only "cable" is the short lead down to its own fuse (GS4801 way 1 on the map): the lead is the fuse,
+    # not a cable - it is dropped and the fuse goes on the way's terminal below
+    _wf = _way_fuses(sw["way_ref"])
+    for k, sy in _wf.items():
+        fq_ = F(sy["attach"]); fc_ = F(sy["c"])
+        for _d, k2, ci, end in prs:
+            if k2 != k or _d > 25 or ci in dropg: continue
+            far = CHg[ci][-1 if end == 0 else 0]
+            if min(math.dist(far, fq_), math.dist(far, fc_)) < 6.0 and math.dist(CHg[ci][0], CHg[ci][-1]) < 45:
+                dropg.add(ci); PSTAT["fuse leads dropped (fuse on the way)"] += 1
+    prs = [x for x in prs if x[2] not in dropg]
     for _d, k, ci, end in prs:
         if k in used_k or (ci, end) in used_e or _d > 25: continue
         used_k.add(k); used_e.add((ci, end)); drop_to(ci, end, terms[k])
@@ -670,6 +675,9 @@ for sw in INV["switches"]:
         for _vb in VAULT_BOXES:                       # V5092205 turned inside the host's box and left by its wall)
             if _vb[0] == sw["vault"]:
                 rect_l = (min(rect_l[0], _vb[1]), min(rect_l[1], _vb[2]), max(rect_l[2], _vb[3]), max(rect_l[3], _vb[4]))
+    if sw["name"] in SW_SHARE:                       # a link between two ways of the shared box stays inside it (OS2899
+        _in = lambda q: rect_l[0] - 1 <= q[0] <= rect_l[2] + 1 and rect_l[1] - 1 <= q[1] <= rect_l[3] + 1   # way 2 to
+        keep = set(keep) | {ci_ for ci_, _e, _t in DROPS[n_drops0:] if _in(CH[ci_][0]) and _in(CH[ci_][-1])}   # GS2898 w1)
     PSTAT["way legs lowered under the floor"] += lower_way_legs(rect_l, DROPS[n_drops0:], bool(ties), keep)
     PSTAT["internal vault cables"] += len(keep)
     PSTAT["switches"] += 1
@@ -1030,6 +1038,11 @@ for sy in _SYMS:
     a0 = F(sy["attach"])
     mv = min(BLOCK_MOVES, key=lambda m: math.dist(m[0], a0), default=None)
     if mv and math.dist(mv[0], a0) < 8: a0 = (a0[0] + mv[1][0] - mv[0][0], a0[1] + mv[1][1] - mv[0][1])   # fuse on a moved leg
+    else:
+        col_ = [wc for wc in WAY_COLS if abs(wc[0][0] - a0[0]) < 2.4 and 0 < wc[0][1] - a0[1] < wc[2]]
+        if col_:
+            w0_, t0_, _dpth = min(col_, key=lambda wc: abs(wc[0][0] - a0[0]))
+            a0 = (a0[0] + t0_[0] - w0_[0], a0[1] + t0_[1] - w0_[1])
     a = min((nearest_on(a0, u_, v_) for u_, v_ in _segs_all), key=lambda q: math.dist(q, a0))
     if math.dist(a, a0) > 8: continue                   # not on this sheet's drawn runs
     if any(r[0] in ("SGL_TRAN_FUSED", "SGL_TRAN") and math.dist(r[1:3], a) < 30 for r in INSERTS): continue

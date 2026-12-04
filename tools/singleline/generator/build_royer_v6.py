@@ -630,7 +630,7 @@ draw_rr(VAULT_BOXES if DRAW_LAWRENCE else ())
 # run moves with it so the line stays square. 1-phase BURD/PM dots (SGL_TRAN_BP) take the cable on their 4.8 ft edge.
 TERM_LOCAL = {
     "SGL_PH": [(0, 0), (10.5, 0)], "SGL_PH_FUSED": [(0, 0), (16.1, 0)], "SGL_BLF": [(-5, 0), (5, 0)],
-    "SGL_SW_CL_POLE": [(-13.5, 0), (13.5, 0)], "SGL_SW_PO_OPEN": [(-8, 0), (8, 0)], "SGL_BURD_SW_FUSED": [(-10, 0), (10, 0)],
+    "SGL_SW_CL_POLE": [(-13.5, 0), (13.5, 0)], "SGL_SW_PO_OPEN": [(-8, 0), (8, 0)], "SGL_BURD_SW_FUSED": [(-10, 0)],   # its +10 end carries its own ground SGL_TRAN (BS4066 pulled CIRCUIT-7 onto it)
     "SGL_SW_3W": [(0, 4.8), (-4.8, 0), (4.8, 0)],     # BS circle: T, L, R (block_conventions, BS0184)
     "SGL_PMH_PME_05": [(0, 0), (0, -16.31)], "SGL_PMH_PME_01": [(0, 0), (12, 0)],
     "SGL_PMH_PME_06": [(0, 0), (0, -12), (8, -12)], "SGL_PMH_PME_09": [(0, 0), (8, -12)],
@@ -647,8 +647,11 @@ TERM_LOCAL = {
 }
 def _terms(owners=False):
     pts, dots, own = [], [], []
+    _burd = [(x, y) for name, x, y, *_r in INSERTS if name == "SGL_BURD_SW_FUSED"]
     for ii, (name, x, y, rot, mir, dyn) in enumerate(INSERTS):
         if name == "SGL_TRAN_BP": dots.append((x, y, 4.8)); continue
+        # a BS switch's own ground transformer is not a cable terminal (v16: BS4066's pulled CIRCUIT-7's run onto it)
+        if name == "SGL_TRAN" and any(abs(math.dist((x, y), b_) - 10.1) < 0.3 for b_ in _burd): continue
         if name == "SGL_SUB_SOURCE": dots.append((x, y, 5.0)); continue      # cables end on the sub circle's edge
         loc = TERM_LOCAL.get(name)
         if name == "SGL_TRAN_DE": loc = [(0, 4.0 if "OFF" in str(dyn.get("Visibility1", "")) else 6.0)]
@@ -714,9 +717,16 @@ def sweep_ends(maxd=25.0, tol=0.3):
                                                           # X5177783 stops at the box centre); a run ahead may still join it
             loose.append((d, k, q))
     cand = []
+    # a terminal that already carries a fuse, cap, ground or elbow is not free (GS4801 way 1's fuse); an overhead run
+    # never lands on a gear switch's way or a junction leg (v18: CIRCUIT-7's loose OH end was pulled onto way 1)
+    _occ = [(x, y) for nm_, x, y, *_r in INSERTS if nm_ in ("SGL_TRAN_FUSED", "SGL_CAP", "SGL_TRAN", "SGL_LBE")]
+    _gear = lambda ti: INSERTS[towner[ti]][0].startswith("SGL_JBAR_") or "W_RA" in INSERTS[towner[ti]][0]
     for d, k, q in loose:
         if (id(d), k) in inbox: continue
-        for t in terms:
+        _oh = "OH" in str(d.get("linetype", ""))
+        for ti, t in enumerate(terms):
+            if any(math.dist(t, o_) < tol for o_ in _occ): continue
+            if _oh and _gear(ti): continue
             if math.dist(q, t) < maxd: cand.append((math.dist(q, t), id(d), k, d, t))
         for cx_, cy_, rr in dots:
             g = math.dist(q, (cx_, cy_)); reach = 40 if rr == 5.0 else maxd     # a feeder may stop well short of its sub
@@ -882,6 +892,8 @@ def snap_equipment():
     for i, (name, x, y, rot, mir, dyn) in enumerate(list(INSERTS)):
         if name in ("SGL_TRAN_FUSED", "SGL_TRAN"):
             if any(math.dist((x, y), t_) < 0.3 for t_ in _wayleg): continue
+            # straight under a way's terminal (GS4801 way 1's fuse): it hangs on that way, not the next way's cable
+            if name == "SGL_TRAN_FUSED" and any(abs(x - t_[0]) < 0.6 and 0 < t_[1] - y < 30 for t_ in _wayleg): continue
             dd, q = nearest((x, y))
             if 0.3 < dd < 8: _move_insert(i, q[0] - x, q[1] - y); nf += 1
         elif name == "SGL_BOX":
@@ -965,6 +977,10 @@ def vault_detours(clear=2.0):
         d1, d2 = dyn.get("Distance1", 5.8), dyn.get("Distance2", 7.5)
         if d2 > 14: rects.append((x - 10, y - 7.2, x - 10 + d2, y - 7.2 + d1))
     inside = lambda p, r, m=0.3: r[0] + m < p[0] < r[2] - m and r[1] + m < p[1] < r[3] - m
+    # gear vaults only (a gear switch or junction bar inside): a structure box the map runs the cable through, like
+    # BS4066's V5122231, is passed straight (Ash too)
+    rects = [r for r in rects if any((("W_RA" in nm_) or nm_.startswith("SGL_JBAR_")) and inside((x_, y_), r, -0.5)
+                                     for nm_, x_, y_, *_q in INSERTS)]
     C = [d for d in cr if d["type"] == "polyline" and d["layer"].startswith("CIRCUIT") and len(d["points"]) >= 2]
     ends = [(q["x"] - o0["x"], q["y"] - o0["y"]) for d in C for q in (d["points"][0], d["points"][-1])]
     for d in C:
@@ -993,7 +1009,7 @@ def vault_detours(clear=2.0):
                         inner_free = all(not any(math.dist(xy(pts[j]), e_) < 0.3 for e_ in ends) for j in range(k + 1, m))
                         if spans and within and inner_free:
                             if hor:
-                                ny = r[3] + clear if r[3] - mid <= mid - r[1] else r[1] - clear
+                                ny = r[3] + 12.0       # over the roof, above the vault's name lines (ways leave the floor)
                                 xs = (r[0] - clear, r[2] + clear) if b[0] > a[0] else (r[2] + clear, r[0] - clear)
                                 add = [(xs[0], a[1]), (xs[0], ny), (xs[1], ny), (xs[1], b[1])]
                             else:
@@ -1035,7 +1051,7 @@ def square_ug_zigzags(maxlen=25.0):
             out.append(qb)
         d["points"] = out
     print(f"short UG zig-zags squared: {n_sq}; slanted hops dropped: {n_hop}")
-square_ug_zigzags()
+# square_ug_zigzags()   # v16 trial, rolled back in v17: it made fold-backs and overlaps (reviewer v16)
 print("moved (x, y, gap ft):", sorted(SWEPT, key=lambda m: -m[2]))
 
 # ---- labels: a structure / pole / transformer number sitting on a conduit or another label moves to the first clear
