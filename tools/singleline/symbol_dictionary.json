@@ -28,7 +28,7 @@
   "6x9|w0.12,0.48|black|l14c16r1|S": {
    "kind": "block",
    "block": "SGL_TRAN_DE",
-   "note": "transformer box with fuse squiggle, elbows on top (LB-ELBOWS-ON)",
+   "note": "transformer box with fuse squiggle | 2026-12-08 Kevin: the pad shape says nothing about elbows; elbows only where the map draws the double chevron on the feed (P5743057, P5380189, P5438918, P5319624 have none)",
    "seen": "p10 S002 x7",
    "sample_page_box": [
     301.2,
@@ -98,9 +98,9 @@
    ]
   },
   "6x16|w0.12,0.48|black|l19c16r1|S": {
-   "kind": "block",
-   "block": "SGL_TRAN_DE",
-   "note": "transformer fed from below through a chevron stem",
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE",
+   "note": "transformer fed from below through a chevron stem | 2026-12-07 QC5: the chevrons are the pad's elbows (LB-ELBOWS-ON), P5711986",
    "seen": "p10 S008 x3",
    "sample_page_box": [
     253.6,
@@ -134,9 +134,9 @@
    ]
   },
   "6x7|w0.48|black|l0c0r1|S": {
-   "kind": "composite",
-   "block": "SGL_BOX+SGL_PH",
-   "note": "box on the line with a pothead under it (X5177783 / 1659859E)",
+   "kind": "block",
+   "block": "SGL_BOX",
+   "note": "box on the line with a pothead under it (X5177783 / 1659859E) | 2026-12-07: relabelled SGL_BOX; the same shape at X5528417 has no pothead (the pothead at X5177783 is read on its own)",
    "seen": "p10 S011 x2",
    "sample_page_box": [
     446.1,
@@ -170,9 +170,9 @@
    ]
   },
   "6x9|w0,0.12,0.36,0.72|black|l20c0r2|F": {
-   "kind": "composite",
-   "block": "SGL_PH+SGL_LBE",
-   "note": "pothead with elbow chevron",
+   "kind": "block",
+   "block": "SGL_PH_FUSED",
+   "note": "pothead with elbow chevron | 2026-12-07 QC3: the mark is the S-fuse on the stub (1659859E, 2281297E), not an elbow",
    "seen": "p10 S014 x2",
    "sample_page_box": [
     446.6,
@@ -530,9 +530,9 @@
    ]
   },
   "6x14|w0.12,0.48|black|l19c16r1|S": {
-   "kind": "block",
-   "block": "SGL_TRAN_DE",
-   "note": "transformer fed from above through elbows (P5770324)",
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE",
+   "note": "transformer fed from above through elbows (P5770324) | 2026-12-07 QC5: the chevrons are the pad's elbows (LB-ELBOWS-ON), P5711986",
    "seen": "p10 S044 x1",
    "sample_page_box": [
     385.7,
@@ -542,9 +542,9 @@
    ]
   },
   "6x15|w0.12,0.48|black|l19c16r1|S": {
-   "kind": "block",
-   "block": "SGL_TRAN_DE",
-   "note": "transformer fed from above through elbows (P5487406)",
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE",
+   "note": "transformer fed from above through elbows (P5487406) | 2026-12-07 QC5: the chevrons are the pad's elbows (LB-ELBOWS-ON), P5711986",
    "seen": "p10 S045 x1",
    "sample_page_box": [
     295.0,
@@ -781,5 +781,11 @@
     770.0
    ]
   }
- }
+ },
+ "decor_text": [
+  "^[1-9]( ?[1-9])*$",
+  "^[RAGTLB]$",
+  "^PS$"
+ ],
+ "_about_decor_text": "Regexes for map text that is decoration of a symbol, not a label. Added only when a reviewer confirms the text carries no device information (2026-12-07, Lawrence)."
 }

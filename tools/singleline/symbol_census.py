@@ -94,7 +94,7 @@ if "--cloud" in sys.argv:
     types = defaultdict(list, {s: bs for s, bs in types.items() if bs})
 # optional: label with the symbol dictionary (signature -> block); unlabelled types are details still to identify
 DICT = json.load(open(sys.argv[sys.argv.index("--dict") + 1]))["types"] if "--dict" in sys.argv else {}
-res = sorted(({"id": f"S{k:03d}", "signature": s, "count": len(b), "samples": b[:12],
+res = sorted(({"id": f"S{k:03d}", "signature": s, "count": len(b), "samples": b[:12], "boxes": b,
                "label": DICT.get(s)}
               for k, (s, b) in enumerate(sorted(types.items(), key=lambda kv: -len(kv[1])))), key=lambda t: -t["count"])
 json.dump({"page": pi, "types": res}, open(out, "w"), indent=1)

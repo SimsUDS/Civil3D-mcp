@@ -1,0 +1,440 @@
+"""Guard 5: the drawn GEOMETRY is clean (QC4, 2026-12-07: the netlist, coverage, binding and known-answer guards all
+passed while the drawing had no hops, spiked runs, vaults that did not hold their switches, symbols off their
+terminals and labels missing, doubled or sitting on lines). Reads the job that will be applied, not the drafter's
+intent. Exit 1 on any ERROR.
+
+    python check_geometry.py <netlist.json> <job.json> [--json out]      (the job's .report.json beside it)
+
+G1 hops: two cables never cross without a hop (a bulged chord); tie-arrow stems are cables
+G2 clean runs: no cable doubles back (turn over 150 deg) and no straight piece is under 3 ft (hop chords and the
+   pieces either side of a hop excepted)
+G3 vaults: one box per V# (a structure box carrying a vault's number is that vault); every block of a vault's equipment (switch, bar, the fuse / cap / elbow / transformer hung on its ways)
+   lies inside the vault box with 0.75 ft to spare; a cable between two ways of one vault stays inside the box; the box's
+   own label is not inside another label; no box edge lies along a cable (within 0.75 ft for over 3 ft)
+G4 hosted symbols: a ground / elbow on a terminal of its host's DRAWN block (block definition, not the drafter's
+   terminal list); a fuse / tap on a DRAWN cable (0.2 ft); a tie arrow (or its stem) on its way / pole-switch arm end
+G2 also: no hook (two same-way turns over 150 deg round a piece under 6 ft), no two cables on top of each other
+G10 an in-line switch's arms never cover a pole
+G11 a cable never passes through a block it does not end at
+G13 a pad (TRAN_DE / TRAN_PM) turns in 90 deg steps
+G1 also: a tie arrow's 31.2 ft stem is a crossing line (block_conventions)
+G5 every text the netlist read from the map is drawn (as text or a block attribute) exactly as often as the map has
+   it: device labels, P#, V#, fuse ids (FD), kVA, amps, kvar, structure; tie names once per name block (ties on one
+   switch with the same names share one block). Attributes that only name the host pole (STRUCTURE_NUMBER,
+   POLE_NUMBER) are references and not counted.
+G6 labels are clear: a text never crosses a cable, sits on a block, or comes within 0.5 ft of another text
+G9 a conduit bends in an arc: where the map rounds a UG run's corner (geom.map_bends on the map geometry), the
+   drawn run has an arc there, not a corner or a chord (Kevin 2026-12-07, P5091324 loop)
+G14 blocks of different devices never overlap; G15 a cable ends on a circle symbol's edge; G16 a cable leaves a
+   pothead's tip straight along it (4 ft); G17 end equipment on one cable is not reached through a jog of 15 ft or
+   less; G18 a pole switch's circle within 16 ft of the switch (Kevin 2026-12-08)
+G8 no symbol without map evidence: every SGL_LBE comes from an elbow the map draws (Kevin 2026-12-07: the 1-phase
+   TRAN_BP pads had elbows the PDF does not show)
+G7 a box's through-pairs are drawn apart: the two cables of one pair meet at one point, other pairs' points are
+   at least 2 ft away
+"""
+import json, math, sys, argparse, os, collections
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from geom import ARR_LEN, ARR_CROSS_MAX, tpl, TERM, block_terminals, rot, map_bends, TEXT_GAP, text_box, attach_point, footprint, text_poly, crosses_interior, poly_hits_box, box_overlap, poly_box, seg_x
+
+HOSTED = ("cap_ground", "fuse", "elbow", "tap_tran")
+
+
+def poly_dist(z, p, q):
+    dx, dy = q[0] - p[0], q[1] - p[1]; L2 = dx * dx + dy * dy
+    t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((z[0] - p[0]) * dx + (z[1] - p[1]) * dy) / L2))
+    return math.dist(z, (p[0] + t * dx, p[1] + t * dy))
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("net"); ap.add_argument("job"); ap.add_argument("--json")
+    a = ap.parse_args()
+    N = json.load(open(a.net)); D = N["devices"]; J = json.load(open(a.job))
+    R = json.load(open(a.job.replace(".json", ".report.json")))
+    P = R["placements"]; T = R["texts"]; TERMS = R.get("terminals", {}); EDG = R.get("edges", {})
+    F = []
+    TERM_BLOCKS = set(TERM)
+    hosted_of = {d["id"]: (d.get("on") or "").split(".")[0] for d in D.values() if d.get("on")}
+    def add(lv, rule, where, msg): F.append({"level": lv, "rule": rule, "where": where, "msg": msg})
+
+    # cables as they will be drawn: straight pieces and hop chords
+    cab = []
+    for c in J["creates"]:
+        if c.get("type") != "polyline" or not c.get("layer", "").startswith("CIRCUIT"): continue
+        pts = [(p["x"], p["y"]) for p in c["points"]]; bul = [p.get("bulge", 0) or 0 for p in c["points"]]
+        cab.append((pts, bul))
+    straight = [(i, p, q) for i, (pts, bul) in enumerate(cab) for p, q, b in zip(pts, pts[1:], bul) if not b]
+    STEM = 31.2
+    for pl in P:                                         # a tie arrow's stem is a line other cables hop over
+        if pl["block"] == "SGL_SYM_ARR_DC":
+            v = rot((STEM, 0.0), pl.get("rot") or 0); q = (pl["pos"][0] + v[0], pl["pos"][1] + v[1])
+            straight.append((-1 - len(straight), tuple(pl["pos"]), q))
+
+    # G1
+    seen = set()
+    for k, (i, p, q) in enumerate(straight):
+        for j, r, s in straight[k + 1:]:
+            if i == j: continue
+            x = crosses_interior(p, q, r, s)
+            if x:
+                key = (round(x[0]), round(x[1]))
+                if key not in seen: seen.add(key); add("ERROR", "G1 crossing without hop", list(key), f"cables cross at ({x[0]:.1f},{x[1]:.1f}) with no hop")
+    # G2
+    for pts, bul in cab:
+        for i, (p, q) in enumerate(zip(pts, pts[1:])):
+            near_hop = bul[i] or (i > 0 and bul[i - 1]) or (i + 1 < len(bul) and bul[i + 1])
+            if not near_hop and math.dist(p, q) < 3.0 and len(pts) > 2:
+                add("ERROR", "G2 short piece", [round(p[0], 1), round(p[1], 1)], f"{math.dist(p, q):.1f} ft piece at ({p[0]:.1f},{p[1]:.1f})")
+        for a_, b_, c_ in zip(pts, pts[1:], pts[2:]):
+            u = (b_[0] - a_[0], b_[1] - a_[1]); v = (c_[0] - b_[0], c_[1] - b_[1]); Lu, Lv = math.hypot(*u), math.hypot(*v)
+            if Lu > 1e-6 and Lv > 1e-6 and (u[0] * v[0] + u[1] * v[1]) / Lu / Lv < math.cos(math.radians(150)):
+                add("ERROR", "G2 doubles back", [round(b_[0], 1), round(b_[1], 1)], f"cable turns back at ({b_[0]:.1f},{b_[1]:.1f})")
+
+    # G2 hooks: two turns the same way, together over 150 deg, round a piece under 6 ft (a run that overshoots and
+    # comes back, QC5 14C284); overlaps: two cables on top of each other for over 1 ft (QC5 14C286)
+    def head(a, b): return math.atan2(b[1] - a[1], b[0] - a[0])
+    def dt(a, b, c):
+        d = head(b, c) - head(a, b)
+        while d > math.pi: d -= 2 * math.pi
+        while d < -math.pi: d += 2 * math.pi
+        return d
+    for pts, bul in cab:
+        for i in range(1, len(pts) - 2):
+            if bul[i - 1] or bul[i] or bul[i + 1] or math.dist(pts[i], pts[i + 1]) >= 6: continue
+            if (i == 1 and math.dist(pts[0], pts[1]) <= 4) or (i + 2 == len(pts) - 1 and math.dist(pts[-1], pts[-2]) <= 4): continue   # a stub into a side terminal
+            t1, t2 = dt(pts[i - 1], pts[i], pts[i + 1]), dt(pts[i], pts[i + 1], pts[i + 2])
+            if (t1 > 0) == (t2 > 0) and abs(math.degrees(t1 + t2)) > 150:
+                add("ERROR", "G2 hook", [round(pts[i][0], 1), round(pts[i][1], 1)], f"cable turns back round a {math.dist(pts[i], pts[i + 1]):.1f} ft piece at ({pts[i][0]:.1f},{pts[i][1]:.1f})")
+    segs_i = [(i, p, q) for i, (pts, bul) in enumerate(cab) for p, q, b in zip(pts, pts[1:], bul) if not b and math.dist(p, q) > 0.5]
+    for k, (i, p, q) in enumerate(segs_i):
+        u = ((q[0] - p[0]) / math.dist(p, q), (q[1] - p[1]) / math.dist(p, q))
+        for j, r, t_ in segs_i[k + 1:]:
+            if i == j: continue
+            v = ((t_[0] - r[0]) / math.dist(r, t_), (t_[1] - r[1]) / math.dist(r, t_))
+            if abs(u[0] * v[0] + u[1] * v[1]) < 0.999: continue
+            if abs((r[0] - p[0]) * u[1] - (r[1] - p[1]) * u[0]) > 0.3: continue
+            a0, a1 = sorted([0.0, (q[0] - p[0]) * u[0] + (q[1] - p[1]) * u[1]])
+            b0, b1 = sorted([(r[0] - p[0]) * u[0] + (r[1] - p[1]) * u[1], (t_[0] - p[0]) * u[0] + (t_[1] - p[1]) * u[1]])
+            if min(a1, b1) - max(a0, b0) > 1.0:
+                add("ERROR", "G2 cables overlap", [round(p[0], 1), round(p[1], 1)], f"two cables lie on top of each other for {min(a1, b1) - max(a0, b0):.1f} ft near ({max(a0, b0) * u[0] + p[0]:.1f},{max(a0, b0) * u[1] + p[1]:.1f})")
+    # G10 an in-line switch's arms never cover a pole (QC5: PS 0365 drawn 10 ft off its map X, arm over the next pole)
+    poles = [footprint(pl) for pl in P if pl["block"] == "SGL_PO_WD_JO_IN"]
+    for pl in P:
+        if pl["block"] in ("SGL_SW_CL_POLE", "SGL_SW_PO_OPEN", "SGL_BLF"):
+            fp = footprint(pl)
+            if any(box_overlap(fp, pb) for pb in poles):
+                add("ERROR", "G10 switch over a pole", pl["dev"], f"{pl['block']} of {pl['dev']} covers a pole")
+    # G11 a cable never passes through a block it does not end in (QC5: the J496 cable through BS0184's circle)
+    THRU_OK = {"SGL_BOX", "SGL_SYM_ARR_DC", "SGL_OH_FI", "SGL_PO_SW", "SGL_CAPBANK", "SGL_SUB_SOURCE", "TAP"}
+    for pl in P:
+        if pl["block"] in THRU_OK: continue
+        fp = footprint(pl); inner = (fp[0] + 0.5, fp[1] + 0.5, fp[2] - 0.5, fp[3] - 0.5)
+        # a symbol hung on a way may cross the cable from a neighbouring way of the same bar (Ash J496; Kevin
+        # 2026-12-08: it hangs down, attached, rather than turning away)
+        host_ = hosted_of.get(pl["dev"] or "") if ".way" in (D.get(pl["dev"] or "", {}).get("on") or "") else None
+        host_terms = [t for x in P if x["dev"] == host_ and x["block"] in TERM_BLOCKS for t in block_terminals(x)] if host_ else []
+        if inner[2] <= inner[0] or inner[3] <= inner[1]: continue
+        for pts, bul in cab:
+            for kk, ((p, q), b) in enumerate(zip(zip(pts, pts[1:]), bul)):
+                if b: continue
+                inside = lambda z: fp[0] - 0.05 <= z[0] <= fp[2] + 0.05 and fp[1] - 0.05 <= z[1] <= fp[3] + 0.05
+                # only the run's final approach to a terminal of this block may enter it (QC5: the whole run used to be
+                # excused, and J496's cable crossed BS0184's circle on its way to the L terminal)
+                if (kk == 0 and inside(p)) or (kk == len(pts) - 2 and inside(q)): continue
+                if host_terms and any(math.dist(pts[0], t) < 0.2 or math.dist(pts[-1], t) < 0.2 for t in host_terms): continue
+                if pl["block"] in ("SGL_PO_WD_JO_IN", "SGL_TRAN_BP") and (inside(p) or inside(q)): continue   # lines pass through poles
+                if poly_hits_box([p, q], inner):
+                    add("ERROR", "G11 cable through a block", pl["dev"], f"a cable passes through {pl['block']} of {pl['dev']} near ({(p[0] + q[0]) / 2:.0f},{(p[1] + q[1]) / 2:.0f})"); break
+    # G19 a cable crosses a tie arrow on its line, a hop plus 2 ft clear of the filled head (Kevin 2026-12-08: the
+    # 350 CLP hops at OS2899 ways 1 and 3 sat on the arrowheads)
+    for pl in P:
+        if pl["block"] != "SGL_SYM_ARR_DC": continue
+        u = rot((1.0, 0.0), pl.get("rot") or 0); o = tuple(pl["pos"]); far = (o[0] + u[0] * (ARR_LEN + 2.0), o[1] + u[1] * (ARR_LEN + 2.0))
+        for pts, bul in cab:
+            if any(math.dist(z, o) < 0.1 for z in (pts[0], pts[-1])): continue
+            for (p, q), b in zip(zip(pts, pts[1:]), bul):
+                ends = [p, q]
+                if b:                                      # a hop: its chord ends lie either side of the line it hops
+                    m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2); t = (m[0] - o[0]) * u[0] + (m[1] - o[1]) * u[1]
+                    side = abs((m[0] - o[0]) * u[1] - (m[1] - o[1]) * u[0])
+                    if side < 0.3 and ARR_CROSS_MAX + 0.01 < t <= ARR_LEN + 2.0:
+                        add("ERROR", "G19 cable over an arrowhead", pl["dev"], f"a hop crosses tie arrow {pl['dev']} {t:.1f} ft along it; the head starts past {ARR_CROSS_MAX:.1f} ft"); break
+                    continue
+                x = crosses_interior(p, q, o, far, 0.0)
+                if x:
+                    t = (x[0] - o[0]) * u[0] + (x[1] - o[1]) * u[1]
+                    if t > ARR_CROSS_MAX + 0.01:
+                        add("ERROR", "G19 cable over an arrowhead", pl["dev"], f"a cable crosses tie arrow {pl['dev']} {t:.1f} ft along it; the head starts past {ARR_CROSS_MAX:.1f} ft"); break
+    # G13 a pad turns in 90 deg steps (block_conventions: TRAN_DE rotation is a multiple of 90)
+    for pl in P:
+        if pl["block"] in ("SGL_TRAN_DE", "SGL_TRAN_PM") and abs(((pl["rot"] + 45) % 90) - 45) > 0.5:
+            add("ERROR", "G13 pad rotation", pl["dev"], f"{pl['block']} {pl['dev']} r{pl['rot']:.1f}: a pad turns in 90 deg steps")
+
+    # G3
+    vaults = collections.defaultdict(list)
+    for d in D.values():
+        if d.get("vault"): vaults[d["vault"]].append(d["id"])
+    hosted_on = {d["id"]: (d.get("on") or "").split(".")[0] for d in D.values() if d["kind"] in HOSTED + ("tie",)}
+    for v, mem in vaults.items():
+        boxes = [pl for pl in P if pl["block"] == "SGL_BOX" and pl.get("vault") == v]
+        if len(boxes) != 1: add("ERROR", "G3 vault box", v, f"{v} drawn as {len(boxes)} boxes"); continue
+        bx = footprint(boxes[0])
+        allm = set(mem) | {h for h, host in hosted_on.items() if host in mem and D[h]["kind"] != "tie"}
+        for pl in P:
+            if pl["dev"] in allm and pl["block"] != "SGL_BOX":
+                fp = footprint(pl)
+                if not (fp[0] >= bx[0] + 0.7 and fp[1] >= bx[1] + 0.7 and fp[2] <= bx[2] - 0.7 and fp[3] <= bx[3] - 0.7):
+                    add("ERROR", "G3 block outside vault", pl["dev"], f"{pl['block']} of {pl['dev']} not inside {v} box with 0.75 ft to spare")
+        for e in N["edges"]:
+            ea, eb = e["a"].split(".")[0], e["b"].split(".")[0]
+            if ea in mem and eb in mem and e["id"] in EDG:
+                g = EDG[e["id"]]
+                if any(not (bx[0] < x < bx[2] and bx[1] < y < bx[3]) for x, y in g):
+                    add("ERROR", "G3 cable leaves its vault", e["id"], f"{e['id']} {e['a']} -> {e['b']} leaves {v} and comes back")
+    # a box edge never lies along a cable (the two lines merge): no cable piece parallel to an edge, within 2 ft (QC5)
+    # of it, for more than 3 ft
+    for pl in P:
+        if pl["block"] != "SGL_BOX": continue
+        b = footprint(pl)
+        for pts, bul in cab:
+            for (p, q), bb in zip(zip(pts, pts[1:]), bul):
+                if bb: continue
+                if abs(p[1] - q[1]) < 0.05:
+                    ov = min(max(p[0], q[0]), b[2]) - max(min(p[0], q[0]), b[0])
+                    if ov > 3 and min(abs(p[1] - b[1]), abs(p[1] - b[3])) < 2.0:
+                        add("ERROR", "G3 cable along box edge", pl["dev"], f"cable runs along the edge of the box of {pl.get('vault') or pl['dev']} at y {p[1]:.1f}")
+                elif abs(p[0] - q[0]) < 0.05:
+                    ov = min(max(p[1], q[1]), b[3]) - max(min(p[1], q[1]), b[1])
+                    if ov > 3 and min(abs(p[0] - b[0]), abs(p[0] - b[2])) < 2.0:
+                        add("ERROR", "G3 cable along box edge", pl["dev"], f"cable runs along the edge of the box of {pl.get('vault') or pl['dev']} at x {p[0]:.1f}")
+    # one box per vault number: a structure box labelled with a vault's V# is that vault
+    vlab = collections.Counter()
+    for pl in P:
+        if pl["block"] != "SGL_BOX": continue
+        v = pl.get("vault") or (D.get(pl["dev"]) or {}).get("label")
+        if v and str(v).startswith("V"): vlab[v] += 1
+    for v, n in vlab.items():
+        if n > 1: add("ERROR", "G3 vault box", v, f"{v} drawn as {n} boxes")
+    # G4 (QC5: checked against the drafter's own terminal list it passed while grounds sat off the block)
+    # a ground / elbow sits on a terminal of its host's DRAWN block (from the block definition); a fuse or tap sits
+    # on a DRAWN cable
+    allpts = [(p, q) for pts, _ in cab for p, q in zip(pts, pts[1:])]
+    def on_cable(z): return min((poly_dist(z, p, q) for p, q in allpts), default=99)
+    for d in D.values():
+        if d["kind"] not in HOSTED: continue
+        on = d.get("on") or ""; host = on.split(".")[0]
+        if d["kind"] == "elbow" and D.get(host, {}).get("kind") == "transformer": continue
+        pls = [x for x in P if x["dev"] == d["id"] and x["block"] in ("SGL_CAP", "SGL_LBE", "SGL_TRAN_FUSED", "SGL_TRAN")]
+        if not pls: add("ERROR", "G4 hosted symbol", d["id"], f"{d['id']} on {on}: not drawn"); continue
+        pl = pls[0]; ap = attach_point(pl)
+        on_way = ".way" in on and D.get(host, {}).get("kind") == "gear_switch"   # hung on a switch way: its terminal
+        if d["kind"] in ("cap_ground", "elbow") or on_way:
+            hp = [x for x in P if x["dev"] == host and x["block"] in TERM_BLOCKS]
+            tps = [t for x in hp for t in block_terminals(x)]
+            if not tps: add("ERROR", "G4 hosted symbol", d["id"], f"{d['id']}: host {host} has no block with terminals"); continue
+            mcorner = d["kind"] == "fuse" and any(
+                math.dist(d["pos"], pts_[0]) > 1.0 and any(math.dist(d["pos"], q_) <= 0.6 for q_ in pts_[1:-1])
+                for e_ in N["edges"] for n_, pts_ in ((e_["a"], e_["pts"]), (e_["b"], e_["pts"][::-1])) if n_ == on)
+            if mcorner:
+                # the map hangs this fuse at a corner of its way's cable (Kevin 2026-12-08, GS2898 way 1): it sits on a
+                # turning vertex of a drawn cable that starts at the way's terminal, and the cable is not cut by it
+                ok = False
+                for pts, _ in cab:
+                    if min(math.dist(pts[0], t) for t in tps) > 0.1 and min(math.dist(pts[-1], t) for t in tps) > 0.1: continue
+                    for a_, b_, c_ in zip(pts, pts[1:], pts[2:]):
+                        u_ = (b_[0] - a_[0], b_[1] - a_[1]); v_ = (c_[0] - b_[0], c_[1] - b_[1])
+                        if math.dist(b_, ap) <= 0.1 and abs(math.degrees(math.atan2(u_[0] * v_[1] - u_[1] * v_[0], u_[0] * v_[0] + u_[1] * v_[1]))) >= 10: ok = True
+                if not ok: add("ERROR", "G4 corner fuse", d["id"], f"SGL_TRAN_FUSED {d['id']}: the map hangs it at a corner of the {on} cable; drawn at ({ap[0]:.1f},{ap[1]:.1f}), not on a corner of a cable from that terminal")
+                continue
+            if d["kind"] == "tap_tran":
+                # a transformer hung on a way hangs from a stem conduit, below the way's elbow (Kevin 2026-12-08:
+                # the PDF draws a tiny conduit from J496 way 3 to the SGL_TRAN)
+                stem = [pts for pts, _ in cab if min(math.dist(pts[0], t) for t in tps) < 0.1 and math.dist(pts[-1], ap) < 0.1]
+                if not stem or sum(math.dist(a_, b_) for a_, b_ in zip(stem[0], stem[0][1:])) < 3.0:
+                    add("ERROR", "G4 hung transformer stem", d["id"], f"SGL_TRAN {d['id']} on {on}: no stem conduit of 3 ft or more from the terminal to its attach point")
+                fp_t = footprint(pl)
+                # the conduit ends ON the drawn symbol, read from its template extents, not the drafter's attach table
+                if stem:
+                    z = stem[0][-1]; inb = fp_t[0] - 0.1 <= z[0] <= fp_t[2] + 0.1 and fp_t[1] - 0.1 <= z[1] <= fp_t[3] + 0.1
+                    edge = min(abs(z[0] - fp_t[0]), abs(z[0] - fp_t[2]), abs(z[1] - fp_t[1]), abs(z[1] - fp_t[3]))
+                    if not inb or edge > 0.1:
+                        add("ERROR", "G4 hung transformer stem", d["id"], f"SGL_TRAN {d['id']}: its stem conduit ends ({z[0]:.1f},{z[1]:.1f}) off the symbol")
+                for x in P:
+                    if x["block"] == "SGL_LBE" and (D.get(x["dev"] or "", {}).get("on") == on) and box_overlap(footprint(x), fp_t):
+                        add("ERROR", "G4 hung transformer stem", d["id"], f"SGL_TRAN {d['id']} overlaps the elbow on {on}")
+                continue
+            dd = min(math.dist(ap, t) for t in tps)
+            if dd > 0.1: add("ERROR", "G4 symbol off terminal", d["id"], f"{pl['block']} {d['id']} is {dd:.1f} ft from every terminal of {host}'s block")
+        else:
+            dd = on_cable(ap)
+            if dd > 0.2: add("ERROR", "G4 symbol off cable", d["id"], f"{pl['block']} {d['id']} at ({ap[0]:.1f},{ap[1]:.1f}) is {dd:.1f} ft from any drawn cable")
+    for d in D.values():
+        if d["kind"] != "tie": continue
+        tp = TERMS.get(d.get("on") or "") or TERMS.get(f"{d.get('on')}.arm")
+        pl = next((x for x in P if x["dev"] == d["id"]), None)
+        if not tp or not pl: continue
+        stems = [pts for pts, _ in cab if math.dist(pts[0], tp) < 0.1 and math.dist(pts[-1], pl["pos"]) < 0.1]
+        if math.dist(tp, pl["pos"]) > 0.1 and not stems:
+            add("ERROR", "G4 tie arrow off terminal", d["id"], f"tie arrow {d['id']} ({d.get('label')}) is {math.dist(tp, pl['pos']):.1f} ft from {d.get('on')} with no stem")
+
+    # G5
+    drawn = collections.Counter(t["text"] for t in T if t.get("layer") != "NO-PLOT")
+    REF_ATTRS = {"STRUCTURE_NUMBER", "POLE_NUMBER"}   # a block naming the pole it hangs on: a reference, not the label
+    for pl in P:
+        for k, v in (pl.get("attrs") or {}).items():
+            if v and k not in REF_ATTRS: drawn[str(v)] += 1
+    want = collections.Counter()
+    for d in D.values():
+        if d["kind"] == "tie": continue
+        vals = [d.get(k) for k in ("label", "pnum", "fd", "kva", "label2", "amps", "kvar", "structure")]
+        for s in vals:
+            if s: want[s] += 1
+    for v in vaults: want[v] = 1                       # a structure box printed with a vault's V# is that vault: one label
+    groups = {(D[t]["on"].split(".")[0], tuple(D[t].get("name_block") or [D[t].get("label")])) for t in D if D[t]["kind"] == "tie"}
+    for host, nb in groups:
+        for ln in nb: want[ln] += 1
+    for s, n in want.items():
+        alt = s.replace("PS ", "").strip()
+        got = drawn[s] or (drawn[alt] if alt != s else 0)
+        if got < n: add("ERROR", "G5 text missing", s, f"'{s}' read from the map {n}x, drawn {got}x")
+        elif got > n: add("ERROR", "G5 text doubled", s, f"'{s}' read from the map {n}x, drawn {got}x")
+
+    # G6
+    segs = [(p, q) for pts, _ in cab for p, q in zip(pts, pts[1:])]
+    solid = [(footprint(pl), pl) for pl in P if pl["block"] != "SGL_BOX"]
+    frames = [footprint(pl) for pl in P if pl["block"] == "SGL_BOX"]
+    for b in frames:
+        segs_b = [((b[0], b[1]), (b[2], b[1])), ((b[2], b[1]), (b[2], b[3])), ((b[2], b[3]), (b[0], b[3])), ((b[0], b[3]), (b[0], b[1]))]
+        segs += segs_b
+    tps = []
+    for t in T:
+        if t.get("layer") == "NO-PLOT": continue
+        poly = text_poly(t["pos"], t.get("rot"), t["text"]); bb = poly_box(poly)
+        inner = (bb[0] + 0.3, bb[1] + 0.3, bb[2] - 0.3, bb[3] - 0.3); tps.append((t, inner))
+        lbox = (bb[0] - 0.25, bb[1] - 0.25, bb[2] + 0.25, bb[3] + 0.25)          # QC5: "750 CLP" touching a leg passed
+        if any(poly_hits_box([p, q], lbox) for p, q in segs if box_overlap(poly_box([p, q]), lbox)):
+            add("ERROR", "G6 text on a line", t["text"], f"'{t['text']}' at ({t['pos'][0]:.0f},{t['pos'][1]:.0f}) crosses a cable or box edge")
+        for fp, pl in solid:
+            if box_overlap(fp, inner):
+                add("ERROR", "G6 text on a block", t["text"], f"'{t['text']}' sits on {pl['block']} of {pl['dev']}"); break
+    gb = [(t, text_box(t["pos"], t.get("rot"), t["text"], TEXT_GAP / 2)) for t, _ in tps]
+    for i, (t1, b1) in enumerate(gb):
+        for t2, b2 in gb[i + 1:]:
+            if box_overlap(b1, b2): add("ERROR", "G6 text on text", t1["text"], f"'{t1['text']}' is within {TEXT_GAP} ft of '{t2['text']}'")
+
+    # G7
+    for d in D.values():
+        if d["kind"] != "box" or not d.get("pairs"): continue
+        ends = collections.defaultdict(list)
+        for e in N["edges"]:
+            for k, n in ((0, e["a"]), (-1, e["b"])):
+                if n.startswith(d["id"] + ".t") and e["id"] in EDG: ends[n].append(EDG[e["id"]][k])
+        pts_ = {n: v for n, v in ends.items()}
+        for n, v in pts_.items():
+            if len(v) == 2 and math.dist(v[0], v[1]) > 0.1: add("ERROR", "G7 pair apart", d["id"], f"{d.get('label')} {n}: its two cables do not meet")
+        ks = list(pts_)
+        for i in range(len(ks)):
+            for j in range(i + 1, len(ks)):
+                if any(math.dist(p, q) < 2.0 for p in pts_[ks[i]] for q in pts_[ks[j]]):
+                    add("ERROR", "G7 pairs share a point", d["id"], f"{d.get('label')} {ks[i]} and {ks[j]} meet at one point: the pairing reads wrong")
+
+    # G9 a conduit bends in an arc: where the map rounds a UG run's corner, the drawn run has an arc there
+    OXY = R["origin"]; Wm = lambda q: (OXY[0] + q[0] * 3.0, OXY[1] - q[1] * 3.0)
+    BUL = R.get("edge_bulges", {})
+    for e in N["edges"]:
+        if "UG" not in e["linetype"] or e["id"] not in EDG: continue
+        g = EDG[e["id"]]; bl = BUL.get(e["id"]) or [0] * len(g)
+        for i0, i1, V, r_, tt in map_bends([Wm(q) for q in e["pts"]]):
+            arcs = [((g[k][0] + g[k + 1][0]) / 2, (g[k][1] + g[k + 1][1]) / 2) for k in range(len(g) - 1) if bl[k] and abs(bl[k]) < 0.99]
+            if not any(math.dist(m, V) <= max(10.0, r_) for m in arcs):
+                add("ERROR", "G9 bend not an arc", e["id"], f"{e['id']}: the map bends {abs(tt):.0f} deg at ({V[0]:.0f},{V[1]:.0f}); the drawn conduit has no arc there")
+    # ---------------- Kevin's review 2026-12-08
+    devpl = collections.defaultdict(list)
+    for pl in P: devpl[pl["dev"]].append(pl)
+    MAIN = {"SGL_PO_WD_JO_IN", "SGL_PH", "SGL_PH_FUSED", "SGL_TRAN_DE", "SGL_TRAN_PM", "SGL_TRAN_BP", "SGL_SUB_CUST_PP",
+            "SGL_SUB_SOURCE", "SGL_BLF", "SGL_SW_CL_POLE", "SGL_SW_PO_OPEN", "SGL_SW_3W", "SGL_BURD_SW_FUSED"} | set(TERM)
+    # G14 blocks of different devices never overlap (X5177783's box over pothead 1659859E); structure boxes count
+    mains = [(pl, footprint(pl)) for pl in P if pl["block"] in MAIN or (pl["block"] == "SGL_BOX" and not pl.get("vault") and D.get(pl["dev"] or "", {}).get("kind") == "box")]
+    for i, (a_, fa) in enumerate(mains):
+        for b_, fb in mains[i + 1:]:
+            if a_["dev"] == b_["dev"] or hosted_of.get(a_["dev"]) == b_["dev"] or hosted_of.get(b_["dev"]) == a_["dev"]: continue
+            if D.get(a_["dev"] or "", {}).get("vault") and D.get(a_["dev"] or "", {}).get("vault") == D.get(b_["dev"] or "", {}).get("vault"): continue
+            ins_ = (fa[0] + 0.3, fa[1] + 0.3, fa[2] - 0.3, fa[3] - 0.3)
+            if box_overlap(ins_, (fb[0] + 0.3, fb[1] + 0.3, fb[2] - 0.3, fb[3] - 0.3)):
+                add("ERROR", "G14 blocks overlap", a_["dev"], f"{a_['block']} of {a_['dev']} overlaps {b_['block']} of {b_['dev']}")
+    # G15 a cable ends on the edge of a circle symbol, never inside it (P5435982's conduit into the C circle)
+    CIRC = {"SGL_SUB_CUST_PP", "SGL_TRAN_BP", "SGL_SUB_SOURCE"}
+    for pl in P:
+        if pl["block"] not in CIRC: continue
+        fp = footprint(pl); c0 = ((fp[0] + fp[2]) / 2, (fp[1] + fp[3]) / 2); r0 = min(fp[2] - fp[0], fp[3] - fp[1]) / 2
+        for pts, _ in cab:
+            for e_ in (pts[0], pts[-1]):
+                if math.dist(e_, c0) < r0 - 0.3:
+                    add("ERROR", "G15 cable into a circle", pl["dev"], f"a cable ends {math.dist(e_, c0):.1f} ft from the centre of {pl['block']} {pl['dev']} (radius {r0:.1f})")
+    # G16 a cable leaves a pothead's tip straight along the pothead for at least 4 ft (2281297E -> P5631867)
+    for d in D.values():
+        if d["kind"] != "pothead": continue
+        pl = next((x for x in devpl[d["id"]] if x["block"] in ("SGL_PH", "SGL_PH_FUSED")), None)
+        if not pl: continue
+        ax_ = rot((1.0, 0.0), pl["rot"]); L_ = 16.1 if pl["block"] == "SGL_PH_FUSED" else 10.5
+        tip = (pl["pos"][0] + ax_[0] * L_, pl["pos"][1] + ax_[1] * L_)
+        for pts, _ in cab:
+            for seq in (pts, pts[::-1]):
+                if math.dist(seq[0], tip) > 0.2 or len(seq) < 2: continue
+                u = (seq[1][0] - seq[0][0], seq[1][1] - seq[0][1]); Lu = math.hypot(*u)
+                if Lu < 1e-6: continue
+                along = (u[0] * ax_[0] + u[1] * ax_[1]) / Lu
+                if along < 0.99 or (Lu < 4.0 and len(seq) > 2):
+                    add("ERROR", "G16 pothead exit", d["id"], f"cable leaves {d.get('label')}'s tip {'sideways' if along < 0.99 else f'straight for only {Lu:.1f} ft'}")
+    # G17 end equipment sits on its conduit: a device on one cable is not reached through a jog of 15 ft or less
+    ncab = collections.Counter(x.split(".")[0] for e in N["edges"] for x in (e["a"], e["b"]))
+    for e in N["edges"]:
+        if e["id"] not in EDG: continue
+        for k, n in ((0, e["a"]), (-1, e["b"])):
+            dv = n.split(".")[0]; d = D.get(dv)
+            if not d or d["kind"] not in ("transformer", "cust_sub") or ncab[dv] != 1: continue
+            g = EDG[e["id"]]; g = g if k == -1 else g[::-1]          # from the far end to the device
+            if len(g) < 3: continue
+            far = (e["b"] if k == 0 else e["a"]).split(".")[0]
+            for i in range(len(g) - 1):
+                a_, b_ = g[i], g[i + 1]; L_ = math.dist(a_, b_)
+                if L_ > 15 or L_ < 0.05: continue
+                if i == 0: continue                                # the far end's own exit (a pothead stub, a PME end)
+                prev_ = g[i - 1] if i > 0 else None; nxt = g[i + 2] if i + 2 < len(g) else None
+                perp = lambda p_, q_: abs(((q_[0] - p_[0]) * (b_[0] - a_[0]) + (q_[1] - p_[1]) * (b_[1] - a_[1]))) < 0.1 * math.dist(p_, q_) * L_
+                if (prev_ and perp(prev_, a_)) or (nxt and perp(b_, nxt)):
+                    add("ERROR", "G17 equipment off its conduit", dv, f"{d.get('label') or dv} is reached through a {L_:.1f} ft jog: move it onto the conduit"); break
+    # G18 a pole switch's circle sits beside its switch (within 16 ft; 2029249E was 44 ft away)
+    for d in D.values():
+        if d["kind"] != "pole_switch": continue
+        sw = next((x for x in devpl[d["id"]] if x["block"] in ("SGL_SW_CL_POLE", "SGL_SW_PO_OPEN")), None)
+        ci = next((x for x in devpl[d["id"]] if x["block"] == "SGL_PO_SW"), None)
+        if sw and ci and math.dist(sw["pos"], ci["pos"]) > 16:
+            add("ERROR", "G18 PS circle far", d["id"], f"{d['id']} circle is {math.dist(sw['pos'], ci['pos']):.0f} ft from its switch")
+    # G4 also: a TAP's crossing point sits on the conduit
+    for pl in P:
+        if pl["block"] == "TAP":
+            dd = on_cable(attach_point(pl))
+            if dd > 0.2: add("ERROR", "G4 symbol off cable", pl["dev"], f"TAP {pl['dev']} centre is {dd:.1f} ft off the conduit")
+
+    # G8b a block is copied from a template sample already in the wanted visibility state; a visibility edit on a copy
+    # is not relied on (Kevin 2026-12-08: P5528419 TRAN_PM copied from the ELBOWS-ON sample still showed its elbows)
+    TPLS = tpl()
+    for pl in P:
+        want = (pl.get("dyn") or {}).get("Visibility1")
+        have = ((TPLS.get(pl.get("template")) or {}).get("dynamicProperties") or {}).get("Visibility1")
+        if want and have and want.upper() != have.upper():
+            add("ERROR", "G8 visibility by edit", pl["dev"], f"{pl['block']} {pl['dev']} wants {want} but is copied from a {have} sample")
+    # G8 no symbol without map evidence: an elbow (SGL_LBE) is drawn only for an elbow the map shows
+    for pl in P:
+        if pl["block"] == "SGL_LBE" and (D.get(pl["dev"] or "") or {}).get("kind") != "elbow":
+            add("ERROR", "G8 symbol not on the map", pl["dev"], f"SGL_LBE drawn on {pl['dev']} at ({pl['pos'][0]:.0f},{pl['pos'][1]:.0f}) but the map shows no elbow there")
+    cnt = collections.Counter(f["rule"] for f in F)
+    print(f"geometry check: {sum(f['level'] == 'ERROR' for f in F)} errors, {sum(f['level'] == 'WARN' for f in F)} warnings {dict(cnt)}")
+    for f in F: print(f"  {f['level']:5} {f['rule']:26} {f['msg']}")
+    if a.json: json.dump(F, open(a.json, "w"), indent=1)
+    sys.exit(1 if any(f["level"] == "ERROR" for f in F) else 0)
+
+
+if __name__ == "__main__":
+    main()

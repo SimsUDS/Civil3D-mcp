@@ -1,0 +1,956 @@
+"""Stage 4: draw a netlist as a civil3d_entity job. NO condensing: geometry is the map's, scaled (3 ft per ref unit).
+
+    python draft_netlist.py <netlist.json> <out job.json> --origin X,Y [--erase <query.json>]
+
+Connectivity is never decided here. Every block is placed first; each cable piece is then drawn from the exact
+terminal point of the device at one end to the exact terminal point at the other (squared with one elbow when the map
+end was off the terminal). So a cable can only be loose where the netlist says it is (an "open" end, drawn as is and
+listed). Blocks are copies of the template samples (insert-by-name draws invisible blocks in this template).
+"""
+import json, math, sys, argparse, re, collections, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from blocks import COMPANIONS
+from geom import ARR_LEN, ARR_CROSS_MAX, attach_point, ATTACH, slide_end, TERM, block_terminals, map_bends, fillet, footprint, clean_run, crosses_interior, text_poly, poly_box, poly_hits_box, box_overlap, text_box, TEXT_GAP
+
+S = 3.0                      # ft per ref unit (the same overall size as Ash)
+H, CW = 3.2, 2.412           # text height, width per character (Ash's Standard)
+SL = "SingleLine"
+TPL_FILE = r"C:/civ3dmcp/jobs/Singleline/_analysis/template_v2.json"
+SRC = {
+    "SGL_SUB_SOURCE": "70DB", "SGL_BOX": "708C", "SGL_SW_3W_RAG": "6E07", "SGL_SW_2W_RAM": "6E50", "SGL_TRAN_FUSED": "6C98",
+    "SGL_PH": "7078", "SGL_PH_FUSED": "707D", "SGL_PO_WD_JO_IN": "6B4B", "SGL_SW_PO_OPEN": "6BF3", "SGL_SYM_ARR_DC": "6B46",
+    "SGL_OH_FI": "6B8C", ("SGL_TRAN_DE", "LB-ELBOWS-ON"): "6D09", ("SGL_TRAN_DE", "LB-ELBOWS-OFF"): "7889",
+    ("SGL_TRAN_PM", "LB-ELBOWS-ON"): "6CE6", ("SGL_TRAN_PM", "LB-ELBOWS-OFF"): "77AC",   # Kevin 2026-12-08: P5528419 showed ON
+    "SGL_SW_4W_RAG": "6E16", "SGL_SW_3W_RAM": "6E5D", "SGL_SW_4W_RAM": "6E6C", "SGL_SW_5W_RAM": "6E7D", "SGL_SW_5W_RAG": "6E27",
+    "SGL_JBAR_4W": "7011", "SGL_JBAR_3W": "700C", "SGL_SW_3W": "6F93", "SGL_BURD_SW_FUSED": "6F89", "SGL_PMH_PME_05": "6D83",
+    "SGL_TRAN_BP": "6C9D", "SGL_PMH_PME_06": "6D8E", "SGL_PMH_PME_09": "6DA6", "SGL_PMH_PME_01": "6D58",
+    "SGL_SUB_CUST_PP": "70EA", "SGL_BLF": "6B6F", "SGL_TRAN_PM": "6CE6", "SGL_TRAN_PM_1PH_DEDF_NFUSED": "6CA2",
+    "SGL_SW_CL_POLE": "6BEE", "SGL_LBE": "6D2B", "SGL_CAPBANK": "6B50", "SGL_TRAN": "6C93", "SGL_CAP": "6D36",
+}
+TXT_SRC = "6C79"             # template Standard 3.2 text; labels are copies of it (create has no style field)
+INLINE_HALF = {"SGL_SW_CL_POLE": 13.5, "SGL_SW_PO_OPEN": 8.0, "SGL_BLF": 5.0}
+
+
+def rot(v, deg):
+    a = math.radians(deg); return (v[0] * math.cos(a) - v[1] * math.sin(a), v[0] * math.sin(a) + v[1] * math.cos(a))
+
+
+def ang(a, b): return math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+
+
+def snap90(deg, tol=20):
+    s = round(deg / 90) * 90
+    return s % 360 if abs(((deg - s) + 180) % 360 - 180) <= tol else deg % 360
+
+
+def readable(a):
+    while a <= -90: a += 180
+    while a > 90: a -= 180
+    return a
+
+
+def simplify(pts, tol):
+    if len(pts) < 3: return pts
+    a, b = pts[0], pts[-1]; L = math.dist(a, b) or 1e-9
+    dmax, k = 0, 0
+    for i in range(1, len(pts) - 1):
+        p = pts[i]; d = abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / L
+        if d > dmax: dmax, k = d, i
+    if dmax <= tol: return [a, b]
+    return simplify(pts[:k + 1], tol)[:-1] + simplify(pts[k:], tol)
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("net"); ap.add_argument("out")
+    ap.add_argument("--origin", required=True); ap.add_argument("--erase")
+    ap.add_argument("--tie-layers", default="{}", help="JSON {tie circuit name: CIRCUIT-n layer} from the sheet config")
+    a = ap.parse_args()
+    OX, OY = map(float, a.origin.split(","))
+    N = json.load(open(a.net)); D, E = N["devices"], N["edges"]
+    layer = N["circuit"]
+    TPL = {e["handle"]: e for e in json.load(open(TPL_FILE))["entities"]}
+    TIEL = json.loads(a.tie_layers)
+    W = lambda p: (OX + p[0] * S, OY - p[1] * S)        # ref (y down) -> drawing feet
+    creates, copies, edits, texts = [], [], [], []
+    stat = collections.Counter(); issues = []; warnings = []
+
+    DEVB = collections.defaultdict(list); CUR = [None]
+    PLACE = []
+    def ins(name, p, r=0.0, dyn=None, attrs=None, mirror=False, lay=SL):
+        vis = (dyn or {}).get("Visibility1")
+        h = SRC.get((name, vis)) or SRC.get(name)
+        if h is None:
+            h = next((k for k, e in TPL.items() if e.get("blockName") == name), None)
+            if h is None: raise KeyError(name)
+        s = TPL[h]; cid = f"b{len(copies)}"
+        copies.append({"id": cid, "handles": [h], "dx": round(p[0] - s["position"]["x"], 4), "dy": round(p[1] - s["position"]["y"], 4)})
+        if mirror: copies[-1]["mirrorX"] = round(p[0], 4)
+        e = {"ref": f"{cid}:{h}"}
+        if r: e["rotationDeg"] = round(r % 360, 4)
+        if s["layer"] != lay: e["layer"] = lay
+        if dyn: e["dynamicProperties"] = dyn
+        if attrs: e["attributes"] = attrs
+        if len(e) > 1: edits.append(e)
+        stat[name] += 1
+        if CUR[0]: DEVB[CUR[0]].append(name)
+        PLACE.append({"cid": len(copies) - 1, "dev": CUR[0], "block": name, "pos": [round(p[0], 3), round(p[1], 3)], "rot": round((r or 0) % 360, 3),
+                      "mirror": mirror, "dyn": dyn or {}, "attrs": attrs or {}, "layer": lay, "template": h})
+
+    def move_dev(dv, dx, dy):
+        """slide a device as drawn: its blocks, labels, terminals and cable ends (Kevin 2026-12-08 alignment rules)."""
+        for pl in PLACE:
+            if pl["dev"] == dv:
+                pl["pos"] = [round(pl["pos"][0] + dx, 3), round(pl["pos"][1] + dy, 3)]
+                if pl.get("cid") is not None:
+                    cp = copies[pl["cid"]]; cp["dx"] = round(cp["dx"] + dx, 4); cp["dy"] = round(cp["dy"] + dy, 4)
+                    if "mirrorX" in cp: cp["mirrorX"] = round(cp["mirrorX"] + dx, 4)
+                if pl.get("create") is not None:
+                    cr = creates[pl["create"]]["position"]; cr["x"] = round(cr["x"] + dx, 4); cr["y"] = round(cr["y"] + dy, 4)
+        for t in texts:
+            if t["dev"] == dv: t["pos"] = (t["pos"][0] + dx, t["pos"][1] + dy)
+        for st in STEMS:                                   # a hung transformer's stem conduit moves with it
+            if st["dev"] == dv:
+                for q_ in creates[st["create"]]["points"]: q_["x"] = round(q_["x"] + dx, 4); q_["y"] = round(q_["y"] + dy, 4)
+        for key in [k_ for k_ in WAYPT if k_.split(".")[0] == dv]: WAYPT[key] = (WAYPT[key][0] + dx, WAYPT[key][1] + dy)
+        for eid, k, tn in at.get(dv, []):
+            if (eid, k) in TP: p_, en_ = TP[(eid, k)]; TP[(eid, k)] = ((p_[0] + dx, p_[1] + dy), en_)
+
+    def corner_fuse(d):
+        """the fuse's map attach sits on an inner corner of the cable leaving its way, away from the terminal."""
+        for e_ in E:
+            for n_, pts_ in ((e_["a"], e_["pts"]), (e_["b"], e_["pts"][::-1])):
+                if n_ != d.get("on"): continue
+                if math.dist(d["pos"], pts_[0]) > 1.0:
+                    for j_, q_ in enumerate(pts_[1:-1], 1):
+                        if math.dist(d["pos"], q_) <= 0.6: return (e_["id"], n_ == e_["a"], corners(pts_[:j_ + 2]).__len__() - 1)
+        return None
+
+    def corners(pts_):
+        """inner vertices where the run turns (10 deg or more), in order from the first point."""
+        out = []
+        for a_, b_, c_ in zip(pts_, pts_[1:], pts_[2:]):
+            u_ = (b_[0] - a_[0], b_[1] - a_[1]); v_ = (c_[0] - b_[0], c_[1] - b_[1])
+            if math.hypot(*u_) < 1e-6 or math.hypot(*v_) < 1e-6: continue
+            if abs(math.degrees(math.atan2(u_[0] * v_[1] - u_[1] * v_[0], u_[0] * v_[0] + u_[1] * v_[1]))) >= 10: out.append(b_)
+        return out
+
+    def text(s, c, r=0.0, lay=SL, color=None):
+        if "?" in s: lay = "NO-PLOT"                       # an unread letter is never drawn as if read
+        w = CW * len(s); u, v = rot((1, 0), r), rot((0, 1), r)
+        texts.append({"text": s, "rot": r, "layer": lay, "color": color, "dev": CUR[0],
+                      "pos": (c[0] - u[0] * w / 2 - v[0] * H / 2, c[1] - u[1] * w / 2 - v[1] * H / 2)})
+
+    # ------------------------------------------------ edge geometry in drawing feet, keyed by node
+    geo = {e["id"]: [W(q) for q in e["pts"]] for e in E}
+    # a conduit bends in an arc (Kevin 2026-12-07): where the map rounds a UG run's corner, the run is drafted with
+    # the sharp corner the straight legs make, and that corner is drawn as an arc of the map's radius at the end
+    BENDS = collections.defaultdict(list)
+    for e in E:
+        if "UG" not in e["linetype"]: continue
+        g_ = geo[e["id"]]
+        for i0, i1, V, r_, tt in reversed(map_bends(g_)):
+            g_ = g_[:i0] + [V] + g_[i1 + 1:]; BENDS[e["id"]].append((V, r_))
+        geo[e["id"]] = g_
+    at = collections.defaultdict(list)                   # device id -> [(edge id, which end, terminal name)]
+    for e in E:
+        for k, n in ((0, e["a"]), (-1, e["b"])):
+            if "." in n: dv, tn = n.split(".", 1); at[dv].append((e["id"], k, tn))
+    def away(eid, k):                                    # direction from the end into the cable (first real step)
+        g = geo[eid]; o = g[k]; seq = g if k == 0 else g[::-1]
+        for q in seq[1:]:
+            if math.dist(o, q) > 2.0: return ang(o, q)
+        return ang(o, seq[-1])
+    TP = {}                                              # (edge id, end) -> (terminal point, entry: 'v' / 'h' / None)
+
+    def setp(eid, k, p, entry=None): TP[(eid, k)] = (p, entry)
+    # junctions: every cable end at one junction meets at one exact point (a tee: the point on the through run)
+    jpts = collections.defaultdict(list)
+    for e in E:
+        for k, n in ((0, e["a"]), (-1, e["b"])):
+            if "." not in n and n.startswith("J"): jpts[n].append((e["id"], k))
+    for n, mem in jpts.items():
+        cnt = collections.Counter(); pts_ = [geo[eid][k] for eid, k in mem]
+        jp = (sum(p[0] for p in pts_) / len(pts_), sum(p[1] for p in pts_) / len(pts_))
+        for eid, k in mem: setp(eid, k, jp)
+    # bonded devices (a pole switch on its pole, a tie arrow under a way): the in-line one owns the cable ends
+    for x, y in N.get("bonds", []):
+        for p_, q_ in ((x, y), (y, x)):
+            if D.get(p_, {}).get("kind") in ("pole_switch", "blf") and not at.get(p_):
+                at[p_] = list(at.get(q_, []))
+    order = {"pole_switch": 2, "blf": 2, "tie": 3, "fuse": 4, "tap_tran": 4, "capbank": 4, "cap_ground": 4, "elbow": 4, "fi": 5, "tap": 5}
+    WAYPT = {}                                           # "<switch>.way<n>" -> drawn terminal point
+    VAULT = collections.defaultdict(list)                # vault number -> corner points of its equipment (one box each)
+    VMEM = collections.defaultdict(list)
+    TIEGRP = set(); SNAP = []; STUB = {}; TAPS = []; STEMS = []; CORNERF = {}
+    BLF_POLE = {}; BLF_POLE_OF = {}                        # a BLF on a pothead's pole: that pole number heads its stack
+    for b_ in (x for x in D.values() if x["kind"] == "blf"):
+        ph_ = min((x for x in D.values() if x["kind"] == "pothead" and x.get("label")), key=lambda x: math.dist(x["pos"], b_["pos"]), default=None)
+        if ph_ and math.dist(ph_["pos"], b_["pos"]) * S <= 40: BLF_POLE[ph_["id"]] = b_["id"]; BLF_POLE_OF[b_["id"]] = ph_["label"]
+    VNUMS = {d_["vault"] for d_ in D.values() if d_.get("vault")}
+    ELB_ON = {d_["on"].split(".")[0] for d_ in D.values() if d_["kind"] == "elbow" and d_.get("on")}
+
+    # ------------------------------------------------ blocks
+    for d in sorted(D.values(), key=lambda d: order.get(d["kind"], 0)):
+        kd, c = d["kind"], W(d["pos"]); conns = at.get(d["id"], []); CUR[0] = d["id"]
+        lab = d.get("label")
+        if kd == "pole":
+            ins("SGL_PO_WD_JO_IN", c)
+            for eid, k, tn in conns: setp(eid, k, c)
+            if lab: text(lab, (c[0], c[1] + 7.0))
+        elif kd == "sub":
+            ins("SGL_SUB_SOURCE", c)
+            for eid, k, tn in conns:
+                th = math.radians(snap90(away(eid, k))); setp(eid, k, (c[0] + 5 * math.cos(th), c[1] + 5 * math.sin(th)))
+            text(lab, (c[0], c[1] - 14))
+        elif kd == "box" and lab in VNUMS:                   # QC4 3: V5091492 drawn as two boxes
+            w, h = max(7.5, d["w"] * S), max(5.8, d["h"] * S)
+            VAULT[lab] += [(c[0] - w / 2, c[1] - h / 2), (c[0] + w / 2, c[1] + h / 2)]; VMEM[lab].append(d["id"])
+            for eid, k, tn in conns: setp(eid, k, c)
+        elif kd == "box":
+            w, h = max(7.5, d["w"] * S), max(5.8, d["h"] * S)
+            npair = len(d.get("pairs") or [])
+            ins("SGL_BOX", (c[0] - (-10 + w / 2), c[1] - (-7.2 + h / 2)), dyn={"Distance1": round(h, 3), "Distance2": round(w, 3)})
+            tconn = [x for x in conns if x[2].startswith("t")]
+            if tconn and npair:
+                # each pair crosses the box on its own lane: ONE axis for the box (a cable's own direction flips the
+                # offset for the cable coming the other way and swaps the pairs, QC4 4), lanes ordered by where the
+                # pairs' cables run on the map so the loops never cross
+                th0 = math.radians(snap90(away(*tconn[0][:2])) % 180); nrm = (-math.sin(th0), math.cos(th0))
+                def far(eid, k):
+                    g_ = geo[eid]; seq = g_ if k == 0 else g_[::-1]
+                    return next((q for q in seq[1:] if math.dist(q, seq[0]) > 6), seq[-1])
+                side = collections.defaultdict(list)
+                for eid, k, tn in tconn:
+                    q = far(eid, k); side[tn].append((q[0] - c[0]) * nrm[0] + (q[1] - c[1]) * nrm[1])
+                lanes = sorted(side, key=lambda t_: sum(side[t_]) / len(side[t_]))
+                off = {t_: (i_ - (len(lanes) - 1) / 2) * 2.5 for i_, t_ in enumerate(lanes)}
+            for eid, k, tn in conns:
+                if tn.startswith("t") and npair:
+                    setp(eid, k, (c[0] + nrm[0] * off[tn], c[1] + nrm[1] * off[tn]))
+                else: setp(eid, k, c)
+            if lab: text(lab, (c[0], c[1] + h / 2 + 3.5))
+        elif kd == "gear_switch":
+            n = d["ways"]; typ = d.get("type") or "RAM"
+            name = f"SGL_JBAR_{n}W" if typ == "JBAR" else f"SGL_SW_{n}W_{typ}"
+            if name not in TERM: name = f"SGL_SW_{min(max(n, 3), 5)}W_RAM"; issues.append(f"{d['id']}: no {n}-way {typ} block, used {name}")
+            T = TERM[name]; mid = (T[0][0] + T[-1][0]) / 2
+            ybot = OY - (d["pos"][1] + d["h"] / 2) * S       # ways leave the switch's bottom edge on the map
+            ip = (c[0] - mid, ybot - (T[0][1]))
+            op = {}
+            if typ != "JBAR":
+                for w in d.get("open") or []:
+                    op["Angle" if w == 1 else f"Angle{w}"] = math.radians(30) if typ == "RAG" else math.radians(20)   # exact (apply rejects 0.3491)
+            ins(name, ip, dyn=op or None)
+            tw = [(ip[0] + tx, ip[1] + ty) for tx, ty in T]
+            for i_, q_ in enumerate(tw): WAYPT[f"{d['id']}.way{i_ + 1}"] = q_
+            for eid, k, tn in conns:
+                i = int(tn[3:]) - 1
+                if i < len(tw): setp(eid, k, tw[i], "v")
+                else: issues.append(f"{d['id']} {tn}: block has {len(tw)} ways")
+            top = footprint(PLACE[-1])[3]
+            text(lab, (c[0], top + 1.0 + H / 2))                # above the switch (QC4 7), inside its vault
+            if d.get("vault"): VMEM[d["vault"]].append(d["id"])
+        elif kd == "pme":
+            # PME type from its ways (block_conventions): 2 ways thin = PME_05 (lying: r270), 2 ways deep = PME_01,
+            # 4-5 = PME_06, otherwise PME_09
+            name = d["block"]; r_ = 270 if name == "SGL_PMH_PME_05" and d.get("horiz") else 0   # block from the netlist
+            T = [rot(t, r_) for t in TERM[name]]
+            # QC5 1: each printed position is matched to a block terminal by where it sits in the symbol (normalised to
+            # the symbol's and the block's own extents), and the block is placed so the first matched terminal lands on
+            # its map point. A printed position with no block terminal there is an error, never a loose map offset.
+            terms = {tn_: W(tp_) for tn_, tp_ in (d.get("terms") or {}).items()}
+            def norm(P_):
+                xs = [q[0] for q in P_]; ys = [q[1] for q in P_]; w_ = max(xs) - min(xs); h_ = max(ys) - min(ys)
+                return [((q[0] - min(xs)) / w_ if w_ > 0.5 else 0.5, (q[1] - min(ys)) / h_ if h_ > 0.5 else 0.5) for q in P_]
+            match = {}
+            if terms:
+                names_ = list(terms); mn = dict(zip(names_, norm([terms[n_] for n_ in names_]))); bn = norm(T)
+                for n_ in names_:
+                    j = min(range(len(T)), key=lambda j: math.dist(mn[n_], bn[j]))
+                    if math.dist(mn[n_], bn[j]) <= 0.35: match[n_] = j
+            anchor = next(((n_, j) for n_, j in sorted(match.items(), key=lambda x: x[1])), None)
+            if anchor: ip = (terms[anchor[0]][0] - T[anchor[1]][0], terms[anchor[0]][1] - T[anchor[1]][1])
+            else: ip = (c[0] - (T[0][0] + T[-1][0]) / 2, c[1] - (T[0][1] + T[-1][1]) / 2)
+            dyn_ = None
+            gp = {x["on"].split(".")[1] for x in D.values() if x["kind"] == "cap_ground" and (x.get("on") or "").startswith(d["id"] + ".")}
+            if name == "SGL_PMH_PME_09" and {"p2", "p4"} <= gp:     # grounded positions 2 and 4 (Ash PME0223)
+                dyn_ = {"Angle": math.radians(90), "Angle2": math.radians(135)}
+            ins(name, ip, r_, dyn=dyn_); tw = [(ip[0] + tx, ip[1] + ty) for tx, ty in T]
+            for n_, j in match.items(): WAYPT[f"{d['id']}.{n_}"] = tw[j]
+            for n_ in terms:
+                if n_ not in match and any(tn == n_ for _, _, tn in conns): issues.append(f"{d['id']}.{n_}: no {name} terminal where the map prints it")
+            used = set()
+            for eid, k, tn in sorted(conns, key=lambda x: int(x[2][3:]) if x[2].startswith("way") else 0):
+                if f"{d['id']}.{tn}" in WAYPT: t = WAYPT[f"{d['id']}.{tn}"]
+                else:
+                    p0 = geo[eid][k]; free = [t for t in tw if t not in used] or tw
+                    t = min(free, key=lambda t: math.dist(t, p0))
+                used.add(t); setp(eid, k, t)
+            if len(conns) > len(tw): issues.append(f"{d['id']}: {len(conns)} cables, {name} has {len(tw)} terminals (block choice unverified)")
+            if d.get("pnum"): text(d["pnum"], (c[0], c[1] + 12))      # P# above the PME# (map, Ash; QC4 7)
+            text(lab, (c[0], c[1] + 8))
+        elif kd == "bs_switch":
+            name = d.get("block") or "SGL_SW_3W"
+            ins(name, c, dyn={"Visibility1": "LTR-UP"} if name == "SGL_SW_3W" else None)
+            tw = [(c[0] + tx, c[1] + ty) for tx, ty in TERM.get(name, [(0, 0)])]
+            OUTW = {"SGL_SW_3W": [(0, 1), (-1, 0), (1, 0)]}.get(name)          # T up, L left, R right
+            for eid, k, tn in conns:
+                p0 = geo[eid][k]; t = min(tw, key=lambda t: math.dist(t, p0)); setp(eid, k, t)
+                if OUTW:                                       # the cable comes in from outside (QC5 5): out past the
+                    o_ = OUTW[tw.index(t)]; fp_ = footprint(next(x for x in PLACE if x["dev"] == d["id"] and x["block"] == name))
+                    reach = max((fp_[2] - t[0]) if o_[0] > 0 else (t[0] - fp_[0]) if o_[0] < 0 else (fp_[3] - t[1]) if o_[1] > 0 else (t[1] - fp_[1]), 0) + 1.0
+                    STUB[(eid, k)] = (o_[0] * max(3.5, reach), o_[1] * max(3.5, reach))     # block's outline, 1 ft clear
+            text(lab, (c[0] + 12, c[1] - 9))
+            if d.get("vault"): VMEM[d["vault"]].append(d["id"])
+            for cb, off, cr_ in COMPANIONS.get(name, []): ins(cb, (c[0] + off[0], c[1] + off[1]), cr_)
+            if d.get("kva"): text(d["kva"], (c[0] + 16, c[1] - 14))
+        elif kd == "transformer":
+            tk = d.get("tkind")
+            if tk == "1p":
+                ins("SGL_TRAN_BP", c)
+                for eid, k, tn in conns:
+                    th = snap90(away(eid, k)); setp(eid, k, (c[0] + 4.8 * math.cos(math.radians(th)), c[1] + 4.8 * math.sin(math.radians(th))))
+                    # an elbow only where the map draws one on this pad (Kevin 2026-12-07: the PDF shows none on
+                    # the 1-phase dots; they were drawn by habit). The map's elbow devices draw themselves.
+                if lab: text(lab, (c[0], c[1] + 7.5))
+            elif tk == "1pab":
+                name = "SGL_TRAN_PM_1PH_DEDF_NFUSED"; ins(name, c, dyn={"Angle2": 0, "Visibility1": "LB-Elbows-ON"})
+                tw = [(c[0] + tx, c[1] + ty) for tx, ty in TERM[name]]; used = set()
+                for eid, k, tn in conns:
+                    p0 = geo[eid][k]; t = min([t for t in tw if t not in used] or tw, key=lambda t: math.dist(t, p0)); used.add(t); setp(eid, k, t, "h")
+                if lab: text(lab, (c[0], c[1] + 9))
+            else:
+                if not conns:
+                    if lab: text(lab, (c[0], c[1])); stat["transformer label, no cable"] += 1
+                    continue
+                if d.get("block") == "SGL_TRAN_PM":
+                    eid, k, tn = conns[0]; th = snap90(away(eid, k)); r = (th - 90) % 360
+                    ip = (c[0] - rot((0, 12.0), r)[0], c[1] - rot((0, 12.0), r)[1])
+                    ins("SGL_TRAN_PM", ip, r, dyn={"Visibility1": "LB-ELBOWS-OFF"})
+                    for eid, k, tn in conns: setp(eid, k, c)
+                    if lab: text(lab, (ip[0], ip[1] + 9.3))
+                    continue
+                on = (d.get("elbows") or 0) > 0 or d["id"] in ELB_ON; off = 6.0 if on else 4.0
+                eid, k, tn = conns[0]; th = snap90(away(eid, k), 45); r = (th - 90) % 360   # +y faces the cable; 90 deg steps
+                feed = c
+                ip = (feed[0] - rot((0, off), r)[0], feed[1] - rot((0, off), r)[1])
+                ins("SGL_TRAN_DE", ip, r, dyn={"Visibility1": "LB-ELBOWS-ON" if on else "LB-ELBOWS-OFF"})
+                for eid, k, tn in conns: setp(eid, k, feed)
+                if len(conns) > 1: issues.append(f"{d['id']}: {len(conns)} cables on one pad feed")
+                if lab: text(lab, (ip[0], ip[1] + 9.3) if r % 180 else (ip[0] + 12.5, ip[1] + 9.0))
+                if d.get("label2"): text(d["label2"], (ip[0], ip[1] + 5.3) if r % 180 else (ip[0] + 12.5, ip[1] + 5.0))
+        elif kd == "pothead":
+            tip_name, oh_name = "apex", "base"                 # the netlist: apex = UG side (tip), base = OH side
+            p_oh, p_tip = W(d[oh_name]), W(d[tip_name])
+            r = snap90(ang(p_oh, p_tip), 15); L = 16.1 if d.get("fused") else 10.5
+            ins(d["block"], p_oh, r)
+            tip = (p_oh[0] + L * math.cos(math.radians(r)), p_oh[1] + L * math.sin(math.radians(r)))
+            for eid, k, tn in conns:
+                setp(eid, k, tip if tn == tip_name else p_oh)
+                if tn == tip_name: STUB[(eid, k)] = (5.0 * math.cos(math.radians(r)), 5.0 * math.sin(math.radians(r)))
+            if d["id"] in BLF_POLE: pass                       # its number heads the BLF's stack (block_conventions)
+            elif d.get("fd"):                                  # pole number above the fuse id (map, Ash; QC5 9)
+                if lab: text(lab, (p_oh[0], p_oh[1] + 11.2))
+                text(d["fd"], (p_oh[0], p_oh[1] + 7))
+            elif lab: text(lab, (p_oh[0], p_oh[1] + 7))
+        elif kd == "tie":
+            on = d.get("on")
+            tl = TIEL.get((lab or "").strip(), layer)
+            lines_ = d.get("name_block") or ([lab] if lab else [])
+            grp = ((on or "").split(".")[0], tuple(lines_))
+            def tie_text(p0, dy=-4.2):                         # one name block per arrow group (Ash OS2899; QC4 7)
+                if grp in TIEGRP: return
+                TIEGRP.add(grp)
+                for i_, ln in enumerate(lines_): text(ln, (p0[0], p0[1] + i_ * dy), lay=tl)
+            if on and ".way" in on and on in WAYPT:            # under a tie way: the arrow points down out of the way
+                wp = WAYPT[on]; c = (wp[0], wp[1] - 9.0)
+                creates.append({"type": "polyline", "layer": layer, "linetype": "SGL-UG3PH",
+                                "points": [{"x": round(wp[0], 4), "y": round(wp[1], 4)}, {"x": round(c[0], 4), "y": round(c[1], 4)}]})
+                ins("SGL_SYM_ARR_DC", c, 270, lay=tl)
+                tie_text((c[0], c[1] - 9))
+                continue
+            if on and on in D and D[on]["kind"] in ("pole_switch", "pothead"):   # beyond a pole switch / pothead
+                o = W(D[on]["pos"]); th = snap90(ang(o, c))
+                # a pole switch's tie arrow starts at the end of its arm (QC4 5: PS 0906 ROYER started 8 ft short)
+                reach = INLINE_HALF[next(x["block"] for x in PLACE if x["dev"] == on)] if D[on]["kind"] == "pole_switch" else 16
+                c = (o[0] + reach * math.cos(math.radians(th)), o[1] + reach * math.sin(math.radians(th)))
+                if D[on]["kind"] == "pole_switch": WAYPT[f"{on}.arm"] = c
+                ins("SGL_SYM_ARR_DC", c, th, lay=tl)
+                tie_text((c[0] + 8, c[1] - 8))
+                continue
+            for eid, k, tn in conns:
+                th = (away(eid, k) + 180) % 360; ins("SGL_SYM_ARR_DC", c, snap90(th), lay=tl); setp(eid, k, c)
+                th_r = math.radians(snap90(th))
+                tie_text((c[0] + 9 * math.cos(th_r), c[1] + 9 * math.sin(th_r) - 4))
+            if not conns and on:                               # at a cable end
+                eid_k = next(((e["id"], 0) if e["a"] == on else (e["id"], -1) for e in E if on in (e["a"], e["b"])), None)
+                if eid_k and eid_k in TP: c = TP[eid_k][0]
+                th = (away(*eid_k) + 180) % 360 if eid_k else 270
+                ins("SGL_SYM_ARR_DC", c, snap90(th), lay=tl)
+                tie_text((c[0] + 6, c[1] - 8))
+            elif not conns: issues.append(f"{d['id']} ({lab}): tie arrow on nothing")
+        elif kd in ("pole_switch", "blf"):
+            name = "SGL_BLF" if kd == "blf" else "SGL_SW_CL_POLE" if d.get("state") == "closed" else "SGL_SW_PO_OPEN"
+            half = INLINE_HALF[name]
+            if not conns:
+                issues.append(f"{d['id']}: not on a cable"); continue
+            th = snap90(away(*conns[0][:2]), 10)
+            ins(name, c, th)
+            for eid, k, tn in conns:
+                a_ = math.radians(away(eid, k)); u = (math.cos(math.radians(th)), math.sin(math.radians(th)))
+                sgn = 1 if u[0] * math.cos(a_) + u[1] * math.sin(a_) >= 0 else -1
+                setp(eid, k, (c[0] + sgn * half * u[0], c[1] + sgn * half * u[1]))
+            if kd == "pole_switch":
+                num = (lab or "").replace("PS", "").strip()
+                mc = W(d["circle"]); nv = (-math.sin(math.radians(th)), math.cos(math.radians(th)))
+                sd = 1 if (mc[0] - c[0]) * nv[0] + (mc[1] - c[1]) * nv[1] >= 0 else -1
+                ins("SGL_PO_SW", (c[0] + nv[0] * sd * 13.0, c[1] + nv[1] * sd * 13.0), dyn={"Visibility1": "PS"}, attrs={"DEVICE_NUMBER": num, "POLE_NUMBER": d.get("pole") or ""})
+            elif kd == "blf":                                  # one stack (block_conventions V5092568 / BF07957)
+                stack = [BLF_POLE_OF.get(d["id"])] + [lab, d.get("amps")]
+                for dy_, s_ in zip((5.7, 10.6, 15.1), stack):
+                    if s_: text(s_, (c[0] - 6.8 + CW * len(s_) / 2, c[1] - dy_ - H / 2))
+            elif lab: text(lab, (c[0] + 14, c[1] - 14))
+        elif kd == "fi":
+            # SGL_OH_FI: insertion at the pennant tip, a SingleLine line from it to the cable point; the pennant is
+            # mirrored to point away from the cable (drafting-rules, FI07808)
+            tip = W(d["pos"]); onp = W(d["on_point"]) if d.get("on_point") else None
+            mir = bool(onp and onp[0] > tip[0])
+            pol = min((x for x in D.values() if x["kind"] in ("pole", "pole_switch") and x.get("label") and d.get("on_point")),
+                      key=lambda x: math.dist(x["pos"], d["on_point"]), default=None)
+            stn = pol["label"] if pol and pol["kind"] == "pole" and math.dist(pol["pos"], d["on_point"]) <= 10 else \
+                  (pol.get("pole") or "") if pol and math.dist(pol["pos"], d["on_point"]) <= 10 else ""
+            ins("SGL_OH_FI", tip, mirror=mir, attrs={"FI_NUMBER": lab or "", "CURRENT_RATING": d.get("amps") or "", "STRUCTURE_NUMBER": stn})
+            PLACE[-1]["leader"] = bool(d.get("leader") and onp and math.dist(tip, onp) > 0.5)
+            if PLACE[-1]["leader"]:                            # a pennant without a leader belongs to its PS circle (QC4 8)
+                creates.append({"type": "polyline", "layer": SL, "points": [{"x": round(tip[0], 4), "y": round(tip[1], 4)}, {"x": round(onp[0], 4), "y": round(onp[1], 4)}]})
+            if not d.get("on_edge"): issues.append(f"{d['id']}: FI on no cable")
+            pass                                               # number and rating are the block's own attributes
+        elif kd == "cap_ground":
+            on = d.get("on"); p = WAYPT.get(on) if on else None
+            if p is None: p = W(d["pos"]); issues.append(f"{d['id']}: ground on no terminal")
+            dv_ = d.get("dir") or [0, -1]                      # on the terminal, hanging the way the map draws it (QC4 5)
+            ins("SGL_CAP", p, snap90(math.degrees(math.atan2(-dv_[1], dv_[0])), 45))
+        elif kd in ("sig_cri", "ferro"):
+            ins(d["block"], c)
+        elif kd == "tap":
+            e_ = next((e for e in E if e["id"] == d.get("on_edge")), None)
+            th = ang(W(e_["pts"][0]), W(e_["pts"][-1])) + 60 if e_ else 60
+            creates.append({"type": "insert", "blockName": "TAP", "layer": SL, "position": {"x": round(c[0], 4), "y": round(c[1], 4)},
+                            "rotationDeg": round(th % 360, 4), "scale": 40}); DEVB[d["id"]].append("TAP")
+            PLACE.append({"cid": None, "create": len(creates) - 1, "dev": d["id"], "block": "TAP", "pos": [round(c[0], 3), round(c[1], 3)], "rot": round(th % 360, 3),
+                          "mirror": False, "dyn": {}, "attrs": {}, "layer": SL, "template": None}); TAPS.append(len(PLACE) - 1)
+        elif kd == "elbow":
+            on = d.get("on") or ""; host = D.get(on.split(".")[0], {})
+            if host.get("kind") == "transformer": continue      # the pad's own LB-ELBOWS-ON shows it (QC3 J)
+            p = WAYPT.get(on)
+            ins("SGL_LBE", p or c, 270 if p else 0)              # on a way / leg: pointing down out of it (Ash J496 r270)
+        elif kd == "cust_sub":
+            ins("SGL_SUB_CUST_PP", c)
+            fp_ = footprint(PLACE[-1]); rr_ = min(fp_[2] - fp_[0], fp_[3] - fp_[1]) / 2
+            for eid, k, tn in conns:                           # on the circle's edge, never inside it (Kevin 2026-12-08)
+                th_ = math.radians(snap90(away(eid, k), 45)); setp(eid, k, (c[0] + rr_ * math.cos(th_), c[1] + rr_ * math.sin(th_)))
+            if lab: text(lab, (c[0], c[1] + 9))
+        elif kd in ("fuse", "tap_tran"):
+            on = d.get("on"); p = WAYPT.get(on) if on else None
+            if p is None and on:                               # on a cable end / junction: that end's drawn point
+                p = next((TP[(e["id"], k)][0] for e in E for k, n in ((0, e["a"]), (-1, e["b"])) if n == on and (e["id"], k) in TP), None)
+            if p is None: p = c
+            dv_ = d.get("dir"); rr = (math.degrees(math.atan2(-dv_[1], dv_[0])) % 360) if dv_ else 270
+            rr = snap90(rr, 30)
+            host_k = D.get((on or "").split(".")[0], {}).get("kind")
+            if on and ".way" in on and host_k == "gear_switch": rr = 270      # a fuse on a switch way hangs down (Ash GS2819, QC4 5)
+            on_way = bool(on and ".way" in on and host_k == "gear_switch")
+            # a fuse the map hangs at a corner of its way's cable hangs from that corner of the drawn cable, and the
+            # cable runs unbroken from the terminal (Kevin 2026-12-08: GS2898 way 1, squiggle at the foot of the drop)
+            cf_ = corner_fuse(d) if kd == "fuse" and on_way else None
+            if cf_: on_way = False; rr = snap90((math.degrees(math.atan2(-dv_[1], dv_[0])) % 360) if dv_ else 270, 30)
+            if kd == "fuse":
+                ins("SGL_TRAN_FUSED", p if on_way else c, rr)
+                if on_way:
+                    s_tpl = TPL[PLACE[-1]["template"]]; Lx = s_tpl["extents"]["max"]["x"] - s_tpl["position"]["x"]
+                    tail = (p[0] + Lx * math.cos(math.radians(rr)), p[1] + Lx * math.sin(math.radians(rr)))
+                    for e_ in E:
+                        for k_, n_ in ((0, e_["a"]), (-1, e_["b"])):
+                            if n_ == on: setp(e_["id"], k_, tail, "v")      # in line: way, fuse, then the cable
+                if not on_way: SNAP.append(len(PLACE) - 1)     # onto the drawn cable once the cables exist
+                if cf_: CORNERF[len(PLACE) - 1] = cf_
+                if lab: text(lab, (c[0], c[1] - 9.0))          # the label the map prints (V5091497); no box: the map has none
+            elif on_way:
+                # a transformer hung on a way hangs from a short conduit, as long as the map's stem: the stem starts
+                # below the way's elbow (or at the terminal when there is none) and ends at the V (Kevin 2026-12-08: the
+                # PDF shows a tiny conduit from J496 way 3 to the SGL_TRAN; it used to sit on the terminal, on the elbow)
+                top = p[1]
+                if any(x["kind"] == "elbow" and x.get("on") == on for x in D.values()):
+                    h_lbe = SRC.get("SGL_LBE") or next(k for k, e_ in TPL.items() if e_.get("blockName") == "SGL_LBE")
+                    top = footprint({"block": "SGL_LBE", "pos": list(p), "rot": 270, "template": h_lbe, "dyn": {}})[1]
+                stem = max(6.0, math.hypot(*(dv_ or (0, 2))) * S)
+                ip = (p[0], top - stem); at_ = attach_point({"block": "SGL_TRAN", "pos": list(ip), "rot": 270})
+                ins("SGL_TRAN", ip, 270)
+                creates.append({"type": "polyline", "layer": layer, "linetype": "SGL-UG3PH",     # way cables are UG
+                                "points": [{"x": round(p[0], 4), "y": round(p[1], 4)}, {"x": round(at_[0], 4), "y": round(at_[1], 4)}]})
+                STEMS.append({"dev": d["id"], "on": on, "create": len(creates) - 1})
+            else: ins("SGL_TRAN", p, rr)
+        elif kd == "capbank":
+            # bank on the cable end when its lead ends a cable (drafting-rules), else 20 ft beside the line with a leader
+            mode = {"dynamicProperties": None}
+            attrs = {"Equipment #": d.get("label") or "", "Kvar": d.get("kvar") or "", "Structure #": d.get("structure") or ""}
+            dyn = {"Autometed/Switched/Fixed": d.get("mode", "Fixed")}
+            if conns:
+                eid, k, tn = conns[0]; p = geo[eid][k]; right = W(d["pos"])[0] > p[0]
+                ins("SGL_CAPBANK", p, mirror=right, attrs=attrs, dyn=dyn); setp(eid, k, p)
+            elif d.get("land"):
+                lp = W(d["land"])
+                if d["on"] in jpts: lp = TP[jpts[d["on"]][0]][0]
+                b = W(d["pos"]); right = lp[0] < b[0]
+                ip = (lp[0] + (20.0 if right else -20.0), lp[1] + max(-16.0, min(16.0, b[1] - lp[1])))
+                ins("SGL_CAPBANK", ip, mirror=right, attrs=attrs, dyn=dyn)
+                creates.append({"type": "polyline", "layer": SL, "points": [{"x": round(ip[0], 4), "y": round(ip[1], 4)}, {"x": round(lp[0], 4), "y": round(lp[1], 4)}]})
+
+    # ------------------------------------------------ blocks never overlap: a pothead slides back along its axis
+    for pl in [x for x in PLACE if x["block"] in ("SGL_PH", "SGL_PH_FUSED")]:
+        u_ = (math.cos(math.radians(pl["rot"])), math.sin(math.radians(pl["rot"])))
+        for o in PLACE:
+            if o["dev"] == pl["dev"] or o["block"] not in ("SGL_BOX",) + tuple(TERM) + ("SGL_PO_WD_JO_IN", "SGL_TRAN_DE", "SGL_TRAN_BP"): continue
+            if o.get("vault"): continue
+            fa, fb = footprint(pl), footprint(o)
+            if not box_overlap((fa[0] + 0.3, fa[1] + 0.3, fa[2] - 0.3, fa[3] - 0.3), (fb[0] + 0.3, fb[1] + 0.3, fb[2] - 0.3, fb[3] - 0.3)): continue
+            cb = ((fb[0] + fb[2]) / 2 - pl["pos"][0], (fb[1] + fb[3]) / 2 - pl["pos"][1]); sg = 1 if cb[0] * u_[0] + cb[1] * u_[1] > 0 else -1
+            if abs(u_[0]) > abs(u_[1]): need = (fa[2] - fb[0]) if sg > 0 else (fb[2] - fa[0])
+            else: need = (fa[3] - fb[1]) if sg > 0 else (fb[3] - fa[1])
+            mv = -sg * (need + 0.5); move_dev(pl["dev"], u_[0] * mv, u_[1] * mv)
+
+    # ------------------------------------------------ cables: terminal to terminal, squared, simplified
+    CUR[0] = None                                        # cable labels belong to no device
+    loose = []; DRAWN = {}; INTERNAL = collections.defaultdict(list); CIDX = {}
+    vault_of = {x["id"]: x.get("vault") or (x.get("label") if x["kind"] == "box" and x.get("label") in VNUMS else None) for x in D.values()}
+    for e in E:
+        g = simplify(geo[e["id"]], 2.5)
+        va, vb = vault_of.get(e["a"].split(".")[0]), vault_of.get(e["b"].split(".")[0])
+        pa, pb = TP.get((e["id"], 0)), TP.get((e["id"], -1))
+        if va and va == vb and pa and pb:                  # never out of the vault and back in (Kevin's rule; QC4 3)
+            (p1, _), (p2, _) = pa, pb
+            s1, s2 = STUB.get((e["id"], 0)), STUB.get((e["id"], -1))      # side terminals: out first (QC5 5)
+            q1 = (p1[0] + s1[0], p1[1] + s1[1]) if s1 else p1
+            q2 = (p2[0] + s2[0], p2[1] + s2[1]) if s2 else p2
+            # under both end blocks (QC5: 3.5 ft below the terminals still crossed BS0184's circle)
+            ends_fp = [footprint(x) for x in PLACE if x["dev"] in (e["a"].split(".")[0], e["b"].split(".")[0]) and x["block"] in TERM]
+            low = min([p1[1] - 3.5, p2[1] - 3.5] + [f_[1] - 1.5 for f_ in ends_fp])
+            g = [q1, (q1[0], low), (q2[0], low), q2] if abs(q1[0] - q2[0]) > 0.3 else [q1, q2]
+            g = ([p1] if s1 else []) + g + ([p2] if s2 else [])
+            g = clean_run(g)
+            INTERNAL[va].append(e["id"]); CIDX[e["id"]] = len(creates)
+            creates.append({"type": "polyline", "layer": layer, "linetype": e["linetype"], "points": [{"x": round(x, 4), "y": round(y, 4)} for x, y in g]})
+            DRAWN[e["id"]] = [[round(x, 4), round(y, 4)] for x, y in g]
+            continue
+        for k in (0, -1):
+            tp = TP.get((e["id"], k))
+            if not tp:
+                n = e["a"] if k == 0 else e["b"]
+                if "." in n: issues.append(f"{e['id']}: device end {n} got no terminal point")
+                else: loose.append(f"{e['id']} {n}")
+                continue
+            p, entry = tp
+            seq = g if k == 0 else g[::-1]
+            st_ = STUB.get((e["id"], k))
+            if st_:                                            # route to a point 3 ft out from the terminal, then in
+                pe = (p[0] + st_[0], p[1] + st_[1])                  # the stub vector carries its length
+                reach_ = math.hypot(*st_) + 4.0                      # map points the stub covers go (2281297E)
+                while len(seq) > 2 and (math.dist(seq[1], p) < reach_ or math.dist(seq[1], pe) < 4.0): seq.pop(1)
+                nb = seq[1]
+                el = (nb[0], pe[1]) if abs(st_[0]) < 1e-9 else (pe[0], nb[1])     # out of the terminal, then square away
+                seq = [p, pe] + ([el] if math.dist(el, nb) > 0.3 and math.dist(el, pe) > 0.3 else []) + seq[1:]
+                g = seq if k == 0 else seq[::-1]
+                continue
+            # drop vertices that the block now covers (within 2 ft of the terminal, or behind an in-line arm end)
+            while len(seq) > 2 and math.dist(seq[1], p) < 2.0: seq.pop(1)
+            nb = seq[1]
+            if abs(nb[0] - p[0]) > 0.3 and abs(nb[1] - p[1]) > 0.3 and math.dist(seq[0], p) > 0.3:
+                el = (p[0], nb[1]) if entry == "v" or (entry is None and abs(nb[0] - p[0]) < abs(nb[1] - p[1])) else (nb[0], p[1])
+                if math.dist(el, nb) > 0.3: seq.insert(1, el)
+            seq[0] = p
+            g = seq if k == 0 else seq[::-1]
+        if all((e["id"], k) in TP for k in (0, -1)): g = clean_run(g)      # QC4 2: no spikes, hooks or slivers
+        CIDX[e["id"]] = len(creates)
+        creates.append({"type": "polyline", "layer": layer, "linetype": e["linetype"],
+                        "points": [{"x": round(x, 4), "y": round(y, 4)} for x, y in g]})
+        DRAWN[e["id"]] = [[round(x, 4), round(y, 4)] for x, y in g]
+        Ld = sum(math.dist(u, v) for u, v in zip(g, g[1:]))
+        if Ld > e["len_ft"] * 1.3 + 15:                 # a terminal far from where the map put the cable end
+            warnings.append(f"{e['id']} {e['a']} -> {e['b']}: drawn {Ld:.0f} ft, map {e['len_ft']:.0f} ft")
+        for l in e.get("labels", []):                    # cable size / phase text on top of the line, near its map spot
+            q = W(l["at"]); best = None
+            for u, v in zip(g, g[1:]):
+                L = math.dist(u, v)
+                if L < 8: continue
+                t = max(0.15, min(0.85, ((q[0] - u[0]) * (v[0] - u[0]) + (q[1] - u[1]) * (v[1] - u[1])) / L / L))
+                f = (u[0] + t * (v[0] - u[0]), u[1] + t * (v[1] - u[1])); dd = math.dist(q, f)
+                if best is None or dd < best[0]: best = (dd, f, ang(u, v))
+            if best:
+                r = readable(best[2]); nrm = rot((0, 2.7 + H / 2), r)
+                text(l["text"], (best[1][0] + nrm[0], best[1][1] + nrm[1]), r)
+
+    # ------------------------------------------------ end equipment on its conduit (Kevin 2026-12-08)
+    # a transformer / customer sub on one cable is not reached through a jog of 15 ft or less: the equipment moves by
+    # the jog so the conduit runs straight in (P5319466, B5194230, P5122498)
+    ncab_ = collections.Counter(x.split(".")[0] for e_ in E for x in (e_["a"], e_["b"]))
+    mains_ = lambda: [(x, footprint(x)) for x in PLACE if x["block"] in set(TERM) | {"SGL_PO_WD_JO_IN", "SGL_PH", "SGL_PH_FUSED", "SGL_TRAN_DE", "SGL_TRAN_PM", "SGL_TRAN_BP", "SGL_SUB_CUST_PP"}]
+    for e_ in E:
+        ci = CIDX.get(e_["id"])
+        if ci is None or e_["id"] in {x for v_ in INTERNAL.values() for x in v_}: continue
+        for k_, n_ in ((0, e_["a"]), (-1, e_["b"])):
+            dv = n_.split(".")[0]; dd = D.get(dv)
+            if not dd or dd["kind"] not in ("transformer", "cust_sub") or ncab_[dv] != 1 or dd.get("vault"): continue
+            pts = [(q["x"], q["y"]) for q in creates[ci]["points"]]
+            g_ = pts if k_ == -1 else pts[::-1]                # from the far end to the equipment
+            far_k = 0 if k_ == -1 else -1
+            best = None
+            for i in range(len(g_) - 1):
+                a_, b_ = g_[i], g_[i + 1]; L_ = math.dist(a_, b_)
+                if L_ > 15 or L_ < 0.05: continue
+                if i == 0: continue                                # the far end's own exit stays
+                prev_ = g_[i - 1] if i > 0 else None; nxt = g_[i + 2] if i + 2 < len(g_) else None
+                perp = lambda p_, q_: abs((q_[0] - p_[0]) * (b_[0] - a_[0]) + (q_[1] - p_[1]) * (b_[1] - a_[1])) < 0.1 * math.dist(p_, q_) * L_
+                if (prev_ and perp(prev_, a_)) or (nxt and perp(b_, nxt)):
+                    if best is None or L_ < best[0]: best = (L_, i)
+            if not best: continue
+            i = best[1]; v_ = (g_[i][0] - g_[i + 1][0], g_[i][1] - g_[i + 1][1])
+            circ = [x for x in PLACE if x["dev"] == dv and x["block"] == "SGL_SUB_CUST_PP"]   # a 1-phase dot moves like a pad
+            if circ and len(g_) >= 3:
+                # a circle stays put (Kevin 2026-12-08, P5435982): the last leg comes in level with its centre and ends on
+                # the facing edge; a short jog before that leg is taken out by sliding the leg before the jog across
+                fc = footprint(circ[0]); cc = ((fc[0] + fc[2]) / 2, (fc[1] + fc[3]) / 2); rr_ = min(fc[2] - fc[0], fc[3] - fc[1]) / 2
+                a2, a1 = g_[-2], g_[-1]; Lp = math.dist(a2, a1) or 1; up_ = ((a1[0] - a2[0]) / Lp, (a1[1] - a2[1]) / Lp)
+                off = (cc[0] - a1[0]) * -up_[1] + (cc[1] - a1[1]) * up_[0]; nv_ = (-up_[1] * off, up_[0] * off)
+                g2 = list(g_)
+                if len(g2) >= 3 and len(g2) - 2 > 0: g2[-2] = (a2[0] + nv_[0], a2[1] + nv_[1])
+                g2[-1] = (cc[0] - up_[0] * rr_, cc[1] - up_[1] * rr_)
+                for _ in range(3):                             # Z-jogs before the last leg
+                    g2 = clean_run(g2); done_ = True
+                    for j in range(1, len(g2) - 2):
+                        L_ = math.dist(g2[j], g2[j + 1])
+                        if L_ > 15 or j - 1 < 1: continue
+                        vj = (g2[j + 1][0] - g2[j][0], g2[j + 1][1] - g2[j][1])
+                        g2[j - 1] = (g2[j - 1][0] + vj[0], g2[j - 1][1] + vj[1]); g2[j] = (g2[j][0] + vj[0], g2[j][1] + vj[1]); done_ = False; break
+                    if done_: break
+                for eid2, k2, tn2 in at.get(dv, []): TP[(eid2, k2)] = (g2[-1], None)
+                g2 = g2 if k_ == -1 else g2[::-1]
+                creates[ci]["points"] = [{"x": round(x, 4), "y": round(y, 4)} for x, y in g2]
+                continue
+            me = [x for x in PLACE if x["dev"] == dv]
+            clash = any(box_overlap((f0[0] + v_[0] + 0.3, f0[1] + v_[1] + 0.3, f0[2] + v_[0] - 0.3, f0[3] + v_[1] - 0.3), (f1[0] + 0.3, f1[1] + 0.3, f1[2] - 0.3, f1[3] - 0.3))
+                        for x in me for f0 in [footprint(x)] for o, f1 in mains_() if o["dev"] != dv)
+            if clash: warnings.append(f"{dd.get('label') or dv}: moving it onto its conduit would hit another block"); continue
+            g2 = g_[:i + 1] + [(q[0] + v_[0], q[1] + v_[1]) for q in g_[i + 2:]]
+            move_dev(dv, *v_)
+            g2 = clean_run(g2); g2 = g2 if k_ == -1 else g2[::-1]
+            creates[ci]["points"] = [{"x": round(x, 4), "y": round(y, 4)} for x, y in g2]
+
+    # ------------------------------------------------ a branch never runs on top of another cable (QC5)
+    # where a run's end piece lies along another cable into their shared point, the run arrives along its own line
+    def segs_pts(i): return [(creates[i]["points"][j]["x"], creates[i]["points"][j]["y"]) for j in range(len(creates[i]["points"]))]
+    cab_all = [i for i, c_ in enumerate(creates) if c_.get("type") == "polyline" and c_.get("layer", "").startswith("CIRCUIT")]
+    for _ in range(3):
+        moved_any = False
+        for i in cab_all:
+            g_ = segs_pts(i)
+            if len(g_) < 3: continue
+            for at_end in (False, True):
+                pe, pn = (g_[-1], g_[-2]) if at_end else (g_[0], g_[1])
+                L_ = math.dist(pe, pn)
+                if L_ < 0.5: continue
+                u_ = ((pn[0] - pe[0]) / L_, (pn[1] - pe[1]) / L_); lies = False
+                for j in cab_all:
+                    if j == i: continue
+                    h_ = segs_pts(j)
+                    for a_, b_ in zip(h_, h_[1:]):
+                        M = math.dist(a_, b_)
+                        if M < 0.5: continue
+                        w_ = ((b_[0] - a_[0]) / M, (b_[1] - a_[1]) / M)
+                        if abs(u_[0] * w_[0] + u_[1] * w_[1]) < 0.999 or abs((pe[0] - a_[0]) * w_[1] - (pe[1] - a_[1]) * w_[0]) > 0.3: continue
+                        s0 = sorted([(a_[0] - pe[0]) * u_[0] + (a_[1] - pe[1]) * u_[1], (b_[0] - pe[0]) * u_[0] + (b_[1] - pe[1]) * u_[1]])
+                        if min(L_, s0[1]) - max(0.0, s0[0]) > 1.0: lies = True; break
+                    if lies: break
+                if lies:
+                    g2 = slide_end(g_, at_end)
+                    creates[i]["points"] = [{"x": round(x, 4), "y": round(y, 4)} for x, y in clean_run(g2)]
+                    moved_any = True; break
+        if not moved_any: break
+
+    # ------------------------------------------------ bends: the map's rounded UG corners drawn as arcs
+    for eid, bl in BENDS.items():
+        ci = CIDX.get(eid)
+        if ci is None: continue
+        for V, r_ in bl:
+            pts = creates[ci]["points"]
+            ks = [k for k in range(1, len(pts) - 1) if not pts[k].get("bulge") and not pts[k - 1].get("bulge")]
+            k = min(ks, key=lambda k: math.dist((pts[k]["x"], pts[k]["y"]), V), default=None)
+            if k is None or math.dist((pts[k]["x"], pts[k]["y"]), V) > 10:
+                issues.append(f"{eid}: the map bends at ({V[0]:.0f},{V[1]:.0f}) but the drawn run has no corner there"); continue
+            creates[ci]["points"] = fillet(pts, k, r_)
+
+    # ------------------------------------------------ fuses on a cable: onto the drawn cable (corner first, 8 ft)
+    for ix in SNAP:
+        pl = PLACE[ix]; z = tuple(pl["pos"]); best = None
+        if ix in CORNERF and CORNERF[ix][0] in CIDX:          # the map's corner of its way's cable, counted from the way
+            eid_, from_a, nth = CORNERF[ix]
+            pts = [(p_["x"], p_["y"]) for p_ in creates[CIDX[eid_]]["points"]]
+            cs = corners(pts if from_a else pts[::-1])
+            if 0 <= nth < len(cs): best = (0, 0.0, cs[nth])
+            else: issues.append(f"{pl['dev']}: the map hangs it on corner {nth + 1} of {eid_}, drawn with {len(cs)} corners")
+        for c_ in (creates if best is None else []):
+            if c_.get("type") != "polyline" or not c_.get("layer", "").startswith("CIRCUIT"): continue
+            pts = [(p_["x"], p_["y"]) for p_ in c_["points"]]
+            for q in pts[1:-1]:                                # a corner within 8 ft wins (the map hangs it there)
+                if math.dist(q, z) <= 8 and (best is None or best[0] > 0 or math.dist(q, z) < best[1]): best = (0, math.dist(q, z), q)
+            for a_, b_ in zip(pts, pts[1:]):
+                dx, dy = b_[0] - a_[0], b_[1] - a_[1]; L2 = dx * dx + dy * dy
+                t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((z[0] - a_[0]) * dx + (z[1] - a_[1]) * dy) / L2))
+                f_ = (a_[0] + t * dx, a_[1] + t * dy)
+                if math.dist(f_, z) <= 8 and (best is None or (best[0] == 1 and math.dist(f_, z) < best[1])): best = (1, math.dist(f_, z), f_)
+        if not best: issues.append(f"{pl['dev']}: fuse with no drawn cable within 8 ft"); continue
+        q = best[2]; dx, dy = q[0] - z[0], q[1] - z[1]
+        pl["pos"] = [round(q[0], 3), round(q[1], 3)]; copies[pl["cid"]]["dx"] = round(copies[pl["cid"]]["dx"] + dx, 4); copies[pl["cid"]]["dy"] = round(copies[pl["cid"]]["dy"] + dy, 4)
+        for t in texts:
+            if t["dev"] == pl["dev"]: t["pos"] = (t["pos"][0] + dx, t["pos"][1] + dy)
+
+    # ------------------------------------------------ TAPs: the X's crossing point on the conduit (Kevin 2026-12-08)
+    for ix in TAPS:
+        pl = PLACE[ix]; dd = D.get(pl["dev"], {}); z = attach_point(pl); best = None
+        ids = [CIDX[dd["on_edge"]]] if dd.get("on_edge") in CIDX else [i for i, c_ in enumerate(creates) if c_.get("type") == "polyline" and c_.get("layer", "").startswith("CIRCUIT")]
+        for ci in ids:
+            pts = [(q["x"], q["y"]) for q in creates[ci]["points"]]
+            for a_, b_ in zip(pts, pts[1:]):
+                dx, dy = b_[0] - a_[0], b_[1] - a_[1]; L2 = dx * dx + dy * dy
+                if L2 < 1e-9: continue
+                t = max(0.0, min(1.0, ((z[0] - a_[0]) * dx + (z[1] - a_[1]) * dy) / L2)); f_ = (a_[0] + t * dx, a_[1] + t * dy)
+                if best is None or math.dist(f_, z) < best[0]: best = (math.dist(f_, z), f_, math.degrees(math.atan2(dy, dx)))
+        if not best: issues.append(f"{pl['dev']}: TAP with no conduit"); continue
+        r_ = (best[2] + 60) % 360; av = rot(ATTACH["TAP"], r_); pos_ = (best[1][0] - av[0], best[1][1] - av[1])
+        cr = creates[pl["create"]]; cr["position"] = {"x": round(pos_[0], 4), "y": round(pos_[1], 4)}; cr["rotationDeg"] = round(r_, 4)
+        pl["pos"] = [round(pos_[0], 3), round(pos_[1], 3)]; pl["rot"] = round(r_, 3)
+
+    # ------------------------------------------------ vaults: one box round everything a vault holds (QC4 3)
+    # its switches and bars, the fuses / grounds / elbows / transformers hung on their ways, their labels, and the
+    # cables that run between its own ways; 2 ft to spare; the V# above the box
+    CUR[0] = None
+    for v in sorted(set(VMEM) | set(VAULT)):
+        mem = set(VMEM[v]); hung = {x["id"] for x in D.values() if (x.get("on") or "").split(".")[0] in mem and x["kind"] != "tie"}
+        P_ = list(VAULT.get(v, []))
+        for pl in PLACE:
+            if pl["dev"] in mem | hung and pl["block"] != "SGL_BOX":
+                fp = footprint(pl); P_ += [(fp[0], fp[1]), (fp[2], fp[3])]
+        for t in texts:
+            if t["dev"] in mem | hung:
+                w_ = CW * len(t["text"]); P_ += [tuple(t["pos"]), (t["pos"][0] + w_, t["pos"][1] + H)]
+        for eid in INTERNAL.get(v, []): P_ += [tuple(q) for q in DRAWN[eid]]
+        if not P_: continue
+        cx0, cy0, cx1, cy1 = min(q[0] for q in P_), min(q[1] for q in P_), max(q[0] for q in P_), max(q[1] for q in P_)
+        x0, y0, x1, y1 = cx0 - 2.5, cy0 - 2.5, cx1 + 2.5, cy1 + 2.5          # 2.5 ft: over the 2 ft edge rule
+        # a cable along the box is moved off it into a lane (next pass), not taken into the box
+        bw, bh = x1 - x0, y1 - y0
+        CUR[0] = sorted(mem)[0]
+        for m_ in sorted(mem)[1:]: DEVB[m_].append("SGL_BOX")
+        ins("SGL_BOX", (x0 + 10, y0 + 7.2), dyn={"Distance1": round(bh, 3), "Distance2": round(bw, 3)})
+        PLACE[-1]["vault"] = v
+        text(v, ((x0 + x1) / 2, y1 + 1.0 + H / 2))
+    CUR[0] = None
+
+    # ------------------------------------------------ a cable along a box keeps 3 ft off it, in its own lane (QC5 8)
+    # the run's piece beside the box slides out to 3 / 6 / 9 ft, when the pieces either side are square to it
+    internal_ids = {CIDX[e_] for v_ in INTERNAL for e_ in INTERNAL[v_] if e_ in CIDX}
+    for pl in [x for x in PLACE if x["block"] == "SGL_BOX"]:
+        fp = footprint(pl); lanes_used = collections.defaultdict(int)
+        for ci_, c_ in enumerate(creates):
+            if c_.get("type") != "polyline" or not c_.get("layer", "").startswith("CIRCUIT") or ci_ in internal_ids: continue
+            pts = c_["points"]
+            for k in range(1, len(pts) - 2):
+                A, B = (pts[k]["x"], pts[k]["y"]), (pts[k + 1]["x"], pts[k + 1]["y"])
+                if pts[k - 1].get("bulge") or pts[k].get("bulge") or pts[k + 1].get("bulge"): continue
+                P0, P3 = (pts[k - 1]["x"], pts[k - 1]["y"]), (pts[k + 2]["x"], pts[k + 2]["y"])
+                for ax_ in (1, 0):                             # 1: a horizontal piece (y slides), 0: vertical (x slides)
+                    o = 1 - ax_
+                    if abs(A[ax_] - B[ax_]) > 0.05: continue
+                    lo, hi = (fp[0], fp[2]) if ax_ == 1 else (fp[1], fp[3])
+                    if min(max(A[o], B[o]), hi) - max(min(A[o], B[o]), lo) <= 3: continue
+                    e0, e1 = (fp[1], fp[3]) if ax_ == 1 else (fp[0], fp[2])
+                    side = -1 if abs(A[ax_] - e0) < 2.0 else 1 if abs(A[ax_] - e1) < 2.0 else 0
+                    if not side: continue
+                    sq = lambda U, V: abs(U[o] - V[o]) <= 0.06 * abs(U[ax_] - V[ax_])      # square to it (within ~3 deg)
+                    if abs(P0[ax_] - A[ax_]) < 0.5 or abs(P3[ax_] - B[ax_]) < 0.5 or not sq(P0, A) or not sq(P3, B):
+                        continue                               # not a slidable piece: the guard reports it
+                    lanes_used[side] += 1
+                    target = (e0 - 3.0 * lanes_used[side]) if side < 0 else (e1 + 3.0 * lanes_used[side])
+                    for kk in (k, k + 1): pts[kk]["y" if ax_ == 1 else "x"] = round(target, 4)
+
+    # ------------------------------------------------ a cable crosses a tie arrow on its line, never its head
+    # (Kevin 2026-12-08: the 350 CLP hops at OS2899 sat on the arrowheads). The arrow slides on along its own axis and
+    # the line leading into it grows with it, until every crossing is ARR_CROSS_MAX or less from the insertion.
+    for _ in range(6):
+        moved = False
+        for pl in [x for x in PLACE if x["block"] == "SGL_SYM_ARR_DC"]:
+            u_ = rot((1.0, 0.0), pl["rot"]); o_ = tuple(pl["pos"])
+            far = (o_[0] + u_[0] * (ARR_LEN + 2.0), o_[1] + u_[1] * (ARR_LEN + 2.0))
+            worst = 0.0
+            for c_ in creates:
+                if c_.get("type") != "polyline" or not c_.get("layer", "").startswith("CIRCUIT"): continue
+                pts = [(p_["x"], p_["y"]) for p_ in c_["points"]]
+                if any(math.dist(q_, o_) < 0.1 for q_ in (pts[0], pts[-1])): continue      # the line leading in
+                for a_, b_ in zip(pts, pts[1:]):
+                    x_ = crosses_interior(a_, b_, o_, far, 0.0)
+                    if x_: worst = max(worst, (x_[0] - o_[0]) * u_[0] + (x_[1] - o_[1]) * u_[1])
+            if worst <= ARR_CROSS_MAX: continue
+            sh = worst - ARR_CROSS_MAX + 0.5; dx, dy = u_[0] * sh, u_[1] * sh
+            for c_ in creates:                                 # the line leading in: its end follows the arrow
+                if c_.get("type") != "polyline" or not c_.get("layer", "").startswith("CIRCUIT"): continue
+                P_ = c_["points"]
+                for ix_ in (0, -1):
+                    if math.dist((P_[ix_]["x"], P_[ix_]["y"]), o_) < 0.1:
+                        nb = P_[1 if ix_ == 0 else -2]; v_ = (o_[0] - nb["x"], o_[1] - nb["y"])
+                        if abs(v_[0] * u_[1] - v_[1] * u_[0]) < 1e-3 * max(1.0, math.hypot(*v_)):
+                            P_[ix_]["x"] = round(P_[ix_]["x"] + dx, 4); P_[ix_]["y"] = round(P_[ix_]["y"] + dy, 4)
+                        else:
+                            nv = {"x": round(o_[0] + dx, 4), "y": round(o_[1] + dy, 4)}
+                            if ix_ == 0: P_.insert(0, nv)
+                            else: P_.append(nv)
+            CUR_ = pl["dev"]; move_dev(CUR_, dx, dy); moved = True
+        if not moved: break
+
+    # ------------------------------------------------ hops: no two cables cross without one (QC4 1)
+    # a 5.33 ft semicircle (bulge 1) on one of the two: a horizontal line hops up, a vertical line hops left; the hop
+    # goes on the line that has room for it (2.67 ft clear of its own corners), preferring the horizontal one
+    HALF = 2.665
+    cab_i = [i for i, c in enumerate(creates) if c.get("type") == "polyline" and c.get("layer", "").startswith("CIRCUIT")]
+    def segs_of(i):
+        pts = creates[i]["points"]
+        return [(j, (pts[j]["x"], pts[j]["y"]), (pts[j + 1]["x"], pts[j + 1]["y"])) for j in range(len(pts) - 1) if not pts[j].get("bulge")]
+    STEM = 31.2
+    stems = []
+    for pl in PLACE:
+        if pl["block"] == "SGL_SYM_ARR_DC":
+            v_ = rot((STEM, 0.0), pl["rot"]); stems.append((tuple(pl["pos"]), (pl["pos"][0] + v_[0], pl["pos"][1] + v_[1])))
+    for _ in range(200):
+        hit = None
+        for i in cab_i:                                    # a cable across a tie arrow's stem hops over it
+            for j, p, q in segs_of(i):
+                for r, t_ in stems:
+                    x = crosses_interior(p, q, r, t_)
+                    if not x: continue
+                    if min(math.dist(x, p), math.dist(x, q)) >= HALF + 0.3: hit = (i, j, p, q, None, None, r, t_, x); break
+                    # too close to a hop already there (two stems 3.8 ft apart): that hop widens to take both (QC5)
+                    pts_ = creates[i]["points"]; u_ = ((q[0] - p[0]) / math.dist(p, q), (q[1] - p[1]) / math.dist(p, q))
+                    if j + 2 < len(pts_) and pts_[j + 1].get("bulge") and math.dist(x, q) < HALF + 0.3:
+                        pts_[j + 1]["x"], pts_[j + 1]["y"] = round(x[0] - u_[0] * HALF, 4), round(x[1] - u_[1] * HALF, 4); hit = "widened"; break
+                    if j >= 1 and pts_[j - 1].get("bulge") and math.dist(x, p) < HALF + 0.3:
+                        pts_[j]["x"], pts_[j]["y"] = round(x[0] + u_[0] * HALF, 4), round(x[1] + u_[1] * HALF, 4); hit = "widened"; break
+                if hit: break
+            if hit: break
+        if hit == "widened": continue
+        for ii, i in enumerate(cab_i if not hit else []):
+            for i2 in cab_i[ii + 1:]:
+                for j, p, q in segs_of(i):
+                    for j2, r, t_ in segs_of(i2):
+                        x = crosses_interior(p, q, r, t_)
+                        if x: hit = (i, j, p, q, i2, j2, r, t_, x); break
+                    if hit: break
+                if hit: break
+            if hit: break
+        if not hit: break
+        i, j, p, q, i2, j2, r, t_, x = hit
+        def room(p, q): return min(math.dist(x, p), math.dist(x, q)) >= HALF + 0.3
+        def horiz(p, q): return abs(q[1] - p[1]) <= abs(q[0] - p[0])
+        cand = [(i, j, p, q)] + ([(i2, j2, r, t_)] if i2 is not None else [])
+        cand.sort(key=lambda c_: (not room(c_[2], c_[3]), not horiz(c_[2], c_[3])))
+        ci, cj, cp, cq = cand[0]
+        if not room(cp, cq): issues.append(f"hop at ({x[0]:.1f},{x[1]:.1f}): no room on either line"); break
+        u = ((cq[0] - cp[0]) / math.dist(cp, cq), (cq[1] - cp[1]) / math.dist(cp, cq))
+        want = (0.0, 1.0) if horiz(cp, cq) else (-1.0, 0.0)          # H hops up, V hops left
+        right = (u[1], -u[0])                                         # a positive (CCW) bulge lies right of travel
+        b_ = 1.0 if want[0] * right[0] + want[1] * right[1] > 0 else -1.0
+        h0 = {"x": round(x[0] - u[0] * HALF, 4), "y": round(x[1] - u[1] * HALF, 4), "bulge": b_}
+        h1 = {"x": round(x[0] + u[0] * HALF, 4), "y": round(x[1] + u[1] * HALF, 4)}
+        creates[ci]["points"][cj + 1:cj + 1] = [h0, h1]
+    for eid, ci in CIDX.items(): DRAWN[eid] = [[p_["x"], p_["y"]] for p_ in creates[ci]["points"]]
+    BULGES = {eid: [p_.get("bulge", 0) for p_ in creates[ci]["points"]] for eid, ci in CIDX.items()}
+
+    # ------------------------------------------------ labels clear of lines, blocks and each other (QC4 7)
+    # each label keeps its preferred spot when that is clear; otherwise the nearest clear spot round it (sideways
+    # first: a number on a vertical run goes beside the pole), never more than 20 ft away; a label of vault equipment
+    # stays inside its vault box. Same tests as the geometry guard (G6).
+    lines_all = []
+    for c_ in creates:
+        if c_.get("type") == "polyline":
+            pts = [(p_["x"], p_["y"]) for p_ in c_["points"]]; lines_all += list(zip(pts, pts[1:]))
+    solid = [footprint(pl) for pl in PLACE if pl["block"] != "SGL_BOX"]
+    vbox = {}
+    for pl in PLACE:
+        if pl["block"] == "SGL_BOX":
+            b = footprint(pl); lines_all += [((b[0], b[1]), (b[2], b[1])), ((b[2], b[1]), (b[2], b[3])), ((b[2], b[3]), (b[0], b[3])), ((b[0], b[3]), (b[0], b[1]))]
+            if pl.get("vault"): vbox[pl["vault"]] = b
+    def clear(t, pos, placed):
+        bb = poly_box(text_poly(pos, t["rot"], t["text"])); inner = (bb[0] + 0.3, bb[1] + 0.3, bb[2] - 0.3, bb[3] - 0.3)
+        lbox = (bb[0] - 0.25, bb[1] - 0.25, bb[2] + 0.25, bb[3] + 0.25)
+        if any(box_overlap(poly_box([p_, q_]), lbox) and poly_hits_box([p_, q_], lbox) for p_, q_ in lines_all): return False
+        if any(box_overlap(fp, inner) for fp in solid): return False
+        tb = text_box(pos, t["rot"], t["text"], TEXT_GAP / 2)
+        if any(box_overlap(o, tb) for o in placed): return False
+        return True
+    # a device's labels are one stack (P# over PME#, a tie's name block, a pad's two lines): they move together
+    placed = []; moved = 0
+    stacks = collections.OrderedDict()
+    for t in texts:
+        if t["layer"] == "NO-PLOT": continue
+        key = (t["dev"], t["layer"], round(t["rot"] or 0)) if t["dev"] else (id(t),)
+        stacks.setdefault(key, []).append(t)
+    for grp in stacks.values():
+        t0 = grp[0]; dv_ = D.get(t0["dev"] or "", {}); vb = vbox.get(dv_.get("vault")) if dv_ else None
+        if any(t["text"] in vbox for t in grp): vb = None                 # the V# itself sits outside, above its box
+        u, v = rot((1, 0), t0["rot"]), rot((0, 1), t0["rot"])
+        best = None
+        for d_ in (0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20):
+            for dx, dy in ((0, 0),) if d_ == 0 else ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)):
+                off = (u[0] * dx * d_ + v[0] * dy * d_ * 0.6, u[1] * dx * d_ + v[1] * dy * d_ * 0.6)
+                ok = True; tried = []
+                for t in grp:
+                    pos = (t["pos"][0] + off[0], t["pos"][1] + off[1])
+                    if vb:
+                        bb = poly_box(text_poly(pos, t["rot"], t["text"]))
+                        if not (bb[0] > vb[0] + 0.3 and bb[1] > vb[1] + 0.3 and bb[2] < vb[2] - 0.3 and bb[3] < vb[3] - 0.3): ok = False; break
+                    if not clear(t, pos, placed + [text_box(q, t2["rot"], t2["text"], TEXT_GAP / 2) for t2, q in tried]): ok = False; break
+                    tried.append((t, pos))
+                if ok: best = off; break
+            if best: break
+        if best is None: warnings.append(f"labels {[t['text'] for t in grp]}: no clear spot within 20 ft"); best = (0.0, 0.0)
+        if best != (0.0, 0.0): moved += len(grp)
+        for t in grp:
+            t["pos"] = (t["pos"][0] + best[0], t["pos"][1] + best[1]); placed.append(text_box(t["pos"], t["rot"], t["text"], TEXT_GAP / 2))
+    LABELS_MOVED = moved
+
+    # texts -> copies of the template Standard text
+    s_ = TPL[TXT_SRC]
+    for t in texts:
+        cid = f"t{len(copies)}"
+        copies.append({"id": cid, "handles": [TXT_SRC], "dx": round(t["pos"][0] - s_["position"]["x"], 4), "dy": round(t["pos"][1] - s_["position"]["y"], 4)})
+        ed = {"ref": f"{cid}:{TXT_SRC}", "text": t["text"]}
+        if t["rot"]: ed["rotationDeg"] = round(t["rot"] % 360, 4)
+        if t["layer"] != s_["layer"]: ed["layer"] = t["layer"]
+        if t["color"] is not None: ed["colorIndex"] = t["color"]
+        edits.append(ed)
+    erase = []
+    if a.erase:
+        q = json.load(open(a.erase)); ents = q.get("entities") or q.get("result", {}).get("entities", [])
+        erase = [e["handle"] for e in ents]
+    job = {"version": 1, "creates": creates, "copies": copies, "edits": edits, "erase": erase}
+    json.dump(job, open(a.out, "w"), indent=1)
+    rep = {"blocks": dict(stat), "labels_moved": LABELS_MOVED, "loose_ends": loose, "issues": issues, "warnings": warnings, "device_blocks": dict(DEVB), "placements": PLACE,
+           "texts": [{"text": t["text"], "layer": t["layer"], "dev": t.get("dev"), "pos": [round(t["pos"][0], 3), round(t["pos"][1], 3)], "rot": t["rot"]} for t in texts], "cables": [[[p["x"], p["y"]] for p in c["points"]] for c in creates if c.get("type") == "polyline" and c.get("layer", "").startswith("CIRCUIT")], "origin": [OX, OY],
+           "terminals": {k: [round(v[0], 4), round(v[1], 4)] for k, v in WAYPT.items()}, "edges": DRAWN, "edge_bulges": BULGES}
+    json.dump(rep, open(a.out.replace(".json", ".report.json"), "w"), indent=1)
+    xs = [p["x"] for c in creates for p in c.get("points", [])]; ys = [p["y"] for c in creates for p in c.get("points", [])]
+    print(f"{len(creates)} cables, {sum(stat.values())} blocks, {len(texts)} texts, erase {len(erase)}; "
+          f"extents {min(xs):.0f},{min(ys):.0f} .. {max(xs):.0f},{max(ys):.0f}")
+    print(f"loose ends (open in the netlist): {len(loose)}; drafting issues: {len(issues)}")
+    for i in issues: print("  ", i)
+
+
+if __name__ == "__main__":
+    main()
