@@ -18,6 +18,9 @@ Ash job (Royer page 1 + Lawrence page 10). Start with `docs/SKILL.md`.
 | `docs/drafting-rules.md` | Kevin's rules with their reasons |
 | `docs/block_conventions.md` | Block terminals, label offsets and layouts measured from the finished Ash drawing |
 
+Job-specific reference data measured from the Ash drawing (`ash_pages.json`, `ash_vaults.json`,
+`ash_registration.json`, `layout_accepted_ash.json`) lives with the job (`_analysis/ash_reference/`), not in this repo.
+
 The generator reads job files under `C:\civ3dmcp\jobs\Singleline` (template handles, PDF, extracts) by absolute path.
 
 ```

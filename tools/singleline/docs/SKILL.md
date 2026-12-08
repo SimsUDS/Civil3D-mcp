@@ -72,7 +72,7 @@ stacked V#/GS# names, and the vault/line V-box duplicate label.
 ## Vaults: the shared builder
 
 `generator/vault_builder.py` (`compose_vault`, `lower_way_legs`) is the one place a gear-switch vault is laid out,
-from the 41 vaults of the finished Ash drawing (`docs/ash_vaults.json`): the switch block draws its own way numbers
+from the 41 vaults of the finished Ash drawing (`ash_vaults.json`, kept with the job's reference data, not in the repo): the switch block draws its own way numbers
 (no extra "1 2 3"); GS# left-aligned at block top + 1.5; box from 5 ft left of the block to 2.5 ft right, floor 3 ft
 under the switch (32 ft with a tie, the arrow inside), roof block top + 6.5; V# 1.7 ft over the roof; tie names under
 the floor; the vault's own box on a line above the switch is taken inside the vault; way cables turn under the
