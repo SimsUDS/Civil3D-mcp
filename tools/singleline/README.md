@@ -28,3 +28,12 @@ python generator/build_royer_v6.py royer_job_vNN.json <fresh drawing query.json>
 python sweep_ends.py <drawing query.json>
 python road_check.py <drawing query.json>
 ```
+
+## Netlist pipeline (2026-12)
+
+`netlist/` drafts a sheet from the circuit map as a netlist (devices, terminals, cables) instead of condensing it, and
+draws it only when every guard passes. Run `bash netlist/gate.sh <job config .sh>`: census, netlist, rule checks,
+coverage, review sheet, draft job, what was drawn, drawn geometry (`check_geometry.py`, G1–G19) and the job's known
+answers (`golden_test.py`). Shared drawing geometry (block footprints, terminals, attach points, arcs) is in
+`netlist/geom.py`, used by both the drafter and the guards. See `netlist/README.md`. Paths to the job folder and its
+block template are still fixed to `C:/civ3dmcp/jobs/Singleline`, as in `generator/`.

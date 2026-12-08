@@ -240,3 +240,21 @@ Source: Ashsingleline.dwg, EXISTING copy. Every block was measured with block_st
   above the cable there (V5633635, 4126229E) go below. The road clears the street's own edge lines up to 45 ft on
   its north side (EDGE_BANDS), and cross streets that ended on them are carried along themselves onto the road.
   Left over: two Lawrence cross streets (x~24900, x~25385) still stop on the old north edge; a V of short strokes at x~25260.
+
+### Kevin's CAD review of Lawrence (2026-12-08)
+- **Elbows:** LB-ELBOWS-ON only where the map draws the double chevron on the pad's feed (P5319466, P5711986). The
+  pad shape alone never means elbows (P5743057, P5380189, P5438918, P5319624, P5528419 are OFF).
+- **Hung symbols:** a symbol hung on a way hangs down from it, attached. A fuse on a way that also carries a cable is
+  in line, and the cable continues from the fuse's tail (GS2898 way 1).
+- **End equipment:** a pad or 1-phase dot on one conduit moves so the conduit runs straight in, with no jog of 15 ft
+  or less (P5319466, B5194230, P5122498). A customer sub stays where it is: its conduit comes in level and ends on
+  the circle's edge (P5435982).
+- **Potheads:** the conduit leaves a pothead tip straight along the pothead for about 5 ft before turning
+  (2281297E).
+- **No overlaps:** blocks never overlap. The X5177783 box sits on top of the 1659859E pothead tip, as on the map.
+- **Pole switch circle:** the PS circle sits about 13 ft beside its switch (2029249E).
+- **TAP:** the TAP's X crossing point is on the conduit.
+- **Hung transformer stem (Kevin 2026-12-08):** an SGL_TRAN hung on a switch way hangs from a short UG conduit, as long as the map's stem, starting below the way's elbow (J496 leg 3: about 15 ft). It never sits on the terminal or the elbow.
+- **Corner fuse (Kevin 2026-12-08):** a squiggle the map draws at a corner of a way's cable (GS2898 way 1) is an SGL_TRAN_FUSED hanging from that corner of the drawn cable; the cable runs unbroken from the terminal through the corner. It is never on the terminal with the cable starting past it.
+- **SGL_TRAN attach:** the conduit meets the symbol at its insertion point.
+- **Tie arrows and crossings (Kevin 2026-12-08):** a cable crossing a tie arrow hops over its line, a hop plus 2 ft clear of the filled head (the last 13.1 ft of the 31.2 ft SGL_SYM_ARR_DC). Slide the arrow down its axis, lengthening its lead-in, rather than hop over the head.
