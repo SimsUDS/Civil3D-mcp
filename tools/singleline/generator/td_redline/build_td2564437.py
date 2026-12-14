@@ -17,6 +17,11 @@ H, CW = 3.2, 2.412
 SL, CIR = "SingleLine", "CIRCUIT-1"
 GRAY = 8
 ROAD = 157
+BOLD = 90                      # Kevin 2026-12-14: TO BE REPLACED (a removal) and IN: (installed) text plots bold
+
+
+def is_bold(s):
+    return "TO BE REPLACED" in s or "IN:" in s
 TPL = {e["handle"]: e for e in json.load(open(r"C:/civ3dmcp/jobs/Singleline/_analysis/template_v2.json"))["entities"]}
 SRC = {"POLE": "6B4B", "ARR": "6B46", "BLF": "6B6F", "PS": "6BD7", "CLPOLE": "6BEE", "RAR": "7499",
        "PHF": "707D", "BOX": "708C", "CAP": "6B50", "TXT": "6C79"}
@@ -55,6 +60,7 @@ def build(panel, OY):
         if len(e) > 1: edits.append(e)
 
     def text(s, p, r=0.0, al="c", color=None, layer=SL, h=H):
+        if is_bold(s) and color != GRAY: color = BOLD
         cw = CW * h / H; w = cw * len(s); u, v = rot((1, 0), r), rot((0, 1), r)
         off = {"c": w / 2, "l": 0.0, "r": w}[al]
         pos = (p[0] - u[0] * off - v[0] * h / 2, p[1] - u[1] * off - v[1] * h / 2)
@@ -267,6 +273,10 @@ def build(panel, OY):
 
 for name, oy in PANELS.items():
     build(name, oy)
+bad = [e.get("text") for e in edits if e.get("text") and is_bold(e["text"]) and e.get("colorIndex") not in (BOLD, GRAY)]
+bad += [c["text"] for c in creates if c.get("type") == "text" and is_bold(c["text"]) and c.get("colorIndex") not in (BOLD, GRAY)]
+if bad:
+    print("REMOVAL / INSTALL TEXT NOT COLOUR 90:", bad); sys.exit(1)
 if MISFIT:
     print("LABELS DO NOT FIT THEIR SPAN (stretch the span):"); [print("  ", m) for m in MISFIT]; sys.exit(1)
 erase = []
