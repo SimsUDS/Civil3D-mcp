@@ -22,6 +22,15 @@ SRC = {"POLE": "6B4B", "ARR": "6B46", "BLF": "6B6F", "PS": "6BD7", "CLPOLE": "6B
        "PHF": "707D", "BOX": "708C", "CAP": "6B50", "TXT": "6C79"}
 
 creates, copies, edits, hatches = [], [], [], []
+MARGIN = 3.0                   # clear line each side of a conductor label, inside its own span
+BLF_HALF = 7.6                 # SGL_BLF body half length (template extents); terminals at +-5
+MISFIT = []                    # labels longer than their span: the build fails (Kevin 2026-12-14: stretch the span)
+
+
+def span_for(*labels):
+    """length a conductor span needs so its text fits on it (Kevin 2026-12-14: the drawing departs from the PDF length
+    to make the text fit; stretch the conduit, never squeeze or overrun the text)"""
+    return max(len(s) for s in labels) * CW + 2 * MARGIN
 
 
 def rot(v, deg):
@@ -90,6 +99,8 @@ def build(panel, OY):
         while ang <= -90: ang += 180
         while ang > 90: ang -= 180
         n = rot((0, 1), ang); c = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+        if math.dist(a, b) < len(s) * CW + 2 * MARGIN:
+            MISFIT.append(f"{panel}: '{s}' needs {len(s) * CW + 2 * MARGIN:.1f} ft, span is {math.dist(a, b):.1f} ft")
         o = off + H / 2
         text(s, (c[0] + n[0] * o * side, c[1] + n[1] * o * side), ang, "c", color)
 
@@ -142,8 +153,11 @@ def build(panel, OY):
 
     # main line text, on the left reading up (one per span, as the panel)
     lab = "IN:1/0AWCC" if P else "TO BE REPLACED:4A"
-    along(lab, (xm, tee_n), (xm, Y(1302.0)), off=3.6)      # across the tee and PS0424, as the panel prints it
-    for y1, y2 in ((1302.0, 1368.7), (1376.9, 1491.6), (1491.6, 1541.4), (1541.4, 1640.2), (1693.0, 1727.0)):
+    # the tee -> 1/0ATW tee run carries two labels (across PS0424, then below it); split it where both fit
+    ysp = tee_n - span_for(lab)
+    along(lab, (xm, tee_n), (xm, ysp), off=3.6)          # across the tee and PS0424, as the panel prints it
+    along(lab, (xm, ysp), (xm, tee_w))
+    for y1, y2 in ( (1376.9, 1491.6), (1491.6, 1541.4), (1541.4, 1640.2), (1689.6, 1738.7)):
         along(lab, (xm, Y(y1)), (xm, Y(y2)))
     yF = (Y(1750.8) + ph_tail) / 2
     if not P:
@@ -211,12 +225,14 @@ def build(panel, OY):
     text("EX:", (capi[0] - 18.0, capi[1] + 14.5))
 
     # ---------- ADD THIS PORTION: fuse 1096174E BF35152 25A, branch west (GRAY OUT: installed on TD2564447) ----------
-    bx = W(1205.0, 0)[0]
+    # stub main -> fuse body stretched to hold its conductor text (both panels share the geometry)
+    bx = xm - span_for("TO BE REPLACED:4A", "IN:1/0AWCC") - BLF_HALF
+    sh = bx - W(1205.0, 0)[0]                      # everything west of the fuse moves with it
     LT1 = "SGL-OH1"                                  # map/redline draw it dashed: 1-phase OH (check in GeoView)
     pl([(xm, tee_f), (bx + 5.0, tee_f)], "SGL-OH3PH")
     block("BLF", (bx, tee_f))
     stack(["1096174E", "BF35152", "25A"], (bx - 6.8, tee_f - 5.7), pitch=4.7)
-    k1, p175 = (W(1168.0, 0)[0], tee_f), W(1155.3, 1725.3)
+    k1, p175 = (W(1168.0, 0)[0] + sh, tee_f), (W(1155.3, 1725.3)[0] + sh, W(1155.3, 1725.3)[1])
     d = (-0.658, 0.753)
     a1 = (p175[0] + d[0] * 25.0, p175[1] + d[1] * 25.0)
     pl([(bx - 5.0, tee_f), k1, p175, a1], LT1, color=GRAY)
@@ -227,7 +243,7 @@ def build(panel, OY):
     text("1096175E", (p175[0] - 5.5, p175[1]), al="r", color=GRAY)
     text("EX:37.5KVA", (p175[0] - 5.5, p175[1] - 5.0), al="r", color=GRAY)
     along("1/0AWCC" if P else "4A", p175, a1, side=1, color=GRAY)
-    text("IN:1/0AWCC" if P else "TO BE REPLACED:4A", (bx - 5.0, tee_f + 2.7 + H / 2))
+    along("IN:1/0AWCC" if P else "TO BE REPLACED:4A", (bx + BLF_HALF, tee_f), (xm, tee_f))
 
     # ---------- pothead -> UG -> X5027550 -> TO LOAD ----------
     tipP = (xm, ph_tail - 16.0)
@@ -251,6 +267,8 @@ def build(panel, OY):
 
 for name, oy in PANELS.items():
     build(name, oy)
+if MISFIT:
+    print("LABELS DO NOT FIT THEIR SPAN (stretch the span):"); [print("  ", m) for m in MISFIT]; sys.exit(1)
 erase = []
 if len(sys.argv) > 2:
     R = json.load(open(sys.argv[2]))
