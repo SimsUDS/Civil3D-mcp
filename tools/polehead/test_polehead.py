@@ -144,6 +144,18 @@ class NewRulesTest(unittest.TestCase):
         attrs = [e['attributes'] for k, h, e in J.edits if h == ph.TLM[0]][0]
         self.assertEqual((attrs['EX-LOAD'], attrs['PR-LOAD']), ('123.47', '113.72'))
 
+    def test_tlm_no_addresses_uses_no_address_list(self):
+        J = self._sheet(tlm=dict(ex=['25', '6.8', '1', '27'], addr=[], notes=['2+ MILES']))
+        e = [e for k, h, e in J.edits if h == ph.TLM[0]][0]
+        self.assertEqual(e['dynamicProperties']['ADDRESS LIST'], 'NO ADDRESS LIST')
+        box = [e for k, h, e in J.edits if h == ph.TLMNOTE['box']][0]
+        self.assertAlmostEqual(box['vertices'][0]['y'], 114.314, 3)
+
+    def test_tlm_one_address_list_1(self):
+        J = self._sheet(tlm=dict(addr=[['1 MAIN ST', 'M1']]))
+        e = [e for k, h, e in J.edits if h == ph.TLM[0]][0]
+        self.assertEqual(e['dynamicProperties']['ADDRESS LIST'], 'ADDRESS LIST 1')
+
     def test_tlm_burst_rows(self):
         addr = [['%d MAIN ST' % i, 'M%d' % i] for i in range(12)]
         J = self._sheet(tlm=dict(addr=addr, notes=['A']))
