@@ -163,7 +163,7 @@ arrowhead), horizontal dim labels stepped up 8 until clear of other labels and
 callout text, X CONDs starting at the pin, span guy halves 2E3466 / 2E3954,
 anchor scale from the shortest lead, DG stacking and lift, pole label by guy
 side, CREW/NOTE/GPS/ELEV stack, ELEV as a bare number, TLM street-only
-addresses and ADDRESS LIST visibility, pole names and row 3 sheet numbers.
+addresses and ADDRESS LIST visibility (NO ADDRESS LIST when none are supplied), pole names and row 3 sheet numbers.
 
 - Pole `calcs`: `[{"hdr": "%%UUNGUYED DE CALC (7733E)", "rows": [["left", "= right"], ...]}]`, drawn from the NOTE
   stash pieces, first box top at Cy - 100, each next 10 below. In combined

@@ -1138,7 +1138,7 @@ def build_sheet(J, Cx, Cy, sheet):
             attr['METER%d' % (i + 1)] = m
         ix, iy = Cx + 777.554, Cy + 114.314
         J.cp([TLM[0]], ix - TLM[1], iy - TLM[2], edit=[dict(
-            dynamicProperties={'ADDRESS LIST': 'ADDRESS LIST %d' % max(1, min(10, len(addr)))}, attributes=attr)])
+            dynamicProperties={'ADDRESS LIST': tlm_list_state(len(addr))}, attributes=attr)])
         if len(addr) > 10 and not sheet.get('tlm_extra'):
             J.report.append('%s: no tlm_extra handles in the spec; using the TD2536012 handles' % sheet['pole'])
         tlm_extra_rows(J, ix, iy, addr[10:], sheet.get('tlm_extra'))
@@ -1316,9 +1316,16 @@ def build_calc(J, Cx, top, calc):
     return bot
 
 
+def tlm_list_state(n):
+    """ADDRESS LIST visibility: NO ADDRESS LIST when no address or meter was supplied (Kevin, TD2564437)."""
+    return 'NO ADDRESS LIST' if n <= 0 else 'ADDRESS LIST %d' % min(10, n)
+
+
 def tlm_bottom(iy, n):
-    """Bottom of the visible TLM table, including burst rows 11 and up."""
-    n = max(1, n)
+    """Bottom of the visible TLM table, including burst rows 11 and up. No addresses: NO ADDRESS LIST ends the
+    table at the insertion point (PRI. CIRCUIT row is the last one)."""
+    if n <= 0:
+        return iy
     if n <= 10:
         return iy - 70.40 - (n - 5) * 11.73
     return iy - TLM_L10_BOTTOM - (n - 10) * TLM_ROW
