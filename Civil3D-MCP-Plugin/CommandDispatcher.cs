@@ -30,6 +30,8 @@ public static class CommandDispatcher
       "newDrawing" => DrawingCommands.NewDrawingAsync(parameters),
       "listDocuments" => DrawingCommands.ListDocumentsAsync(),
       "activateDocument" => DrawingCommands.ActivateDocumentAsync(parameters),
+      "openDrawing" => DrawingCommands.OpenDrawingAsync(parameters),
+      "closeDrawing" => DrawingCommands.CloseDrawingAsync(parameters),
       "saveDrawing" => DrawingCommands.SaveDrawingAsync(parameters),
       "undoDrawing" => DrawingCommands.UndoDrawingAsync(parameters),
       "redoDrawing" => DrawingCommands.RedoDrawingAsync(parameters),

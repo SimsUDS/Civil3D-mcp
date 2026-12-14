@@ -103,6 +103,41 @@ public static class CivilExecution
     }
   }
 
+  /// <summary>
+  /// Runs an action in AutoCAD's application context (on the next Idle), where opening and closing
+  /// documents is allowed and which exists even when no drawing is open (the command context does
+  /// not: ExecuteInCommandContextAsync never runs with zero documents).
+  /// </summary>
+  public static async Task<T> ExecuteInApplicationContextAsync<T>(Func<T> action, TimeSpan? timeout = null)
+  {
+    return await ExecuteSerializedAsync(async () =>
+    {
+      var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+      EventHandler? onIdle = null;
+      onIdle = (_, _) =>
+      {
+        App.Idle -= onIdle;
+        try
+        {
+          completion.TrySetResult(action());
+        }
+        catch (Exception ex)
+        {
+          completion.TrySetException(ex);
+        }
+      };
+      App.Idle += onIdle;
+
+      var finished = await Task.WhenAny(completion.Task, Task.Delay(timeout ?? TimeSpan.FromMinutes(5)));
+      if (finished != completion.Task)
+      {
+        App.Idle -= onIdle;
+        throw new JsonRpcDispatchException("CIVIL3D.TIMEOUT", "Civil 3D did not become idle to run the operation.");
+      }
+      return await completion.Task;
+    });
+  }
+
   public static Task<T> ReadAsync<T>(Func<Document, CivilDocument, Database, Transaction, T> action)
   {
     return ExecuteAsync(action, false);

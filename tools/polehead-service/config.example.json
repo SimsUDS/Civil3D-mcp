@@ -1,0 +1,36 @@
+{
+  "_comment": "Copy to config.json and edit. Paths use forward slashes or doubled backslashes.",
+
+  "host": "127.0.0.1",
+  "port": 8765,
+  "public_url": "http://localhost:8765",
+  "passcode": "change-me",
+  "max_upload_mb": 200,
+  "allowed_extensions": [".pdf", ".xlsx", ".xls", ".png", ".jpg", ".jpeg", ".dwg"],
+  "project_pattern": "^TD\\d{6,8}$",
+
+  "uds_root": "C:/civ3dmcp/jobs/Planning/UDS",
+  "template_dwg": "C:/civ3dmcp/jobs/Planning/UDS/AI AUD OH Template 2024.dwg",
+  "drawing_suffix": " Poleheads.dwg",
+  "fork_repo": "C:/civ3dmcp/Civil3D-mcp",
+
+  "civil3d_port": 8090,
+  "mcp_server_js": "C:/civ3dmcp/civil3d-mcp/build/index.js",
+  "mcp_http_port": 3090,
+
+  "claude_exe": "",
+  "claude_timeout_minutes": 180,
+  "claude_model": "",
+  "allowed_tools": [
+    "Read", "Write", "Edit", "Glob", "Grep", "Agent",
+    "Bash(python *)", "Bash(python3 *)", "Bash(py *)", "Bash(date*)", "Bash(TZ=*)",
+    "Bash(ls *)", "Bash(mkdir *)", "Bash(mv *)", "Bash(cp *)",
+    "mcp__civil3d-service__*"
+  ],
+
+  "dry_run": true,
+
+  "email_mode": "off",
+  "email_cc": "",
+  "notify_on_failure": ""
+}
