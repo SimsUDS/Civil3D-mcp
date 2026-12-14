@@ -274,6 +274,93 @@ public static class DrawingCommands
     };
   }
 
+  /// <summary>
+  /// Opens an existing drawing file (path inside the import roots) as a new tab and makes it active.
+  /// When that file is already open, it is only activated. Unlike newDrawing with a template, the
+  /// drawing keeps its own file name and object handles.
+  /// </summary>
+  public static async Task<object?> OpenDrawingAsync(JsonObject? parameters)
+  {
+    var rawPath = PluginRuntime.GetOptionalString(parameters, "path");
+    if (string.IsNullOrWhiteSpace(rawPath))
+    {
+      throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", "openDrawing requires 'path' (full path to a .dwg).");
+    }
+    var path = FileBoundary.ResolveImportPath(rawPath, ".dwg");
+    if (!File.Exists(path))
+    {
+      throw new JsonRpcDispatchException("CIVIL3D.NOT_FOUND", $"No drawing at '{path}'.");
+    }
+    var readOnly = PluginRuntime.GetOptionalBool(parameters, "readOnly") ?? false;
+
+    var already = OpenDocuments().FirstOrDefault(d => string.Equals(
+      SafeFullPath(d.Database.Filename), path, StringComparison.OrdinalIgnoreCase));
+    if (already != null)
+    {
+      var activated = await ActivateDocumentAsync(new JsonObject { ["drawing"] = path });
+      return new Dictionary<string, object?> { ["opened"] = false, ["alreadyOpen"] = true, ["activation"] = activated };
+    }
+
+    // Application context: works with no drawing open, and is where AutoCAD wants documents opened.
+    var opened = await CivilExecution.ExecuteInApplicationContextAsync(() =>
+    {
+      var doc = DocumentCollectionExtension.Open(App.DocumentManager, path, readOnly);
+      App.DocumentManager.MdiActiveDocument = doc;
+      return doc;
+    });
+
+    // The switch can land after the command context ends; give it a moment (as activateDocument does).
+    for (var i = 0; i < 50 && !ReferenceEquals(App.DocumentManager.MdiActiveDocument, opened); i++)
+    {
+      await Task.Delay(100);
+    }
+
+    return new Dictionary<string, object?>
+    {
+      ["opened"] = true,
+      ["alreadyOpen"] = false,
+      ["drawing"] = DescribeDocument(opened, App.DocumentManager.MdiActiveDocument),
+    };
+  }
+
+  /// <summary>
+  /// Closes an open drawing (runs in the application context, so the active tab can be closed too).
+  /// save=true saves it first; otherwise changes since the last save are discarded.
+  /// </summary>
+  public static async Task<object?> CloseDrawingAsync(JsonObject? parameters)
+  {
+    var query = PluginRuntime.GetOptionalString(parameters, "drawing");
+    if (string.IsNullOrWhiteSpace(query))
+    {
+      throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", "closeDrawing requires 'drawing' (full path, file name or part of it).");
+    }
+    var save = PluginRuntime.GetOptionalBool(parameters, "save") ?? false;
+    var target = ResolveDocument(query);
+    var identity = PluginRuntime.GetDrawingIdentity(target);
+    var filePath = target.Database.Filename;
+
+    // Application context, so the active drawing can be closed too.
+    await CivilExecution.ExecuteInApplicationContextAsync<object?>(() =>
+    {
+      if (save)
+      {
+        target.CloseAndSave(filePath);
+      }
+      else
+      {
+        target.CloseAndDiscard();
+      }
+      return null;
+    });
+
+    return new Dictionary<string, object?>
+    {
+      ["closed"] = true,
+      ["saved"] = save,
+      ["drawing"] = identity,
+    };
+  }
+
   public static Task<object?> UndoDrawingAsync(JsonObject? parameters)
   {
     var steps = PluginRuntime.GetOptionalInt(parameters, "steps") ?? 1;
