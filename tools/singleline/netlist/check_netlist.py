@@ -31,9 +31,32 @@ def main():
     acc = N.get("overrides", {}).get("accept_open", {})
     for e in E:
         for n in (e["a"], e["b"]):
+            if "." not in n and n.startswith("D"): add("INFO", "R1 dead end on a ring pole", e["id"], f"{n}: the run stops on a ring pole")
             if "." not in n and n.startswith("O"):
                 if n in acc: add("INFO", "R1 open end (accepted)", e["id"], f"{n}: {acc[n]}")
                 else: add("ERROR", "R1 open end", e["id"], f"cable {e['id']} ({e['linetype']}, {e['len_ft']} ft) end {n} touches nothing")
+    # R11 one map run keeps one overhead linetype where two of its pieces meet and the map's stroke does not change
+    # (QC Ash 1: rings counted per piece flipped OH3PH / OH3PHwN along one run)
+    at_n = collections.defaultdict(list)
+    for e in E:
+        for n in (e["a"], e["b"]): at_n[n].append(e)
+    for n, es in at_n.items():
+        if len(es) != 2: continue
+        x, y = es
+        if x.get("run") is None or x.get("run") != y.get("run") or "OH" not in x["linetype"] or "OH" not in y["linetype"]: continue
+        if x["linetype"] != y["linetype"] and x.get("pattern") == y.get("pattern"):
+            add("ERROR", "R11 linetype flips on one run", n, f"{x['id']} {x['linetype']} / {y['id']} {y['linetype']} meet at {n} on one map run")
+    # R12 an overhead piece's linetype agrees with its own map stroke (QC Ash 2: solid ringed pieces drawn OH1PHwN, a
+    # dashed ringed 2.4KV SL drop drawn OH3PHwN): solid -> a 3-phase type unless a phase label or the 1-phase feed
+    # above it says fewer; dashed (or ticked) with rings -> OH1PHwN
+    for e in E:
+        lt = e["linetype"]
+        if "OH" not in lt or e.get("stub") or any(w.startswith("override") for w in e.get("why", [])): continue
+        why = " ".join(e.get("why", []))
+        if e.get("pattern") == "solid" and "1PH" in lt and "phase label" not in why and "downstream of 1-phase" not in why:
+            add("ERROR", "R12 linetype vs stroke", e["id"], f"{e['id']} reads solid on the map but is {lt}")
+        if e.get("pattern") in ("dashed", "ug") and (e.get("rings") or 0) >= 2 and lt != "SGL-OH1PHwN" and "phase label" not in why:
+            add("ERROR", "R12 linetype vs stroke", e["id"], f"{e['id']} reads dashed with rings on the map but is {lt}")
     # R2 a cable never runs from a terminal back to the same terminal / device
     for e in E:
         if dev_of(e["a"]) and dev_of(e["a"]) == dev_of(e["b"]) and D.get(dev_of(e["a"]), {}).get("kind") not in ("box",):

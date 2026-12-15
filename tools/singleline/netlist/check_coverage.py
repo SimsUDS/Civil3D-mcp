@@ -40,7 +40,7 @@ def main():
     blocks_near = []
     for d in D.values():
         b = {d.get("block")} | ({"SGL_BOX"} if d.get("vault") else set()) | ({"SGL_LBE"} if d.get("elbow") or d.get("elbows") else set())   # a pad's own elbows (QC5)
-        P = [tuple(d[k]) for k in ("pos", "apex", "base", "land", "letter_at", "on_point") if d.get(k)]
+        P = [tuple(d[k]) for k in ("pos", "apex", "base", "land", "letter_at", "on_point", "circle") if d.get(k)]   # a pole switch's circle is drawn with it
         blocks_near.append((b, P))
     for t in json.load(open(a.census))["types"]:
         lab = t.get("label")
@@ -54,6 +54,7 @@ def main():
                 F.append({"level": "ERROR", "rule": "G1 unknown symbol", "where": [round(v, 1) for v in cen], "box_page": box,
                           "msg": f"shape {t['signature']} is in no dictionary: label it once (symbol_dictionary.json)"}); continue
             if lab["kind"] in ("text", "ignore", "linetype"): continue
+            if lab["block"] == "SGL_BOX" and any(d["kind"] == "sub" and math.dist(cen, d["pos"]) <= (d.get("r") or 10) + 7 for d in D.values()): continue   # the square on the sub's circle (Ash 00790)
             for comp in [c.strip() for c in lab["block"].split("+")]:
                 base = comp.split(" x")[0].strip()
                 if base in SKIP_COMP: continue
@@ -67,7 +68,7 @@ def main():
     for d in D.values():
         for k in ("label", "pnum", "vault", "structure", "kvar", "amps", "fd", "pole", "kva", "label2"):
             if d.get(k): claims.add(str(d[k])); claims.update(str(d[k]).split())
-        for l in d.get("name_block", []): claims.add(l)
+        for l in d.get("name_block", []) + d.get("notes", []): claims.add(l)
     for e in N["edges"]:
         for l in e.get("labels", []): claims.add(l["text"])
     names = set(N.get("red_name_lines", []))
@@ -81,6 +82,7 @@ def main():
         if len(x) >= 2 and t.get("fill") != [1.0, 0.0, 0.0] and any(x in c_ and len(c_) > len(x) for c_ in claims if " " in c_): continue   # FULLE / RT of FULLERTON SUB
         if (set(x) <= {"?"} or re.fullmatch(r"[A-Z]", x)) and any(math.dist(c, q) < 5 for _, P in blocks_near for q in P): continue  # symbol strokes read as glyphs
         if t.get("fill") == [1.0, 0.0, 0.0] and any(x in n for n in names): continue
+        if re.fullmatch(r"[A-Z]", x) and any(d["kind"] == "sub" and math.dist(c, d["pos"]) < 18 for d in D.values()): continue   # breaker marks on the sub circle (Ash 00790)
         F.append({"level": "ERROR", "rule": "G1 text not used", "where": [round(v, 1) for v in c], "text": x,
                   "msg": f"'{x}' is printed on the map but nothing in the netlist uses it"})
 

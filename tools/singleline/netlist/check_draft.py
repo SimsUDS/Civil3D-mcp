@@ -72,9 +72,11 @@ def main():
         for box in t.get("boxes") or t["samples"]:
             q0, q1 = RF(box[0], box[1]), RF(box[2], box[3])
             rb = (min(q0[0], q1[0]) - pad, min(q0[1], q1[1]) - pad, max(q0[0], q1[0]) + pad, max(q0[1], q1[1]) + pad)
+            cq = ((q0[0] + q1[0]) / 2, (q0[1] + q1[1]) / 2)
+            if lab["block"] == "SGL_BOX" and any(d["kind"] == "sub" and math.dist(cq, d["pos"]) <= (d.get("r") or 10) + 3 for d in D.values()): continue   # part of the sub
             # the devices the netlist read from this symbol, and what the drafter drew for them (wherever it put them)
             devs = [x for x in D.values() if any(rb[0] <= q[0] <= rb[2] and rb[1] <= q[1] <= rb[3]
-                                                 for q in [x[k] for k in ("pos", "apex", "base", "land") if x.get(k)])]
+                                                 for q in [x[k] for k in ("pos", "apex", "base", "land", "circle") if x.get(k)])]
             drawn = {b for x in devs for b in DB.get(x["id"], [])}
             for comp in [c.strip().split(" x")[0].strip() for c in lab["block"].split("+")]:
                 if comp in SKIP: continue

@@ -94,7 +94,14 @@ def detect(pdf, page, to_ref, edges=()):
     reds = collections.defaultdict(list)
     for x in S:
         if x["col"] == RED: reds[x["g"]].append(x)
-    leaders = [xs[0] for xs in reds.values() if len(xs) == 1 and xs[0]["w"] == 0.84]
+    # a leader is one red 0.84 stroke, or a bent one of up to 3 pieces (Ash 00790 FI07798 / FI07799): its two free ends
+    leaders = []
+    for xs in reds.values():
+        if xs[0]["w"] != 0.84 or len(xs) > 3: continue
+        pts_ = [p for x in xs for p in (x["a"], x["b"])]
+        free = [p for p in pts_ if sum(1 for q in pts_ if math.dist(p, q) < 0.05) == 1]
+        if len(xs) == 1: leaders.append(xs[0])
+        elif len(free) == 2: leaders.append({"a": free[0], "b": free[1], "w": 0.84})
     for g, xs in reds.items():
         if xs[0]["w"] == 0.72 and len(xs) >= 8:
             P = [p for x in xs for p in (x["a"], x["b"])]

@@ -7,7 +7,7 @@ below. Each rule cites where it came from, so a wrong block is fixed here once f
 SIMPLE = {
     "pole": "SGL_PO_WD_JO_IN", "sub": "SGL_SUB_SOURCE", "cust_sub": "SGL_SUB_CUST_PP", "box": "SGL_BOX",
     "tie": "SGL_SYM_ARR_DC", "capbank": "SGL_CAPBANK", "blf": "SGL_BLF", "fi": "SGL_OH_FI", "fuse": "SGL_TRAN_FUSED",
-    "tap_tran": "SGL_TRAN", "elbow": "SGL_LBE", "cap_ground": "SGL_CAP", "sig_cri": "SGL_SIG_CRI", "ferro": "SGL_FERRO",
+    "tap_tran": "SGL_TRAN", "pri_meter": "SGL_PRI_MTR", "elbow": "SGL_LBE", "cap_ground": "SGL_CAP", "sig_cri": "SGL_SIG_CRI", "ferro": "SGL_FERRO",
     "tap": "TAP",
 }
 

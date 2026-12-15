@@ -780,6 +780,126 @@
     113.5,
     770.0
    ]
+  },
+  "2x2|w0.72|black|l24c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH1PHwN",
+   "note": "small ring marker along a 1-phase-with-neutral overhead run (as Lawrence's l16 variant; the dash count differs)",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "2x2|w0.72|green|l24c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH3PHwN",
+   "note": "small ring marker along a green overhead run: part of the linetype, not a block",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "2x2|w0.72|red|l24c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH3PHwN",
+   "note": "small ring marker along a red (tie) overhead run",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "19x19|w0.48|black|l104c0r0|S": {
+   "kind": "block",
+   "block": "SGL_PO_SW",
+   "note": "pole switch / pole device circle (PD 0010, PS 6367): SGL_PO_SW, Visibility1 PD or PS (Ash)",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "5x5|w0.48|black|l0c0r1|S": {
+   "kind": "block",
+   "block": "SGL_BOX",
+   "note": "structure box on the line",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "5x6|w0.48|black|l0c0r1|S": {
+   "kind": "block",
+   "block": "SGL_BOX",
+   "note": "structure box on the line",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "4x4|w0.48|black|l0c0r1|S": {
+   "kind": "block",
+   "block": "SGL_BOX",
+   "note": "structure box on the line",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "1x1|w0.48|black|l16c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "bus terminal dots on the substation circle (part of the sub)",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "0x4|w0.48|other|l1c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad lines",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "9x26|w0.72|red|l37c0r0|S": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red fault-indicator pennant with leader",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "4x6|w0.72|black,blue|l26c8r0|S": {
+   "kind": "block",
+   "block": "SGL_PO_WD_JO_IN",
+   "note": "pole with a ring marker beside it",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "6x9|w0.12,0.48|black|l22c16r1|S": {
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE",
+   "note": "transformer box fed through chevrons (elbows)",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "6x15|w0.12,0.48|black|l27c16r1|S": {
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE",
+   "note": "transformer fed from above through elbows (P5704449; Ash LB-ELBOWS-ON)",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "3x4|w0.48|red|l18c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SYM_ARR_DC",
+   "note": "red tie arrow",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "6x8|w0.48|black|l1c16r1|S": {
+   "kind": "block",
+   "block": "SGL_SW_2W_RAM",
+   "note": "2-way gear switch in its box (GS4613 / V5476302; Ash SGL_SW_2W_RAM + SGL_BOX)",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "3x8|w0.6,0.72|black|l41c0r0|S": {
+   "kind": "block",
+   "block": "SGL_BLF",
+   "note": "fuse on the line",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "8x9|w0,0.48,0.72|black,gray,green|l152c4r0|F": {
+   "kind": "block",
+   "block": "SGL_PRI_MTR",
+   "note": "primary meter: 'M' circle with fuse (4320785E RCOC FUSED; Ash SGL_PRI_MTR)",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "4x12|w0.6,0.72|blue,green|l43c4r0|S": {
+   "kind": "composite",
+   "block": "SGL_PO_WD_JO_IN + SGL_PRI_MTR",
+   "note": "the primary meter's pole and fuse (4320785E): the fuse is drawn by the SGL_PRI_MTR",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "5x7|w0,0.12,0.36,0.72|black|l28c0r2|F": {
+   "kind": "block",
+   "block": "SGL_PH_FUSED",
+   "note": "pothead hung off an overhead run through an S-fuse (X4406E; Ash SGL_PH_FUSED)",
+   "seen": "Ash 00790 (2026-12-09)"
+  },
+  "5x6|w0,0.72|black,green|l28c4r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead triangle at a pole on a green run, feeding a pad below (901643E / P5704449)",
+   "seen": "Ash 00790 (2026-12-09)"
   }
  },
  "decor_text": [
