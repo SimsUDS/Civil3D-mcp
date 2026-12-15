@@ -193,3 +193,31 @@ the same thing they share one definition (`tee_ahead`, `lane_d`, the 2 ft parall
   south-west corner the map draws parcel lot lines in the same gray and width as street edges. Two lot lines can pair
   into a short false street (the diagonal north of E TRUSLOW AVE.). There is no rule for that yet.
 - `review_roads.py`: renders roads, cables, blocks and names for review.
+
+## Sheets on shared ground, and roads that join (2026-12-15, Royer beside Lawrence and Ash)
+A sheet config may name the sheets drawn before it: `NEIGHBOR` (netlist + job) and `ROADS` (roads report).
+- A device both sheets show is drawn once, by the first sheet. Cables end on that block, also on an open pole switch's arm.
+- Between two drawn circuits there is no tie arrow: ours is not drawn, the neighbour's is erased on our first apply, the
+  line continues.
+- A run that leaves the sheet ends in an arrow on its own layer (`"continue"` in the overrides names the next device).
+- `own_erase.py` gives the erase list for a redraw: only what that sheet's last apply made, never a window query.
+- **Run `regress.sh <scratch dir> law ash royer` after any tool change.** It drafts the finished sheets in a scratch
+  folder, runs their gates and prints what would change. Nothing is applied.
+
+Rules added with guards:
+- G20 a structure box is off the neighbour's cables. G29 a cable size fits on its own span, else stretch the span.
+- G30 a conduit keeps the map's heading: no square step where the map runs diagonally. G31 a cable that turns inside a box
+  on the map turns inside the drawn box (the box widens). G32 no road line through a label.
+- Labels keep 1 ft of air where there is room, and never stand past 100 degrees.
+- The template text turns about a point H/3 below its baseline: `geom.text_turn_fix` places a rotated copy where it was meant.
+
+Roads (`streets.py` -> `roads.py` -> `check_roads.py`):
+- Two street edges pair only up to 7.5 page points apart (`--max-width`). Real streets measure 4-6; parcel lines and lanes
+  side by side measure 9 or more. This fixes the false short streets noted as a known gap above.
+- A road stays on the street's own side of its cable (RD11). One straight shift serves a cable skewed to the street: 7 ft
+  off at the closest point, 24 at most.
+- `--neighbor` adds another sheet's cables to keep clear of; `--drawn` leaves another sheet's ground to its roads and joins
+  them at the edge.
+- A bare name is a private street ("MAGNOLIA VIA.", as Ash). Names one letter off are put right from `street_names.json`.
+- Every railroad track becomes its own RR line, two rails or one.
+- When cables change: roads, then the gate (labels move off the roads), then roads again.

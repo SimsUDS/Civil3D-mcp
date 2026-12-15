@@ -48,6 +48,7 @@ def poly_dist(z, p, q):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("net"); ap.add_argument("job"); ap.add_argument("--json")
+    ap.add_argument("--roads", action="append", default=[])
     ap.add_argument("--neighbor", action="append", default=[], help="netlist.json,job.json of a sheet already drawn on shared ground")
     a = ap.parse_args()
     N = json.load(open(a.net)); D = N["devices"]; J = json.load(open(a.job))
@@ -165,11 +166,14 @@ def main():
         dd = D.get(pl["dev"] or "", {})
         if pl["block"] == "SGL_BOX" and not pl.get("vault") and dd.get("kind") == "box" and not dd.get("pairs"):
             w_, h_ = pl["dyn"].get("Distance2", 0), pl["dyn"].get("Distance1", 0)
+            # wider only to hold two cables standing side by side in it (QC Royer 1: X5640163, 14 ft; Ash 14.6)
+            fp_ = footprint(pl); up_ = [p[0] for pts, _ in cab for p, q in list(zip(pts, pts[1:])) + list(zip(pts[1:], pts)) if fp_[0] < p[0] < fp_[2] and fp_[1] - 0.1 < p[1] < fp_[3] + 0.1 and abs(p[0] - q[0]) < 1.5 and abs(q[1] - p[1]) > 8]
+            if h_ <= 8.5 and up_ and max(up_) - min(up_) > 4 and w_ <= max(up_) - min(up_) + 8.5: continue
             if max(w_, h_) > 8.5: add("ERROR", "G24 box too big", pl["dev"], f"{pl['dev']} box {w_:.1f} x {h_:.1f} ft, want 8 x 6")
-    # G25 text never reads downward or upside down: its angle is within (-45, 135] (drafting rules; QC Ash 1)
+    # G25 text never reads downward or upside down: its angle is within (-80, 100] (drafting rules; QC Ash 1)
     for t in T:
         r_ = ((t.get("rot") or 0) + 360) % 360
-        if 135.5 < r_ < 314.5: add("ERROR", "G25 text reads down", t["text"], f"'{t['text']}' at ({t['pos'][0]:.0f},{t['pos'][1]:.0f}) is turned {r_:.0f} deg")
+        if 100.5 < r_ < 279.5: add("ERROR", "G25 text reads down", t["text"], f"'{t['text']}' at ({t['pos'][0]:.0f},{t['pos'][1]:.0f}) is turned {r_:.0f} deg")
     # G26 a line through a pothead's overhead side runs straight past it: where two cables meet at a pothead's base,
     # they leave it in opposite directions (Ash 1005340E: the Highland drop detoured 10 ft to the pothead and back)
     for pl in [x for x in P if x["block"] in ("SGL_PH", "SGL_PH_FUSED")]:
@@ -279,7 +283,8 @@ def main():
     # hop the neighbour's cables, keep its cables out of the neighbour's blocks, its blocks off them and its labels clear.
     for spec in a.neighbor:
         nf, jf = spec.split(","); NN = json.load(open(nf)); NJ = json.load(open(jf)); NR = json.load(open(jf[:-5] + ".report.json"))
-        npl = NR["placements"]; ntx = [t for t in NR.get("texts", []) if t.get("layer") != "NO-PLOT"]
+        gone = {r_["dev"] for r_ in R.get("retired", []) if r_["job"] == jf}      # arrows this job erases: circuits now joined
+        npl = [x for x in NR["placements"] if x["dev"] not in gone]; ntx = [t for t in NR.get("texts", []) if t.get("layer") != "NO-PLOT" and t.get("dev") not in gone]
         ncab = []
         for c in NJ["creates"]:
             if c.get("type") == "polyline" and c.get("layer", "").startswith("CIRCUIT"):
@@ -330,6 +335,12 @@ def main():
             inner = (bb[0] + 0.3, bb[1] + 0.3, bb[2] - 0.3, bb[3] - 0.3); tb = text_box(t["pos"], t.get("rot"), t["text"], TEXT_GAP / 2)
             if any(poly_hits_box([p, q], lbox) for p, q in nsegs if box_overlap(poly_box([p, q]), lbox)) or any(box_overlap(fp, inner) for _, fp in nfp)                or any(box_overlap(tb, o) for o in nboxes):
                 add("ERROR", "G20 label on the neighbour", t["text"], f"'{t['text']}' touches the neighbour's cable, block or label")
+        # this sheet's structure boxes off the neighbour's cables (X5640166 had Ash's line through it)
+        for pl in P:
+            if pl["block"] != "SGL_BOX" or pl.get("vault"): continue
+            fp = footprint(pl)
+            if any(poly_hits_box([p, q], fp) for p, q in nstr if box_overlap(poly_box([p, q]), fp)):
+                add("ERROR", "G20 box on a neighbour cable", pl["dev"], f"a neighbour's cable runs through the box of {pl['dev']}")
         # the neighbour's labels clear of this sheet's cables
         for t in ntx:
             bb = poly_box(text_poly(t["pos"], t.get("rot"), t["text"])); lbox = (bb[0] - 0.25, bb[1] - 0.25, bb[2] + 0.25, bb[3] + 0.25)
@@ -463,7 +474,7 @@ def main():
         for s in vals + list(d.get("notes") or []):
             if s: want[s] += 1
     for v in vaults: want[v] = 1                       # a structure box printed with a vault's V# is that vault: one label
-    groups = {(D[t]["on"].split(".")[0], tuple(D[t].get("name_block") or [D[t].get("label")])) for t in D if D[t]["kind"] == "tie"}
+    groups = {(D[t]["on"].split(".")[0], tuple(D[t].get("name_block") or [D[t].get("label")])) for t in D if D[t]["kind"] == "tie" and t not in R.get("by_neighbor", [])}
     for host, nb in groups:
         for ln in nb: want[ln] += 1
     for s, n in want.items():
@@ -497,6 +508,58 @@ def main():
     for i, (t1, b1) in enumerate(gb):
         for t2, b2 in gb[i + 1:]:
             if box_overlap(b1, b2): add("ERROR", "G6 text on text", t1["text"], f"'{t1['text']}' is within {TEXT_GAP} ft of '{t2['text']}'")
+
+    # G31 a cable the map turns inside a structure box turns inside the drawn box (QC Royer 1: X5640163)
+    OX_, OY_ = R["origin"]
+    for d in D.values():
+        pl = next((x for x in P if x["dev"] == d["id"] and x["block"] == "SGL_BOX" and not x.get("vault")), None)
+        if d["kind"] != "box" or not pl or not d.get("w"): continue
+        fp = footprint(pl); mc = (OX_ + d["pos"][0] * 3, OY_ - d["pos"][1] * 3)
+        for e in N["edges"]:
+            for k, n in ((0, e["a"]), (-1, e["b"])):
+                if n.split(".")[0] != d["id"] or e["id"] not in EDG: continue
+                g = EDG[e["id"]] if k == 0 else EDG[e["id"]][::-1]
+                for q in g[1:3]:                               # corners of ours that lie in the map's box but outside the drawn one
+                    if abs(q[0] - mc[0]) <= d["w"] * 1.5 and abs(q[1] - mc[1]) <= 1.0 and not (fp[0] < q[0] < fp[2] and fp[1] < q[1] < fp[3]):
+                        add("ERROR", "G31 cable turns outside its box", d["id"], f"{e['id']} turns at ({q[0]:.1f},{q[1]:.1f}), inside {d.get('label')}'s box on the map but outside the drawn one")
+
+    # G32 no road line through a label (drafting rules: labels move off the road)
+    for f_ in a.roads:
+        rr_ = json.load(open(f_)); rs = [(tuple(p), tuple(q)) for ln in [r_["pts"] for r_ in rr_["roads"]] + rr_["rr"] for p, q in zip(ln, ln[1:])]
+        for t in T:
+            if t.get("layer") == "NO-PLOT": continue
+            bb = poly_box(text_poly(t["pos"], t.get("rot"), t["text"]))
+            if any(box_overlap(poly_box([p, q]), bb) and poly_hits_box([p, q], bb) for p, q in rs): add("ERROR", "G32 label on a road", t["text"], f"'{t['text']}' at ({t['pos'][0]:.0f},{t['pos'][1]:.0f}) has a road through it")
+
+    # G29 a conductor's size text fits on its own span (Kevin 2026-12-14): its straight piece is as long as the text plus
+    # 3 ft each side, else the span must be stretched (lengths may leave the map's)
+    n29 = 0
+    for e in N["edges"]:
+        g = EDG.get(e["id"])
+        if not g: continue
+        longest = max(math.dist(p, q) for p, q in zip(g, g[1:]))
+        for l in e.get("labels", []):
+            n29 += 1; w = len(l["text"]) * 2.412
+            if longest < w + 6: add("ERROR", "G29 label longer than its span", e["id"], f"'{l['text']}' needs {w + 6:.1f} ft of straight line, {e['id']} ({e['a']} -> {e['b']}) has {longest:.1f}: stretch the span")
+    print(f"G29: {n29} conductor labels measured against their spans")
+
+    # G30 a conduit keeps the map's heading: no right-angled step where the map runs on diagonally or nearly level
+    # (Royer X5640164's conduit squared into two 60 ft legs; a 3.8 ft step before X5640165)
+    Wg = lambda q: (R["origin"][0] + q[0] * 3.0, R["origin"][1] - q[1] * 3.0)
+    for e in N["edges"]:
+        g = EDG.get(e["id"])
+        if not g: continue
+        mp = [Wg(q) for q in e["pts"]]
+        for q in g[1:-1]:
+            dd = min(math.dist(q, (p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1]))) for p0, p1 in zip(mp, mp[1:]) for t in [i / 10 for i in range(11)])
+            if dd > 20: add("ERROR", "G30 corner off the map's line", e["id"], f"{e['id']} ({e['a']} -> {e['b']}) turns at ({q[0]:.0f},{q[1]:.0f}), {dd:.0f} ft from where the map runs it")
+        for i in range(1, len(g) - 2):
+            L_ = math.dist(g[i], g[i + 1])
+            if not 0.5 < L_ < 5: continue
+            h = [math.atan2(g[j + 1][1] - g[j][1], g[j + 1][0] - g[j][0]) for j in (i - 1, i, i + 1)]
+            t1, t2 = [math.degrees((b - a_ + math.pi) % (2 * math.pi) - math.pi) for a_, b in ((h[0], h[1]), (h[1], h[2]))]
+            if abs(t1) > 60 and abs(t2) > 60 and t1 * t2 < 0 and min(math.dist(g[i - 1], g[i]), math.dist(g[i + 1], g[i + 2])) > 15:
+                add("ERROR", "G30 step in a run", e["id"], f"{e['id']} steps {L_:.1f} ft sideways at ({g[i][0]:.0f},{g[i][1]:.0f})")
 
     # G7
     for d in D.values():

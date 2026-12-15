@@ -8,7 +8,7 @@ SIMPLE = {
     "pole": "SGL_PO_WD_JO_IN", "sub": "SGL_SUB_SOURCE", "cust_sub": "SGL_SUB_CUST_PP", "box": "SGL_BOX",
     "tie": "SGL_SYM_ARR_DC", "capbank": "SGL_CAPBANK", "blf": "SGL_BLF", "fi": "SGL_OH_FI", "fuse": "SGL_TRAN_FUSED",
     "tap_tran": "SGL_TRAN", "pri_meter": "SGL_PRI_MTR", "elbow": "SGL_LBE", "cap_ground": "SGL_CAP", "sig_cri": "SGL_SIG_CRI", "ferro": "SGL_FERRO",
-    "tap": "TAP",
+    "tap": "TAP", "cont": "SGL_SYM_ARR_DC",
 }
 
 
@@ -30,6 +30,8 @@ def block_of(d):
         return f"SGL_JBAR_{n}W" if t == "JBAR" else f"SGL_SW_{n}W_{t}"
     if k == "pme": return pme_block(d.get("ways"), d.get("thin"))
     if k == "transformer":
+        # an A/B pad with a fuse curl under its bus is the 3-phase switched pad (Ash P5445377: SGL_TRAN_PM_SW_FUSED)
+        if d.get("tkind") == "1pab" and d.get("ab") == "swf": return "SGL_TRAN_PM_SW_FUSED"
         return {"1p": "SGL_TRAN_BP", "1pab": "SGL_TRAN_PM_1PH_DEDF_NFUSED"}.get(d.get("tkind"), "SGL_TRAN_DE")
     if k == "bs_switch": return d.get("block") or "SGL_SW_3W"
     return None

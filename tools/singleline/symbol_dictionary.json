@@ -900,12 +900,85 @@
    "block": "SGL_PH",
    "note": "pothead triangle at a pole on a green run, feeding a pad below (901643E / P5704449)",
    "seen": "Ash 00790 (2026-12-09)"
+  },
+  "3x3|w0.72|blue|l2c4r0|S": {
+   "kind": "block",
+   "block": "SGL_PO_WD_JO_IN",
+   "note": "pole (blue circled cross)",
+   "seen": "Royer p1 (2026-12-15)"
+  },
+  "3x4|w0.72|blue|l2c4r0|S": {
+   "kind": "block",
+   "block": "SGL_PO_WD_JO_IN",
+   "note": "pole (blue circled cross)",
+   "seen": "Royer p1 (2026-12-15)"
+  },
+  "16x16|w0.48|black|l48c0r0|S": {
+   "kind": "block",
+   "block": "SGL_PO_SW",
+   "note": "pole switch circle (PS 0906)",
+   "seen": "Royer p1 (2026-12-15)"
+  },
+  "26x26|w0|purple|l56c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SUB_SOURCE",
+   "note": "substation circle (Fullerton Sub)",
+   "seen": "Royer p1 (2026-12-15)"
+  },
+  "7x11|w0,0.12,0.48|black|l26c24r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_3W_RAG",
+   "note": "3-way RAG gear switch (GS4801)",
+   "seen": "Royer p1 (2026-12-15)"
+  },
+  "6x8|w0.12,0.48|black|l14c16r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_DE",
+   "note": "transformer box with fuse squiggle (P5092800)",
+   "seen": "Royer p1 (2026-12-15)"
+  },
+  "9x17|w0.12,0.48|black|l24c48r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse curl, chevrons both sides (P5445377; Ash)",
+   "seen": "Royer p1 (2026-12-15)"
+  },
+  "5x13|w0.12,0.48|black|l19c16r1|S": {
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE",
+   "note": "transformer fed from above through elbows (P5640161; Ash LB-ELBOWS-ON)",
+   "seen": "Royer p1 (2026-12-15)"
+  },
+  "7x22|w0.72|red|l13c0r0|S": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red fault-indicator pennant with leader (FI00417)",
+   "seen": "Royer p1 (2026-12-15)"
+  },
+  "5x7|w0,0.12,0.36,0.72|black|l20c0r2|F": {
+   "kind": "block",
+   "block": "SGL_PH_FUSED",
+   "note": "pothead with the S-fuse on its lead (441034E)",
+   "seen": "Royer p1 (2026-12-15)"
+  },
+  "2x5|w0.12|black|l14c0r0|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_FUSED",
+   "note": "fuse squiggle + ground W hanging off a way (GS4801 way 1)",
+   "seen": "Royer p1 (2026-12-15)"
+  },
+  "4x6|w0|red|l13c6r0|F": {
+   "kind": "text",
+   "block": "",
+   "note": "a letter of a large red tie name (LAWRENCE at PS 0906's arrow)",
+   "seen": "Royer p1 (2026-12-15)"
   }
  },
  "decor_text": [
   "^[1-9]( ?[1-9])*$",
   "^[RAGTLB]$",
-  "^PS$"
+  "^PS$",
+  "^UNKNOWN$"
  ],
  "_about_decor_text": "Regexes for map text that is decoration of a symbol, not a label. Added only when a reviewer confirms the text carries no device information (2026-12-07, Lawrence)."
 }

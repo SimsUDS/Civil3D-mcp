@@ -35,6 +35,7 @@ TERM = {
     "SGL_PMH_PME_06": [(0, 0), (0, -12), (8, -12)], "SGL_PMH_PME_09": [(0, 0), (8, 0), (0, -12), (8, -12)],
     "SGL_SW_3W": [(0, 4.8), (-4.8, 0), (4.8, 0)], "SGL_BURD_SW_FUSED": [(-10, 0)],
     "SGL_TRAN_PM_1PH_DEDF_NFUSED": [(-5.72, 0.02), (6.28, 0.02)],
+    "SGL_TRAN_PM_SW_FUSED": [(-3.97, 0), (3.83, 0)],        # measured in Ash: P5445377 and three Roma / Putter pads
 }
 
 
@@ -80,6 +81,13 @@ def footprint(pl):
         if pl.get("mirror"): v = (-v[0], v[1])
         v = rot(v, pl.get("rot") or 0); out.append((x + v[0], y + v[1]))
     return (min(p[0] for p in out), min(p[1] for p in out), max(p[0] for p in out), max(p[1] for p in out))
+
+
+def text_turn_fix(rot_deg):
+    """the template text (6C79) turns about a point H/3 below its baseline start, so a copy rotated after placing lands
+    up to 1.5 ft off (measured on every sheet, 2026-12-15). Add this to the copy's dx, dy to land where it was meant."""
+    c = 3.2 / 3; r = math.radians(rot_deg or 0)
+    return (c * math.sin(r), c - c * math.cos(r))
 
 
 def text_poly(pos, rot_deg, s):

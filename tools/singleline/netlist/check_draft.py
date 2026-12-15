@@ -74,6 +74,8 @@ def main():
             rb = (min(q0[0], q1[0]) - pad, min(q0[1], q1[1]) - pad, max(q0[0], q1[0]) + pad, max(q0[1], q1[1]) + pad)
             cq = ((q0[0] + q1[0]) / 2, (q0[1] + q1[1]) / 2)
             if lab["block"] == "SGL_BOX" and any(d["kind"] == "sub" and math.dist(cq, d["pos"]) <= (d.get("r") or 10) + 3 for d in D.values()): continue   # part of the sub
+            nbr = set(R.get("by_neighbor", []))                # drawn by the sheet beside this one (checked by G20)
+            if any(d["id"] in nbr and any(rb[0] <= q[0] <= rb[2] and rb[1] <= q[1] <= rb[3] for q in [d[k] for k in ("pos", "circle") if d.get(k)]) for d in D.values()): continue
             # the devices the netlist read from this symbol, and what the drafter drew for them (wherever it put them)
             devs = [x for x in D.values() if any(rb[0] <= q[0] <= rb[2] and rb[1] <= q[1] <= rb[3]
                                                  for q in [x[k] for k in ("pos", "apex", "base", "land", "circle") if x.get(k)])]
@@ -84,7 +86,7 @@ def main():
                     err("D5 symbol not drawn", [round(v, 1) for v in ((rb[0] + rb[2]) / 2, (rb[1] + rb[3]) / 2)],
                         f"map shows {comp} ({t['id']} {lab['block']}) at ref {[round(v) for v in ((rb[0] + rb[2]) / 2, (rb[1] + rb[3]) / 2)]} but no device there was drawn with it")
     for d in D.values():                                               # D6
-        if d["kind"] != "tie": continue
+        if d["kind"] != "tie" or d["id"] in R.get("by_neighbor", []): continue
         want = TIEL.get(d.get("label") or "")
         if not want: err("D6 tie layer", d["id"], f"tie {d.get('label')}: no CIRCUIT layer known for it (sheet config)"); continue
         for pl in P:
