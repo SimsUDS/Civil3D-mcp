@@ -1,6 +1,8 @@
 """UDS pole head service: upload page, job queue and worker in one process.
 
   python service.py                 run the service (reads config.json)
+  python service.py start           the same, and open the service Civil 3D if it is closed
+                                    (what "Start UDSBot.cmd" runs)
   python service.py freeze [ref]    copy tools/polehead at a git ref (default main)
                                     into UDS/_service/tools/polehead for the worker
 """
@@ -23,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
+import civil3d_rpc
 from intake import create_job, safe_filename
 from jobs import JobStore
 from smartsuite import Bridge
@@ -208,6 +211,33 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
 
+class OneServer(ThreadingHTTPServer):
+    # With the default (True), Windows lets a second copy share the port; two workers would then run the same jobs.
+    allow_reuse_address = False
+
+
+def no_freeze_on_click() -> None:
+    """Turn off the console's QuickEdit: a click in the window would otherwise pause the whole service."""
+    try:
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle, mode = kernel.GetStdHandle(-10), ctypes.c_uint32()
+        if kernel.GetConsoleMode(handle, ctypes.byref(mode)):
+            kernel.SetConsoleMode(handle, (mode.value & ~0x40) | 0x80)
+    except (AttributeError, OSError):
+        pass
+
+
+def open_civil3d(cfg: dict) -> None:
+    if cfg.get("dry_run"):
+        return
+    if civil3d_rpc.is_up(cfg["civil3d_port"]):
+        print("Service Civil 3D is already open.")
+        return
+    print("Opening the service Civil 3D. Jobs wait until it is ready, usually a minute or two.")
+    subprocess.Popen(["cmd", "/c", str(HERE / "start-service-civil3d.cmd")])
+
+
 def main() -> None:
     cfg = load_config()
     if len(sys.argv) > 1 and sys.argv[1] == "freeze":
@@ -219,17 +249,24 @@ def main() -> None:
     if not Path(cfg["template_dwg"]).exists():
         sys.exit(f"Template not found: {cfg['template_dwg']}")
 
+    ss = cfg.get("smartsuite") or {}
+    if ss.get("enabled") and not ss.get("api_key"):
+        sys.exit("smartsuite.enabled is true but smartsuite.api_key is empty in config.json.")
+    try:  # first, so that a second copy stops here before it touches any job
+        server = OneServer((cfg["host"], int(cfg["port"])), Handler)
+    except OSError:
+        sys.exit(f"Port {cfg['port']} is in use: UDSBot is probably already running. Nothing was started.")
+    if sys.argv[1:2] == ["start"]:
+        no_freeze_on_click()
+        open_civil3d(cfg)
+
     store = JobStore(uds / "_service")
     store.recover_interrupted()
     Handler.cfg, Handler.store = cfg, store
     Worker(cfg, store).start()
-    ss = cfg.get("smartsuite") or {}
     if ss.get("enabled"):
-        if not ss.get("api_key"):
-            sys.exit("smartsuite.enabled is true but smartsuite.api_key is empty in config.json.")
         Bridge(cfg, store).start()
 
-    server = ThreadingHTTPServer((cfg["host"], int(cfg["port"])), Handler)
     mode = "DRY RUN (no Civil 3D, no Claude)" if cfg.get("dry_run") else f"Civil 3D port {cfg['civil3d_port']}"
     print(f"Pole head service on http://{cfg['host']}:{cfg['port']}  [{mode}, email {cfg.get('email_mode', 'off')}, "
           f"SmartSuite {'on' if ss.get('enabled') else 'off'}]")

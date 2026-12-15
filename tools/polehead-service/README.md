@@ -24,6 +24,7 @@ Output\TD2564437.zip ──> download link + email
 | `smartsuite.py` | Takes requests from the UDSBot table in SmartSuite and sends back status, zip and report. |
 | `intake.py` | Checks a request and makes its job folder; shared by the upload page and SmartSuite. |
 | `notify.py` | Email through Outlook (`off` / `draft` / `outlook`). |
+| `Start UDSBot.cmd` | One click: opens the service Civil 3D if needed and runs the service. |
 | `start-service-civil3d.cmd` | Starts the second Civil 3D with its listener pinned to 8090. |
 | `config.example.json` | Copy to `config.json`. |
 
@@ -53,6 +54,12 @@ Service state lives in `UDS\_service\` (queue, logs, frozen tools, MCP config).
    ```powershell
    New-NetFirewallRule -DisplayName "Pole head service" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Domain
    ```
+
+## Starting it day to day
+
+Double-click `Start UDSBot.cmd`, or a desktop shortcut to it. It opens the service Civil 3D if that is closed, then runs the service in its own window. Keep the window open (minimized is fine); closing it stops UDSBot. Jobs sent before Civil 3D is ready wait their turn. Starting it a second time does nothing.
+
+If the window is closed while a job is being drafted, that job is marked failed at the next start: check the drawing, then submit it again.
 
 ## UDSBot in SmartSuite
 
