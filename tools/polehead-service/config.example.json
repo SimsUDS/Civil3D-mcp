@@ -6,7 +6,7 @@
   "public_url": "http://localhost:8765",
   "passcode": "change-me",
   "max_upload_mb": 200,
-  "allowed_extensions": [".pdf", ".xlsx", ".xls", ".png", ".jpg", ".jpeg", ".dwg"],
+  "allowed_extensions": [".pdf", ".zip", ".xlsx", ".xls", ".png", ".jpg", ".jpeg", ".dwg"],
   "project_pattern": "^TD\\d{6,8}$",
 
   "uds_root": "C:/civ3dmcp/jobs/Planning/UDS",
@@ -32,5 +32,25 @@
 
   "email_mode": "off",
   "email_cc": "",
-  "notify_on_failure": ""
+  "notify_on_failure": "",
+
+  "smartsuite": {
+    "enabled": false,
+    "api_key": "",
+    "workspace_id": "",
+    "table_id": "",
+    "ping_url": "",
+    "poll_seconds": 3600,
+    "fields": {
+      "project": "project_field_id",
+      "planner": "planner_field_id",
+      "email": "email_field_id",
+      "files": "files_field_id",
+      "notes": "notes_field_id",
+      "started": "started_field_id",
+      "finished": "finished_field_id",
+      "result": "result_field_id",
+      "report": "report_field_id"
+    }
+  }
 }

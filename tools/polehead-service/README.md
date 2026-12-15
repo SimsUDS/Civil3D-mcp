@@ -21,6 +21,8 @@ Output\TD2564437.zip ──> download link + email
 | `worker.py` | Runs each job: open drawing, run Claude headless, save, zip, email. |
 | `prompt.md` | The instructions Claude gets for each job (service overrides to SKILL.md). Edit freely. |
 | `civil3d_rpc.py` | Talks straight to the plugin's TCP port to open and save the drawing. |
+| `smartsuite.py` | Takes requests from the UDSBot table in SmartSuite and sends back status, zip and report. |
+| `intake.py` | Checks a request and makes its job folder; shared by the upload page and SmartSuite. |
 | `notify.py` | Email through Outlook (`off` / `draft` / `outlook`). |
 | `start-service-civil3d.cmd` | Starts the second Civil 3D with its listener pinned to 8090. |
 | `config.example.json` | Copy to `config.json`. |
@@ -51,6 +53,36 @@ Service state lives in `UDS\_service\` (queue, logs, frozen tools, MCP config).
    ```powershell
    New-NetFirewallRule -DisplayName "Pole head service" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Domain
    ```
+
+## UDSBot in SmartSuite
+
+Planners submit the form on the UDSBot table in SmartSuite. The service only makes outbound calls, so no port, tunnel or firewall rule is needed.
+
+1. A SmartSuite API key is needed, from a member who can edit UDSBot. SmartSuite recommends a dedicated API Member rather than an administrator's key. The key acts as that member: treat it like a password.
+2. In `config.json`, copy in the `smartsuite` block from `config.example.json`, paste the key into `api_key`, fill in the workspace, table and field ids (the solution's API documentation in SmartSuite lists them), and set `enabled` to `true`. `config.json` is not in git.
+3. Set `ping_url` to the relay address used by the UDSBot automation "UDSBot: Ping Laptop When Job Submitted" (`https://ntfy.sh/<long random name>`). Keep it private: anyone who has it can make the laptop check SmartSuite, though nothing more.
+4. Start the service. It should print `SmartSuite: Watching UDSBot: on every ping, and every 3600 seconds.`
+
+How the laptop learns of a job: when a request becomes Submitted, the automation sends the words "new job" to the relay. The service holds one outbound connection to the relay, hears the ping and asks SmartSuite for the request. No project data goes through the relay. The hourly check (`poll_seconds`) and a check at startup catch pings missed while the laptop was off.
+
+Files can be attached one by one or as a zip. A zip is unpacked, and anything in it that is not an accepted file type is left out and named in the report.
+
+What happens to a request:
+
+| Status | Meaning |
+| --- | --- |
+| Submitted | Waiting for the laptop to pick it up. A second request for a TD already in line stays here until the first one ends. |
+| Queued | Files downloaded; in line. |
+| Running | Being drafted. |
+| Done / Needs Review | Zip under Result Files, report under Report. SmartSuite emails the planner. |
+| Failed | The report says why. |
+
+To run a finished request again, set its Status back to Submitted.
+
+- **API allowance.** Every call counts toward the workspace's monthly allowance (100,000 on Professional, shared with every other integration). With pings on, the hourly backup check uses about 720 a month, and a job about 10 more. With no `ping_url`, set `poll_seconds` to about 180 (14,400 a month); the minimum is 60.
+- **Outages.** Results that could not be sent are kept in `UDS\_service\smartsuite_sync.json` and sent when SmartSuite is reachable again. Log: `UDS\_service\logs\smartsuite.log`.
+- **Dry run** applies here too: with `dry_run: true` a request gets a stub report, and the planner is still emailed.
+- Tests (no real SmartSuite involved): `python -m unittest test_smartsuite`.
 
 ## How a job runs Claude
 

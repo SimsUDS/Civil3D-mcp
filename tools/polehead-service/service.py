@@ -11,7 +11,6 @@ import html
 import io
 import json
 import os
-import re
 import secrets
 import shutil
 import subprocess
@@ -24,7 +23,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
+from intake import create_job, safe_filename
 from jobs import JobStore
+from smartsuite import Bridge
 from worker import Worker
 
 HERE = Path(__file__).resolve().parent
@@ -128,20 +129,6 @@ Files: {files}</p>
 
 
 # ---------------------------------------------------------------------- intake
-def safe_filename(name: str) -> str:
-    name = Path(name.replace("\\", "/")).name
-    name = re.sub(r"[^A-Za-z0-9 ._()#&+-]", "_", name).strip(" .")
-    return name or "upload"
-
-
-def unique_folder(input_dir: Path, project: str) -> str:
-    name, n = project, 1
-    while (input_dir / name).exists():
-        n += 1
-        name = f"{project}_r{n}"
-    return name
-
-
 class Handler(BaseHTTPRequestHandler):
     cfg: dict = {}
     store: JobStore
@@ -211,38 +198,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if not secrets.compare_digest(fields.get("passcode", ""), cfg["passcode"]):
             raise ValueError("Wrong passcode.")
-        project = fields.get("project", "").upper().replace(" ", "")
-        if not re.fullmatch(cfg.get("project_pattern", r"^TD\d{6,8}$"), project):
-            raise ValueError("Project must be a TD number, like TD2564437.")
-        email = fields.get("email", "")
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-            raise ValueError("Enter a valid email address.")
-        planner = fields.get("planner", "")[:80]
-        if not planner:
-            raise ValueError("Enter your name.")
-        if not uploads:
-            raise ValueError("Attach at least one file.")
-        allowed = {e.lower() for e in cfg["allowed_extensions"]}
-        for fname, _ in uploads:
-            if Path(fname).suffix.lower() not in allowed:
-                raise ValueError(f"{fname}: file type not accepted ({', '.join(sorted(allowed))}).")
-        if self.store.active_for(project):
-            raise ValueError(f"{project} is already in the queue. Wait for it to finish, then resubmit.")
-
-        uds = Path(cfg["uds_root"])
-        input_dir = uds / "Input"
-        folder_name = unique_folder(input_dir, project)
-        folder = input_dir / folder_name
-        folder.mkdir(parents=True)
-        for fname, data in uploads:
-            (folder / fname).write_bytes(data)
-        dwg_name = f"{project}{cfg.get('drawing_suffix', ' Poleheads.dwg')}"
-        shutil.copyfile(cfg["template_dwg"], folder / dwg_name)
-
-        return self.store.create(
-            project=project, folder_name=folder_name, job_folder=str(folder), dwg_name=dwg_name,
-            job_type=fields.get("job_type", "poleheads"), planner=planner, email=email,
-            notes=fields.get("notes", "")[:2000], files=[f for f, _ in uploads],
+        return create_job(
+            cfg, self.store, project=fields.get("project", ""), planner=fields.get("planner", ""),
+            email=fields.get("email", ""), notes=fields.get("notes", ""), uploads=uploads,
+            job_type=fields.get("job_type", "poleheads"),
         )
 
     def log_message(self, fmt, *args):
@@ -264,10 +223,16 @@ def main() -> None:
     store.recover_interrupted()
     Handler.cfg, Handler.store = cfg, store
     Worker(cfg, store).start()
+    ss = cfg.get("smartsuite") or {}
+    if ss.get("enabled"):
+        if not ss.get("api_key"):
+            sys.exit("smartsuite.enabled is true but smartsuite.api_key is empty in config.json.")
+        Bridge(cfg, store).start()
 
     server = ThreadingHTTPServer((cfg["host"], int(cfg["port"])), Handler)
     mode = "DRY RUN (no Civil 3D, no Claude)" if cfg.get("dry_run") else f"Civil 3D port {cfg['civil3d_port']}"
-    print(f"Pole head service on http://{cfg['host']}:{cfg['port']}  [{mode}, email {cfg.get('email_mode', 'off')}]")
+    print(f"Pole head service on http://{cfg['host']}:{cfg['port']}  [{mode}, email {cfg.get('email_mode', 'off')}, "
+          f"SmartSuite {'on' if ss.get('enabled') else 'off'}]")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
