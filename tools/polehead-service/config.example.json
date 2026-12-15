@@ -27,6 +27,7 @@
     "Bash(ls *)", "Bash(mkdir *)", "Bash(mv *)", "Bash(cp *)",
     "mcp__civil3d-service__*"
   ],
+  "disallowed_tools": ["PowerShell"],
 
   "dry_run": true,
 
