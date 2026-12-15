@@ -71,11 +71,26 @@ def chain(pieces, tol, max_turn):
     return [c for c in ch if c]
 
 
-NAME_FIX = [(r"AV$", " AVE."), (r"\bAV\b", "AVE."), (r"\bST$", "ST."), (r"\bDR$", "DR."), (r"\bPL$", "PL."), (r"\bLN$", "LN."),
+NAME_FIX = [(r"\bAVE$", "AVE."), (r"AV$", " AVE."), (r"\bAV\b", "AVE."), (r"\bST$", "ST."), (r"\bDR$", "DR."), (r"\bPL$", "PL."), (r"\bLN$", "LN."),
             (r"\bWY$", "WAY."), (r"\bCIR\s?([EW])$", r"CIR. \1"), (r"\bCT$", "CT."), (r"\bBLVD$", "BLVD.")]
 
 
+KNOWN = None
+
+
+def known_name(s):
+    """a street name read one letter wrong, put right from the names seen on every sheet (NEWFLL AV -> NEWELL AV)"""
+    global KNOWN
+    if KNOWN is None:
+        f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "street_names.json")
+        KNOWN = set(json.load(open(f))) if os.path.exists(f) else set()
+    if s in KNOWN or len(s) < 7: return s
+    hit = [k for k in KNOWN if len(k) == len(s) and sum(x != y for x, y in zip(k, s)) == 1 and k[-3:] == s[-3:]]
+    return hit[0] if len(hit) == 1 else s
+
+
 def norm_name(s):
+    s = known_name(s.strip())
     s = re.sub(r"([A-Z])(AV|ST|DR|PL|LN|WY)$", r"\1 \2", s.strip())      # reader joins the suffix: N POMONAAV
     s = re.sub(r"\bCIR([EW])$", r"CIR \1", s)
     for pat, rep in NAME_FIX: s = re.sub(pat, rep, s)
@@ -115,7 +130,7 @@ def in_poly(p, poly):
 def edge_d(p, poly): return min(proj(p, a, b)[0] for a, b in zip(poly, poly[1:] + poly[:1]))
 
 
-def build(segs, TXT):
+def build(segs, TXT, maxw=14.0):
     """medial centrelines: every edge sample meets its facing parallel edge locally (edges broken at intersections
     pair piece by piece); the midpoints chain into one centreline per street."""
     grid = collections.defaultdict(list)
@@ -138,7 +153,7 @@ def build(segs, TXT):
                 c, d = segs[j]; v = unit(c, d)
                 if abs(u[0] * v[0] + u[1] * v[1]) < 0.97: continue
                 dd, t, f = proj(q, c, d)
-                if not (2.5 <= dd <= 14) or t in (0.0, 1.0) and dd > 3: continue
+                if not (2.5 <= dd <= maxw) or t in (0.0, 1.0) and dd > 3: continue
                 side = (f[0] - q[0]) * nrm[0] + (f[1] - q[1]) * nrm[1]
                 if abs(side) < 0.9 * dd: continue                 # the partner faces q across the street
                 if best is None or dd < best[0]: best = (dd, f)
@@ -217,7 +232,7 @@ def build(segs, TXT):
         n = max(1, int(dist(a, b) / 0.8)) + 1
         if paired[i] / n > 0.3: continue
         m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        if any(poly_proj(m, s["pts"])[0] < 9 for s in streets): continue
+        if any(poly_proj(m, s["pts"])[0] < min(9.0, s["width"] / 2 + 2.5) for s in streets): continue
         singles.append([a, b])
     singles = [simplify(c, 0.3) for c in chain(singles, 0.5, 40) if plen(c) >= 6]
     # a single edge line that carries on from one EDGE of a two-edged street (the other edge stops, often at the scope)
@@ -281,11 +296,13 @@ def build(segs, TXT):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("extract"); ap.add_argument("text"); ap.add_argument("out")
     ap.add_argument("--pdf", required=True); ap.add_argument("--page", type=int, required=True); ap.add_argument("--to-ref", required=True)
-    ap.add_argument("--review")
+    ap.add_argument("--review"); ap.add_argument("--max-width", type=float, default=7.5, help="widest street, page points")
     a = ap.parse_args()
     EX = json.load(open(a.extract))
     segs = pdf_street_segments(a.pdf, a.page, a.to_ref, [tuple(p) for p in EX["cloud"]])
-    M = build(segs, json.load(open(a.text))["lines"])
+    # a street's two edges are 4-6 page points apart on every sheet; lines 9 and more apart are two lanes side by side
+    # (Royer's mobile home park) or parcel lines (Lawrence's south-west corner), never one street
+    M = build(segs, json.load(open(a.text))["lines"], a.max_width * float(a.to_ref.split(",")[0]))
     M["cloud"] = EX["cloud"]
     json.dump(M, open(a.out, "w"), indent=1)
     S = M["streets"]

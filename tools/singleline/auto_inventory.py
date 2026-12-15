@@ -378,6 +378,12 @@ for c_, rad in circles_big:
     m = re.match(r"(PD|PS)\s*(\d{3,4})", words)
     if not m: continue
     ln = nearest_line(c_, rad + 12 * K)
+    # on every sheet the switch is where its X or "| |" is drawn, not on whichever run passes nearest the circle
+    # (QC Ash 1: PD 0034 / PD 0010 went onto the 2.4KV SL above their green run)
+    _sym = min(xcentres + barpairs, key=lambda q: math.dist(q, c_), default=None)
+    if not ANYW and _sym and math.dist(_sym, c_) < rad + 14 * K:
+        _ln = nearest_line(_sym, 3 * K)
+        if _ln: ln = _ln
     if ANYW:
         # the switch is where its X or "| |" is drawn, not on whichever run passes nearest the circle (PD 0008's
         # circle sits nearer the X5735794 row than the vertical run its bars cross)
@@ -405,6 +411,7 @@ for c_, rad in circles_big:
     # PS 0365 read open). Short chains only count on normal sheets and only when no bars lie across the line
     if any(math.dist(xc, pt) < 8 * K for xc in xcentres): state = "closed"
     elif ANYW: state = "open"
+    elif any(math.dist(bp, pt) < 8 * K for bp in barpairs): state = "open"   # "| |" across the run, any colour (Ash 00790 PD 0034/0010/0008, green)
     else: state = "closed" if len(xarms) >= 2 and not near_bars else "open"
     pole = min((r for r in black if re.fullmatch(r"\d{5,8}E", r["text"])), key=lambda r: math.dist(r["c"], c_), default=None)
     inv["pole_switches"].append({"name": f"{m.group(1)} {m.group(2)}", "circle_ref": ref(c_), "r": rad * S,

@@ -7,6 +7,7 @@ Assertion kinds (golden.json "facts", each with "why" = where the fact came from
   {"device": id, "kind"/"block"/"label"/"fused"/"state": value}       device attributes
   {"exists": {"kind": k, "near": [x, y], "within": r}}                   a device of a kind near a map spot
   {"count": kind, "eq": n}                                               device count
+  {"no_device": {"kind": k, "label": s}}                                 no device of that kind carries the label
   {"edge": [a, b], "linetype": lt}                                       a cable piece joins devices a and b (ids)
   {"no_edge": [a, b]}                                                    no cable piece joins a and b
   {"same_net": [a, b]}                                                   a and b are in one connected network
@@ -59,7 +60,7 @@ def main():
         why = f.get("why", ""); res = None
         try:
             if "device" in f:
-                d = D.get(f["device"])
+                d = D.get(f["device"]) or D.get(rid(f["device"]))      # by id, else by the label it carries
                 if d is None: res = f"no device {f['device']}"
                 else:
                     for k in ("kind", "block", "label", "fused", "state", "pnum", "label2", "vault", "leader"):
@@ -69,6 +70,9 @@ def main():
                 hits = [d for d in D.values() if d["kind"] == x["kind"] and math.dist(d["pos"], x["near"]) <= x.get("within", 5)]
                 if not hits: res = f"no {x['kind']} within {x.get('within', 5)} of {x['near']}"
                 elif "on" in x and not any(d.get("on") == x["on"] for d in hits): res = f"{x['kind']} at {x['near']} is on {[d.get('on') for d in hits]}, want {x['on']}"
+            elif "no_device" in f:                              # {"no_device": {"kind": k, "label": s}}: nobody of that kind carries it
+                x = f["no_device"]; bad = [d["id"] for d in D.values() if d["kind"] == x["kind"] and d.get("label") == x["label"]]
+                if bad: res = f"{x['label']} is on {x['kind']} {bad}, must not be"
             elif "count" in f:
                 n = sum(1 for d in D.values() if d["kind"] == f["count"])
                 if n != f["eq"]: res = f"{n} {f['count']}, want {f['eq']}"

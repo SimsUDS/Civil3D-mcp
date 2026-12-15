@@ -26,7 +26,12 @@ dr = page.get_drawings()
 def col(g, k):
     c = g.get(k); return tuple(round(v, 2) for v in c) if c else None
 
-cloud = next(g for g in dr if col(g, 'color') == (0.86, 0.2, 0.15) and round(g.get('width') or 0) == 2)
+# --cloud-ref <json>: the scope polygon in the reference frame, for a sheet with no red cloud (Ash 00790, 2026-12-09:
+# the full-size Ash map has no cloud; its scope is page 15's cloud). A json list of [x, y] or an extract with "cloud".
+CLOUD_REF = None
+if '--cloud-ref' in sys.argv:
+    _c = json.load(open(sys.argv[sys.argv.index('--cloud-ref') + 1])); CLOUD_REF = [tuple(p) for p in (_c['cloud'] if isinstance(_c, dict) else _c)]
+cloud = None if CLOUD_REF else next(g for g in dr if col(g, 'color') == (0.86, 0.2, 0.15) and round(g.get('width') or 0) == 2)
 # Symbol scale k (2026-12-01, ASH 4KV overview sheet): small-scale sheets draw every symbol ~2.5-3.5x smaller and every
 # line as a 0.12 hairline, so line weight says nothing. k = this sheet's pole-circle size / a normal sheet's (3.7 pt);
 # all size limits scale by k, and with k < 0.8 cables are found by colour and chaining, not by line weight.
@@ -35,7 +40,7 @@ K = float(sys.argv[sys.argv.index('--sym') + 1]) if '--sym' in sys.argv else (ro
 if 0.8 <= K <= 1.25: K = 1.0                 # a normal sheet: keep the tuned limits exactly
 ANYW = K < 0.8
 print(f"symbol scale k = {K}" + (" (cables by colour, any line weight)" if ANYW else ""))
-poly = [X((it[1].x, it[1].y)) for it in cloud['items']]
+poly = CLOUD_REF or [X((it[1].x, it[1].y)) for it in cloud['items']]
 def inside(pt):
     x, y = pt; c = False; n = len(poly)
     for i in range(n):

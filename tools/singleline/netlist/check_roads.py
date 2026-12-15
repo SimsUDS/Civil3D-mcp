@@ -29,7 +29,7 @@ def main():
     # RD1
     want = collections.Counter(); got = collections.Counter(n["text"] for n in R["names"])
     for s in R["streets"]:
-        if s.get("name"): want[s["name"]] += 1
+        if s.get("name") and s.get("name_here", True): want[s["name"]] += 1
     for nm in want:
         if not got[nm] and any(r["name"] == nm for r in roads): add("ERROR", "RD1 name missing", f"{nm} is printed on the map but not drawn")
     for i, n1 in enumerate(R["names"]):
@@ -90,7 +90,7 @@ def main():
         P = r["pts"]
         for e, e_in in ((P[0], P[1]), (P[-1], P[-2])):
             if near_cloud(e): continue
-            others = [r2 for r2 in roads if r2 is not r]
+            others = [r2 for r2 in roads if r2 is not r] + [{"pts": [tuple(p) for p in q], "street": "drawn", "name": "road of the sheet drawn first"} for q in R.get("drawn_roads", [])]
             dmin = min((poly_proj(e, r2["pts"])[0] for r2 in others), default=99)
             if dmin <= 1.0: continue
             h = tee_ahead(e, e_in, [r2["pts"] for r2 in others])
@@ -120,13 +120,23 @@ def main():
         if crosses(rc, others): add("WARN", "RD6 name on road", f"{n['text']} touches another road")
     # RD7
     for s in R["streets"]:
+        ones = [lane_d(b["shift"], b.get("near") or b["lanes"]) for b in s.get("blocks", []) if b.get("lanes") and b.get("one")]
+        if ones and (abs(min(ones) - 7.0) > 0.5 or max(ones) > 24.5):
+            add("ERROR", "RD7 not 7 ft", f"{s['id']} {s.get('name') or ''}: one shift, {min(ones):.1f} to {max(ones):.1f} ft from its cables (7 at the closest, 24 at most)")
         for b in s.get("blocks", []):
-            if not b.get("lanes"): continue
+            if not b.get("lanes") or b.get("one"): continue
             dmin = lane_d(b["shift"], b.get("near") or b["lanes"])
             if abs(dmin - 7.0) > 0.5 and not b.get("pushed"):
                 add("ERROR", "RD7 not 7 ft", f"{s['id']} {s.get('name') or ''} block at {b['s0']:.0f}-{b['s1']:.0f} ft is {dmin:.1f} ft from its cable")
             elif abs(dmin - 7.0) > 0.5:
                 add("WARN", "RD7 pushed", f"{s['id']} {s.get('name') or ''} is {dmin:.1f} ft from its cable to clear {', '.join(map(str, b['pushed']))}")
+    # RD11 a road crosses a cable it runs beside only where the map's street does: it keeps to the street's side
+    for s in R["streets"]:
+        for b in s.get("blocks", []):
+            for lo, hi in b.get("near") or []:
+                c = (lo + hi) / 2
+                if abs(c) > 3 and c * (c - b["shift"]) < 0:
+                    add("ERROR", "RD11 wrong side", f"{s['id']} {s.get('name') or ''} at {b['s0']:.0f}-{b['s1']:.0f} ft is drawn on the other side of its cable ({b['shift']:.1f} ft off the map line)")
     # RD8
     for p_ in R["rr"]:
         for p, q in zip(p_, p_[1:]):
