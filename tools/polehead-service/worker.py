@@ -148,6 +148,8 @@ class Worker(threading.Thread):
                "--permission-mode", "dontAsk", "--add-dir", str(self.tools_dir)]
         if self.cfg.get("claude_model"):
             cmd += ["--model", self.cfg["claude_model"]]
+        # Only Bash commands are on the allowed list. Left available, PowerShell gets picked at random and refused.
+        cmd += ["--disallowedTools", *self.cfg.get("disallowed_tools", ["PowerShell"])]
         cmd += ["--allowedTools", *self.cfg["allowed_tools"]]
 
         self.log(job, "Running Claude headless.")
