@@ -187,6 +187,8 @@ class Worker(threading.Thread):
                         lambda t: self.log(job, t))
 
     def email_planner(self, job: dict) -> None:
+        if job.get("source") == "smartsuite":
+            return  # smartsuite.py returns the result and SmartSuite sends the email
         base = self.cfg["public_url"].rstrip("/")
         lines = [f"Hi {job['planner']},", "",
                  f"Pole heads for {job['project']}: {job['message']}", ""]
