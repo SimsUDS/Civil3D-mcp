@@ -1,0 +1,272 @@
+# Single line rules (current, by topic)
+
+This file holds every rule in force. When a correction changes a rule, **edit the rule where it lives and delete what it
+replaces**. Don't add a dated paragraph at the bottom. Each rule names its source (Kevin + date, or the Ash drawing) and,
+where one exists, the guard that enforces it (R = check_netlist, D = check_draft, G = check_geometry, RD = check_roads).
+Unsettled points are in `open-questions.md`. Measured block geometry is in `block_conventions.md`. The pipeline and its
+guards are in `../netlist/README.md`. Superseded generator-era notes are in `history.md` and are not rules.
+
+## 0. Precedence
+1. Kevin's rules beat the human reference drawing (Ash). Ash was drafted by hand and has errors (conduits leaving and
+   re-entering vaults, elbows on every 1-phase pad). The goal is a better Ash, not a copy.
+2. The map (PDF) decides **what exists and how it connects**. Ash decides **look and feel** where Kevin has no rule.
+3. A fact from Ash that disagrees with the map is rejected and kept under `rejected` in the sheet's known answers
+   (P5380189 rotation).
+4. Something neither decides (phase count most of all) is never guessed: it goes on the "Check in GeoView" list (§4).
+   Any other Ash-vs-map disagreement no rule settles: ask Kevin.
+5. Compare with Ash device by device, by label, never by coordinates.
+
+## 1. Job setup and scope
+- **Two kinds of job.** A *circuit-map job* (SCE circuit-map PDF pages with red clouds) uses the netlist pipeline. A
+  *TD redline-panel job* (an already-drafted SCE single line PDF with planner redlines) uses a small per-job generator (§10).
+- **Input:** SCE circuit-map PDF pages, vector drawings with no text layer. The circuit is set by the sheet's title block.
+  Green and black on one sheet are the same circuit; colour means nothing for layering. Colour does not tell a sheet's
+  own circuit either (Roma's sheet draws Roma black).
+- **Scope:** draw only what is inside the red cloud. The "Various" job marks scope with a grey "HIGHLIGHTED AREA OF
+  CONSOLIDATED SINGLE LINE" box instead. Draw every run in the cloud (Ash includes the black dashed 2.4KV SL lines).
+- **The PDF is the only source.** No GIS or connectivity data will ever be available (security).
+- **Template:** `singleLineTemplate.dwg`. Copy samples from its template area and draw below it. Never burst blocks
+  unless necessary. Ignore
+  `AI Single Line.dwg` (its blocks are burst).
+- **Never save the drawing.** Kevin saves.
+- **Geometry: map geometry, no condensing** (Kevin 2026-12-07: it muddies corrections). 3 ft per map point
+  (`T(x,y) = ((x-150)*3, -(y-290)*3) + origin`). Keep the map's angles, bends and orientation. Condensing will come
+  back, but late: it is one of the last things to learn (Kevin 2026-12-17). Don't start it until Kevin says so.
+- **Layers:** symbols on `SingleLine`. Conductors are polylines on `CIRCUIT-n`, numbered to match the SGL_LEGEND order.
+  Crossovers (SGL_SYM_CROSSOVER) and arrows (SGL_SYM_ARR_DC) go on the CIRCUIT-n layer of their circuit (D6).
+- **Circuit numbers:** CIRCUIT-1 is the circuit the job is named for (Ash 4KV), even when another sheet comes first.
+  The rest can take any number (Kevin 2026-12-17); keep one circuit one number across the job, and keep the SGL_LEGEND
+  order matching. Ash's numbering, for reference: Putter 2, Berlin 3, Hunt 4, Richman 5, Royer 6, Raybestos 7,
+  Lawrence 8, Roma 9, Complex 10, Harvard 11, Wealth 12.
+- **Existing vs proposed** (Kevin 2026-12-17): draw EXISTING. When it is finished, copy it to empty space east of
+  where EXISTING was drawn; that copy is PROPOSED.
+  - If the job doesn't mention proposed, the copy is exact; any difference between the two is an error.
+  - If the job mentions proposed (a proposed sketch), still make the copy, then adjust it to what the sketch demands.
+  - If what the sketch demands is unclear, ask Kevin.
+  - TD redline-panel jobs follow their own panel layout (§10).
+- **Sheet panels:** NO-PLOT rectangles with match letters. Kevin owns them; the skill may attempt them.
+- **Several sheets, one drawing (shared ground)** (Kevin 2026-12-09/15):
+  - A device both sheets show is drawn once, by the sheet drawn first (Lawrence owns Fullerton Sub). The other sheet's
+    cables end on that block, including an open pole switch's arm (G20).
+  - One SGL_SUB_SOURCE; every circuit's feeder leaves its circle edge.
+  - Between two drawn circuits there is no tie arrow; the line continues. Our arrow isn't drawn; the neighbour's is
+    erased on our first apply.
+  - A run that leaves the sheet ends in an arrow on its own layer (`"continue"` override names the next device).
+  - A structure box stays off the neighbour's cables (G20).
+- **Registration of extra pages:** similarity transform onto page 1, seeded by shared symbols (sub circle, shared PS),
+  checked by streets. Use the title-block scale (Richman 430/400). Overview/index sheets fit by streets with the sub as
+  anchor. A full-size source map (Ash `00790.pdf`) replaces a small overview page: place it by shared labels and
+  rewrite it at normal sheet size with `normalize_page.py`.
+
+## 2. Reading the map
+- **Vectors, not pixels:** `extract_page.py` (conductors, poles, boxes, triangles, label clusters, streets, cloud).
+  Conductors: stroke width 1.2, green or black. Poles: blue circles. Structure boxes: black 0.48 rectangles.
+  Potheads: small filled triangles. Cloud: red (0.86, 0.2, 0.15) width 2. Streets: gray 0.75. Railroads: dark (0.24,
+  0.26, 0.36).
+- **Text: `glyph_reader.py`, never by eye.** Every letter is an outline in one font, matched against `glyph_dict.json`.
+  Check its `--review` sheet. A new sheet style (traced, stair-stepped text): learn mode, label each shape once at full
+  resolution, skip (`~`) anything unsure. Then score the reads against a known answer and drop prototypes that give
+  confident wrong digits: a "?" beats a wrong number.
+- Look-alikes accepted in device numbers: B=8, O=0, S=5, I=1, Z=2. A pole number never ends in F (F → E).
+- **Symbols:** `symbol_census.py --dict symbol_dictionary.json` labels every symbol type and lists unknown ones.
+  `extract_symbols.py` / `detectors.py` find fuse zig-zags, ground taps, chevrons, TAP slashes, S-fuses, FI pennants,
+  ferro. Check composite and ambiguous types against Ash before trusting a count.
+- **Hairline sheets** (every line 0.12): pass `--sym k`; keep symbol strokes (rings, PD/PS circles, X arms, box
+  interiors, chevrons, BLF waves) out of the cables.
+- **No silent drops.** Every symbol and every text in the cloud must be used by the netlist or explained (coverage guard).
+
+## 3. Connectivity (the netlist decides it, nowhere else)
+- Only the netlist stage decides what connects to what. Fix connectivity in `build_netlist.py` rules or per-job
+  overrides, never in drafting (Kevin approved 2026-12-07).
+- **Split at every touch:** ends that meet are one junction; a run through a junction, pole, box or pole switch is split
+  there; an A→B→A spike is a stub to the terminal at its tip; an empty pothead or BLF side takes a stub from the run beside it.
+- **Symbols first, labels attach:** poles are the map's pole symbols, numbers attach one to one; no phantom devices.
+- A cable passing through a pothead is split at tip and tail. A run cornering at a pole is on it.
+- Cables that cross inside a structure box (one along, one across) meet there as one junction (Kevin 2026-12-09, as Ash
+  V5476301). Parallel through-pairs pass through without a splice (M5091494) (G28, G7).
+- Map hop arcs are straightened in the netlist (hops are redrawn by rule, §5), recognised by shape; a half arc past a
+  pothead tip is dropped.
+- Ring-marker runs: the end span past the last ring pole is a dead end. An end caught by its own pole tees into the run
+  beside it. A pothead's free OH side joins the pole switch beside it. Spans swallowed by a pole switch's arms fold into
+  the arm end. Potheads (search 20) are matched before ring poles (rings only within 9 with no nearer cross).
+- Bridge a collinear gap (up to 45 ft) only when a cable-size label, UG dots or a box sits in it.
+- **Never delete a cable on a guess.** A 2-point stub is a leftover only if it is under 30 ft and its far end touches nothing.
+- Reading errors go in the sheet's overrides (`drop_runs`, `end`, `linetype`, `text`, `continue`), each with a reason.
+  Drafting conventions go in code as general rules. Never add a per-sheet special case.
+
+## 4. Linetypes and phasing
+- Linetype is read **per piece** from the map stroke (`strokes.py`): ticks ≥ 6 per 100 units = UG; dashes ≥ 14 per
+  100 units with ink cover < 0.95 = dashed; else solid. Ring markers along a run = the "wN" linetypes.
+- Map → linetype: solid = SGL-OH3PH; solid with rings = OH3PHwN; dashed = SGL-OH1 (never OH1PH); dashed with rings, or
+  black dashed SL control = OH1PHwN; dash + ticks = UG3PH. Dashed SL that is ticked and ringed = OH1PHwN.
+- Constraints: pothead apex side is UG, base side OH; switch, vault, box and PME cables are UG (even where the map draws
+  them solid); JCN/CLP sizes are UG; phase count never rises downstream of the sub; 1- and 2-phase UG is SGL-UG2PH.
+- One run, one linetype (R11 linetype flip, R12 linetype vs stroke): split a chain where the pattern changes; join runs of one linetype end to end.
+- **Phasing:** a circuit-viewer PDF draws 2-phase cable solid, so the PDF cannot prove phase count (Kevin 2026-12-07,
+  being raised with SCE). Any phase count the PDF can't prove is marked `verify` (also check_netlist "R11": the code uses that ID twice) and listed in the review sheet's
+  "Check in GeoView" table. Kevin's answer goes into the sheet's known answers, citing GeoView.
+- Phase labels (AØ, BCØ…) are drawn only where the map prints them, read like other text. Never inferred.
+- "2.4KV SL" is a run note on its run, not a device.
+
+## 5. Conductor geometry
+- **Every cable ends exactly on a block terminal** (way, junction leg, PME terminal, transformer feed, pothead, pole).
+  Blocks are placed from their measured terminals (`block_conventions.md`, `geom.TERM`), before the cables.
+- **Clean runs** (Kevin 2026-12-01): few vertices like Ash (about 3.3 a run, 90 ft a segment). Simplify before snapping:
+  Douglas-Peucker 2.5 ft, no piece under 3 ft (G2). Straight runs are a single segment so UG dots show.
+- **Arcs, not chords** (Kevin 2026-12-07): where the map rounds a UG corner, draw a tangent arc of the map's radius;
+  sharp corners stay sharp (G9).
+- **Keep the map's heading:** no square step where the map runs diagonally (G30). Long slight-slope OH pieces stay sloped.
+- **No small jogs:** an in-line block (pothead, switch, transformer) under 2.5 ft off its run slides onto the line. End
+  equipment (pad, 1-phase dot) on one conduit moves by any jog of 15 ft or less so the conduit runs straight in (G17).
+  A customer sub stays put: its last leg comes in level with the centre (G15).
+- A conduit never enters a circle symbol; it ends on the edge facing it (G15).
+- No run doubles back, no cables too close or tented (G2).
+- **Hops** (Kevin 2026-12-01; reference polyline B1F at 28105, 17596 in the template): every crossing gets one (G1).
+  Semicircle, bulge 1, 5.33 ft chord centred on the crossed line. Either line may hop (Kevin 2026-12-17):
+  - Between circuits, the circuit drawn later hops over the one already drawn (it is drawn on top, and it saves time).
+  - Otherwise prefer the line running horizontally (it hops up; a vertical line hops left), if it has room (2.67 ft
+    clear of its own corners).
+  - A crossing under about 3 ft from an existing hop widens that hop to take both. Skip a hop whose crossing line no
+  longer exists. A cable crossing a tie arrow hops its line at least a hop + 2 ft clear of the filled head (crossings at
+  13.4 ft or less along the 31.2 ft block); otherwise slide the arrow along its axis (G19).
+- Two circuits on one route are drawn 7.0 ft apart (Ash measured).
+- Draw a conductor if its final route is long enough, not its original stroke.
+
+## 6. Devices
+Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in `block_conventions.md`.
+- **No symbol without map evidence** (Kevin 2026-12-07, G8). E.g. SGL_LBE only where the map draws an elbow.
+- **Poles:** SGL_PO_WD_JO_IN wherever the map draws the blue circled cross (and numbered rings on 2.4KV SL / OH-with-
+  neutral runs, H and X numbers too); none within 15 ft of a pole switch. Numbers attach by one best assignment
+  (reach scales with the sheet, 35 ft up to 100 ft on overviews). An unread number still gets the pole. Red text is never
+  a pole number. On a vertical run the number goes beside the pole on the map's side.
+- **Potheads (SGL_PH):** OH side at the insertion point; tip 10.5 ft along the rotation, facing the UG cable. Direction
+  from the triangle (the vertex that stands apart on the conductor axis is the tip); rotations in 90° steps. A numbered
+  pothead is the SGL_PH alone, no pole block (Kevin 2026-12-01, 4346518E). A cable leaves the tip straight for 5 ft
+  before turning (G16). A pothead whose OH side carries a through line sits with its base on that point (G26).
+  Blocks of different devices never overlap; a pothead slides back along its own axis (G14).
+- **Pole switches:** X = closed (SGL_SW_CL_POLE, line broken at ±13.5 ft arm ends); "| |" or one bar = open
+  (SGL_SW_PO_OPEN). On every sheet. The switch sits where its X/bars cross a run, on the DRAWN cable with that segment's
+  angle (G22). Arm strokes are symbol lines, not cable.
+- **PD/PS circles:** SGL_PO_SW, Visibility1 PD or PS as printed. About 13 ft beside its switch on the map circle's side,
+  sliding up to 24 ft to clear lines and its own number (G18, G27). Notes (LOAD BREAK, RO, ISOLATOR) go under it, once
+  per printed instance. A PS/PD circle's pole number is never labelled again.
+- **Gear switches and vaults:** laid out only by `vault_builder.py` (Ash's 41 vaults) / the netlist drafter; never by hand.
+  - SGL_BOX vault round the switch(es); V# above the roof, GS# and ways inside; the block draws its own way numbers.
+  - Way cables leave straight down from their terminals, in map order, and turn below the floor, nested; with a tie the
+    turns are 16 ft+ below to leave room for the tie name. A way cable that runs up to a line above may exit the roof
+    (Kevin 2026-12-01, GS4613 way 2).
+  - A conduit never leaves a vault and re-enters it; a way-to-leg cable in the same vault stays inside (G3).
+  - Match a cable only to the vault its terminal is in (x AND y). One box per V#; no cable along a box edge (G3).
+  - Blocks sharing a vault stay together: junction bar top-aligned with the switch about 20.6 ft beside it (13.3 ft
+    beside a 3-way BS), label right above it.
+  - Tie ways are drawn open, with an SGL_SYM_ARR_DC pointing down out of the way on the tie circuit's layer and the tie
+    name beside it (D4, D6). Slanted blades on the map = open.
+  - Vault text never touches cables or block lettering; widen the box to fit.
+- **3-way BS (SGL_SW_3W):** cables end on T/L/R (±4.8 ft, circle edge); side cables run 9.5 ft out before turning.
+- **Junction bars:** leg terminals at the measured, uneven x values in `block_conventions.md` (never an even pitch: the
+  SGL_CAPs on J495 missed their legs that way), y = −5.3. Ground marks under legs are SGL_CAP r90. A chevron on a
+  leg is SGL_LBE.
+- **Transformers and pads:**
+  - Pad box with fuse zig-zag = SGL_TRAN_DE; elbows (LB-ELBOWS-ON) only where the map draws the double chevron on the
+    pad's feed, never from the pad shape (Kevin 2026-12-08). Copy the template sample already in the wanted visibility;
+    never rely on a visibility edit (G8b). Pad feed side faces its cable (D3). A TRAN_DE P# never crosses the elbows.
+  - Filled black dot = SGL_TRAN_BP, **no elbows by habit** (Kevin 2026-12-07; Ash draws them, the map doesn't).
+  - Horizontal 3-phase = SGL_TRAN_PM (r90). A/B 1-phase = SGL_TRAN_PM_1PH_DEDF_NFUSED; with fuse curl =
+    SGL_TRAN_PM_SW_FUSED (3-phase); W without drop dot = 1PH_2SW_NF_LPM. "Label only" P-numbers are PME pad numbers.
+  - A transformer hung on a way hangs DOWN from a short UG conduit as long as the map's stem, below the way's elbow;
+    never turned away to dodge a cable (G4). SGL_TRAN attaches at its insertion point.
+- **PME:** type follows the terminal layout (PME4619 = PME_06, PME0223 = PME_09, PME4737 = PME_01 LB-ELBOWS-RIGHT,
+  PMH5981 = PME_05 r270). PME_01 deep 2-way box vs PME_05 thin.
+- **Fuses, BLF, TAP:** a fuse squiggle with a BF number = SGL_BLF on the line, run broken at ±5.4 ft. Pothead with fuse
+  (FD) = SGL_PH_FUSED. A fuse the map draws at a corner of a way's cable hangs from that corner of the drawn cable, and
+  the cable runs unbroken from the terminal (Kevin 2026-12-08, GS2898 way 1; replaces an "in line" rule; G4). A way the
+  map shows with a fuse at the terminal gets SGL_TRAN_FUSED r270. A TAP's X crossing point sits on the conduit and joins
+  both runs (G4).
+- **Fault indicators:** SGL_OH_FI tip at the map's tip, SingleLine leader to the conduit where the map's leader lands
+  (bent if the map's is). STRUCTURE_NUMBER = the pole's number, empty when that number is on a PD/PS circle.
+  ADAPTABLE = FI CURRENT_RATING.
+- **Capacitor banks:** red kVAR box + red letter on its leader = SGL_CAPBANK; F = Fixed, A = Automatic, S = Switched
+  (visibility is spelled `Autometed/Switched/Fixed`). Bank 20 ft beside the line on the map's side (up/down side kept, max 16 ft), mirrored if right of
+  the line, SingleLine leader traced on the map's red line. Exception: when the bank's lead ends a cable on the map
+  (0221838), the insertion goes on that cable end, mirrored if the bank lies right, no leader.
+- **Primary meter:** green "M" circle = SGL_PRI_MTR; pole → fuse → M chain, lead tip on the feeding pole, STRUCTURE_NUM =
+  pole number, RCOC / FUSED under it; the 2.4KV SL network leaves the M circle.
+- **Other symbols** (Ash-confirmed): "S" in triangle = SGL_SIG_CRI; quartered circle = SGL_FERRO; "C" in circle =
+  SGL_SUB_CUST_PP; "T/L/R" circle = SGL_SW_3W (LTR-UP); circle with fuse curve = SGL_BURD_SW_FUSED (+ its own SGL_TRAN).
+- **Substation:** one SGL_SUB_SOURCE, name beside the circle; a small square on the circle is part of the sub.
+- **Structure boxes:** sit ON their cable, widened to hold two parallel runs (G24, G7); a cable that turns inside the box
+  on the map turns inside the drawn box (G31); a jog inside a box moves out; a cable end inside a box is finished. Small
+  boxes 8 × 6. Box labels on the side the map shows.
+- **Ties:** pole-switch tie = SGL_SYM_ARR_DC at the arm end on the tie side, pointing away along the line, on the tie's
+  layer, tie name lines (the map's red text, not its red cable size) stacked at the tip; no extra tie cable. "UNKNOWN" is a tie cable's size.
+- **Template defaults never survive** (D2); dynamic angles are exact radians (D7).
+
+## 7. Text and labels
+- **Every map text is drawn exactly as often as the map has it** (G5), and used by the netlist (coverage).
+- Line text (cable sizes, phases, street names): TEXT 3.2, centred on its own segment, 2.7 ft off the line, rotated with
+  it. Horizontal runs: above. Never upside down; never past 100° (G25). Vertical runs: always on the left, reading
+  up (Kevin 2026-12-17), phase labels included.
+- **A label fits on its own span** (Kevin 2026-12-14, G29). If the span is too short, stretch the span (move what's beyond
+  it along the run); lengths may leave the PDF's. Where a run carries two labels, split it where both fit first.
+  Needed span = longest label of the panels sharing the geometry (existing + proposed) × 2.412 ft + 3 ft clear
+  each end, measured to the device body (BLF body half 7.6).
+- Labels keep 0.5 ft clear of lines, blocks and each other (G6), 1 ft where there is room; never on a road line (G32).
+- Pole, structure and device numbers centred about 7 ft above the symbol; neighbours alternate above/below when they
+  crowd. Device labels (GS#, J#) centred over the block's ways, about 3.6 ft above the way numbers.
+- Template text turns about a point H/3 below its baseline: place rotated text with `geom.text_turn_fix`.
+- **Bold removal/install text** (Kevin 2026-12-14): any text containing "TO BE REPLACED" or "IN:" is colorIndex 90 (plots
+  bold), set by rule in the text writer. EX: text stays normal. Grayed-out text stays gray.
+- Text size: 3.2 high, 2.412 ft per character (Ash's Standard style; `geom.H`, `geom.CW`).
+
+## 8. Roads and railroads
+Model → rules → guard: `streets.py` → `roads.py` → `check_roads.py` (RD1–RD11). Builder and guard share definitions.
+- Draw every street inside the cloud from the map's gray strokes (deduped: each is stroked twice), on SingleLine, colour 157.
+- Two street edges pair into one centreline only up to 7.5 page points apart (real streets 4–6; parcel lines 9+).
+- Where a cable runs along a street, the road is the street's own shape moved 7 ft off the cable, on the street's own
+  side (RD7, RD11). One straight shift (7 ft at the closest point, 24 at most) beats steps; roads step only at
+  intersections. The far edge line is dropped. Where a cable runs between two streets, keep both.
+- Roads follow the street, not the cable's jogs. They bow square round blocks (RD3), stop at the cloud, never double back (RD9).
+- Cross streets end on the moved road (RD5). Stubs under 12 ft past a crossing are cut.
+- **Names:** colour 157, on top of their road (RD6), one per map label, Ash form with a trailing period ("S LEMON ST.",
+  "E ELM AVE."). A bare name is first completed with the suffix the
+  same street carries elsewhere on the sheet (LEMON → N LEMON ST.); only a name with no suffix anywhere is a private
+  street ("MAGNOLIA VIA."). Per-job `--names` fixes exceptions (Royer: N LEMON in the park = LEMON VIA.). Misread names are corrected from `street_names.json`.
+- **Railroads:** each track becomes one RR centreline (linetype RR) on MISC, bowed round vaults, over (clear of
+  the V#) or under (clear of tie names), whichever is nearer (RD8). Labels (AT & SF RR)
+  on MISC about 6.5 ft off the line. Railroads are label obstacles.
+- Order when cables change: roads, then the gate (labels move off roads), then roads again.
+
+## 9. Applying to the drawing
+- **Copy template samples, never insert by name** (inserts by name come out invisible). Exception: the TAP block.
+- Dynamic angles must be exact radians (`math.pi / 2`, not 1.5708), or the apply fails mid-job (D7).
+- A failed apply still commits its creates and copies: re-query before rebuilding.
+- Redraw = erase only what that sheet's last apply made (`own_erase.py` on its `.result.json`). Never a window query.
+- The drawing query returns at most 100 vertices per polyline: never read a long cable's end from a query.
+- Job polylines store colour as `colorIndex`.
+- SGL_BOX grows from its lower-left corner at local (−10, −7.2); Distance2 = width, Distance1 = height.
+
+## 10. TD redline-panel jobs (first seen TD2564437, 2026-12-14)
+- Source is an already-drafted SCE single line (EXISTING + PROPOSED panels, real text) with red planner markups. Task:
+  redraw the red-boxed panel pair in the job folder's copy of the template with the redlines applied.
+- Per-job generator (`TD…\singleline\build_<td>.py`): PDF points → 1.25 ft/pt, template-sample copies, the job erases its
+  own last result. Proposed panel above existing.
+- Readings: circle-cross = OH transformer (SGL_PO_WD_JO_IN; "DELETE XFMR SYMBOL" removes it); red EX:/IN: kVA and
+  conductor text become labels; dotted main = SGL-OH3PHwN. The RAR block shows empty "Ø SET:/GRND SET:" prompts. Bold and stretch rules (§7) apply and are gated.
+- "GRAY OUT" (Kevin 2026-12-17, for now): make it gray, colorIndex 8, as on TD2564437. What planners really mean by
+  it is still unknown. colorIndex 8 does not gray SGL pole/arrow blocks (their contents aren't ByBlock); say so in the
+  report when a grayed item is one of those.
+
+## 11. QC and learning
+- **Gate before every apply:** `bash netlist/gate.sh <sheet cfg>`. It refuses a job that fails rule checks, coverage,
+  drawn output (D1–D7), drawn geometry (G1–G32) or known answers.
+- **After any tool change:** `bash netlist/regress.sh <scratch> law ash royer` (re-drafts finished sheets, prints what
+  would change, applies nothing).
+- **Learn once** (Kevin 2026-12-07, "solve how to prevent these errors"): for each finding, (1) add the known answer to
+  `<sheet>_golden.json`, (2) fix the rule / detector / dictionary entry, (3) rerun the gate, (4) edit this file. Tell
+  Kevin which guard would have caught it and tighten that guard.
+- Guards check against independent truth (block definitions, drawn cables, the map), never the drafter's own
+  intermediate data. Guard the job that gets applied, not only the intent.
+- Check a reviewer's claim about the map against a map crop before it becomes a rule or known answer.
+- Check any new linetype rule against Ash before keeping it.
+- Look at a CAD render of each spot Kevin raised before trusting a passing gate. The `singleline-qc-reviewer` agent
+  reviews each finished area against Ash and the map.
