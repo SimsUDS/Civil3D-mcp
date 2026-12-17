@@ -15,10 +15,15 @@ namespace Civil3DMcpPlugin;
 /// waits so online map tiles (GEOMAP, e.g. Bing aerial) can load, then saves
 /// what the drawing view shows as a PNG and reports the world extents of the
 /// image, so pixels map to drawing coordinates.
-/// mode "screen" (default) copies the drawing view's pixels from the screen,
-/// so it includes the online map; the Civil 3D window must be visible and not
-/// covered. mode "render" uses Document.CapturePreviewImage (may leave out
-/// the online map).
+/// mode "render" (the default unless map/mapAfter is given) draws the view with
+/// Document.CapturePreviewImage: it reads the drawing, not the screen, so other
+/// windows on top don't matter (it may leave out the online map).
+/// mode "screen" (the default when map/mapAfter is given) copies the drawing
+/// view's pixels from the screen, so it includes the online map. It needs this
+/// Civil 3D to be the window in front: if it isn't (or is minimized), the
+/// capture falls back to render (no map asked for) or refuses (map asked for),
+/// instead of saving whatever window happens to cover it.
+/// Missing folders under the export root are created.
 /// map: "aerial" | "road" | "hybrid" | "off" sets GEOMAPMODE first (needs the
 /// drawing geolocated and the user signed in to Autodesk); mapAfter sets it
 /// again after the capture (e.g. "off").
@@ -37,6 +42,9 @@ public static class ViewCaptureCommands
   [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);
   [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
   [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr lParam);
+  [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+  [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
 
   public static async Task<object?> CaptureViewAsync(JsonObject? parameters)
   {
@@ -48,8 +56,8 @@ public static class ViewCaptureCommands
 
     var overwrite = PluginRuntime.GetOptionalBool(parameters, "overwrite") ?? true;
     var path = FileBoundary.ResolveExportPath(outFile, overwrite, ".png");
-    var mode = (PluginRuntime.GetOptionalString(parameters, "mode") ?? "screen").Trim().ToLowerInvariant();
-    if (mode is not ("screen" or "render"))
+    var requestedMode = PluginRuntime.GetOptionalString(parameters, "mode")?.Trim().ToLowerInvariant();
+    if (requestedMode is not (null or "screen" or "render"))
     {
       throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", "captureView mode must be 'screen' or 'render'.");
     }
@@ -60,6 +68,9 @@ public static class ViewCaptureCommands
     var pad = window?["pad"]?.GetValue<double>() ?? 0.0;
     var map = MapOption(PluginRuntime.GetOptionalString(parameters, "map"), "map");
     var mapAfter = MapOption(PluginRuntime.GetOptionalString(parameters, "mapAfter"), "mapAfter");
+    var wantsMap = map is not null || mapAfter is not null;
+    // The online map only shows on screen; everything else is safer drawn from the drawing itself.
+    var mode = requestedMode ?? (wantsMap ? "screen" : "render");
 
     return await CivilExecution.ExecuteInCommandContextAsync<object?>(async () =>
     {
@@ -137,8 +148,27 @@ public static class ViewCaptureCommands
         ["maxY"] = Math.Round(cy + viewHeight / 2, 4),
       };
 
+      string? fallback = null;
+      if (mode == "screen")
+      {
+        var blocker = ScreenBlocker(doc.Window.Handle);
+        if (blocker is not null)
+        {
+          if (wantsMap)
+          {
+            throw new JsonRpcDispatchException(
+              "CIVIL3D.HOST_ERROR",
+              $"Screen capture refused: {blocker}, so the screen would show another window. Bring Civil 3D to the front, or use mode render (no online map).");
+          }
+
+          fallback = $"screen capture skipped ({blocker}); rendered from the drawing instead";
+          mode = "render";
+        }
+      }
+
       int pixelWidth, pixelHeight;
       string source;
+      using var exportDirectory = FileBoundary.PrepareExportDirectory(path);
       if (mode == "render")
       {
         pixelWidth = renderWidth;
@@ -179,6 +209,7 @@ public static class ViewCaptureCommands
         ["mapMode"] = CurrentMapMode(),
         ["receivedKeys"] = parameters?.Select(p => p.Key).ToList(),
         ["mode"] = mode,
+        ["fallback"] = fallback,
         ["source"] = source,
         ["pixelWidth"] = pixelWidth,
         ["pixelHeight"] = pixelHeight,
@@ -191,6 +222,36 @@ public static class ViewCaptureCommands
           : "View is twisted or not plan; extents are approximate.",
       };
     });
+  }
+
+  /// <summary>
+  /// Why a screen capture would not show this Civil 3D's drawing view, or null when it would:
+  /// Civil 3D minimized, or another program's window in front (the capture copies screen pixels).
+  /// </summary>
+  private static string? ScreenBlocker(IntPtr documentWindow)
+  {
+    var main = System.Diagnostics.Process.GetCurrentProcess().MainWindowHandle;
+    if ((main != IntPtr.Zero && IsIconic(main)) || IsIconic(documentWindow))
+    {
+      return "Civil 3D is minimized";
+    }
+
+    var front = GetForegroundWindow();
+    if (front == IntPtr.Zero)
+    {
+      return "no window is in front (locked screen or remote session)";
+    }
+
+    GetWindowThreadProcessId(front, out var frontProcess);
+    if (frontProcess != (uint)Environment.ProcessId)
+    {
+      string name;
+      try { name = System.Diagnostics.Process.GetProcessById((int)frontProcess).ProcessName; }
+      catch (System.Exception) { name = $"process {frontProcess}"; }
+      return $"another program ({name}) is in front of Civil 3D";
+    }
+
+    return null;
   }
 
   /// <summary>

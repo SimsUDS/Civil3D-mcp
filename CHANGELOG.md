@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `civil3d_drawing` `capture_view` now renders from the drawing by default
+  (`mode` render, `Document.CapturePreviewImage`), so the picture no longer
+  depends on which window is in front. Before, the default `screen` mode
+  copied screen pixels and saved whatever covered Civil 3D (the Claude app, or
+  another drawing). `screen` stays the default only when `map` / `mapAfter`
+  asks for the online map. If Civil 3D is minimized or another program is in
+  front, a screen capture falls back to render (no map) or is refused with a
+  clear message (map asked for). Missing output folders under the export root
+  are now created, through the same locked-folder path as other exports, rather
+  than failing as an unexpected `DirectoryNotFoundException`. The result
+  reports `fallback` when it rendered instead. Needs the rebuilt plugin loaded.
+
 - `civil3d_entity` copy with `mirrorX` now mirrors block inserts the way
   AutoCAD MIRROR does: X scale negated (e.g. 40 -> -40), insertion point and
   rotation mirrored, normal kept at +Z. Before, the insert was mirrored with
