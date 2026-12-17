@@ -479,7 +479,8 @@ def main():
                     if lab: text(lab, (ip[0], ip[1] + 9.3))
                     continue
                 on = (d.get("elbows") or 0) > 0 or d["id"] in ELB_ON; off = 6.0 if on else 4.0
-                eid, k, tn = conns[0]; th = snap90(away(eid, k), 45); r = (th - 90) % 360   # +y faces the cable; 90 deg steps
+                eid, k, tn = conns[0]; th = round(snap90(away(eid, k)), 1); r = (th - 90) % 360   # +y faces the cable. Square within 20 deg;
+                # past that the pad keeps the map's tilt (P5438567 on a curved street, Kevin's triage 2026-12-17: was squared to 270)
                 feed = c
                 ip = (feed[0] - rot((0, off), r)[0], feed[1] - rot((0, off), r)[1])
                 ins("SGL_TRAN_DE", ip, r, dyn={"Visibility1": "LB-ELBOWS-ON" if on else "LB-ELBOWS-OFF"})

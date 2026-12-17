@@ -16,7 +16,7 @@ G4 hosted symbols: a ground / elbow on a terminal of its host's DRAWN block (blo
 G2 also: no hook (two same-way turns over 150 deg round a piece under 6 ft), no two cables on top of each other
 G10 an in-line switch's arms never cover a pole
 G11 a cable never passes through a block it does not end at
-G13 a pad (TRAN_DE / TRAN_PM) turns in 90 deg steps
+G13 a pad (TRAN_DE / TRAN_PM) is square, or (more than 20 deg off square) faces its own cable's run
 G1 also: a tie arrow's 31.2 ft stem is a crossing line (block_conventions)
 G5 every text the netlist read from the map is drawn (as text or a block attribute) exactly as often as the map has
    it: device labels, P#, V#, fuse ids (FD), kVA, amps, kvar, structure; tie names once per name block (ties on one
@@ -346,10 +346,22 @@ def main():
             bb = poly_box(text_poly(t["pos"], t.get("rot"), t["text"])); lbox = (bb[0] - 0.25, bb[1] - 0.25, bb[2] + 0.25, bb[3] + 0.25)
             if any(poly_hits_box([p, q], lbox) for pts, _ in cab for p, q in zip(pts, pts[1:]) if box_overlap(poly_box([p, q]), lbox)):
                 add("ERROR", "G20 cable on a neighbour label", t["text"], f"a cable crosses the neighbour's label '{t['text']}'")
-    # G13 a pad turns in 90 deg steps (block_conventions: TRAN_DE rotation is a multiple of 90)
+    # G13 a pad is square, or keeps the map's tilt: more than 20 deg off square, its +y faces the run of a cable that
+    # ends at it (P5438567 on a curved street, Kevin's triage 2026-12-17). Near-square tilts are drafting noise.
     for pl in P:
-        if pl["block"] in ("SGL_TRAN_DE", "SGL_TRAN_PM") and abs(((pl["rot"] + 45) % 90) - 45) > 0.5:
-            add("ERROR", "G13 pad rotation", pl["dev"], f"{pl['block']} {pl['dev']} r{pl['rot']:.1f}: a pad turns in 90 deg steps")
+        if pl["block"] not in ("SGL_TRAN_DE", "SGL_TRAN_PM"): continue
+        off = abs(((pl["rot"] + 45) % 90) - 45)
+        if off <= 0.5: continue
+        faces = False
+        if off > 20:
+            want = (pl["rot"] + 90) % 360
+            for pts, _ in cab:
+                for o, seq in ((pts[0], pts[1:]), (pts[-1], pts[-2::-1])):
+                    if math.dist(o, pl["pos"]) > 8: continue
+                    q = next((q for q in seq if math.dist(o, q) > 2.0), None)
+                    if q and abs((math.degrees(math.atan2(q[1] - o[1], q[0] - o[0])) - want + 180) % 360 - 180) <= 8: faces = True   # the end is re-squared onto the feed after placing
+        if not faces:
+            add("ERROR", "G13 pad rotation", pl["dev"], f"{pl['block']} {pl['dev']} r{pl['rot']:.1f}: a pad is square, or more than 20 deg off square facing its own cable")
 
     # G3
     vaults = collections.defaultdict(list)

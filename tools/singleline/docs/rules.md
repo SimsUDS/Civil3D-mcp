@@ -48,6 +48,9 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
 - **Several sheets, one drawing (shared ground)** (Kevin 2026-12-09/15):
   - A device both sheets show is drawn once, by the sheet drawn first (Lawrence owns Fullerton Sub). The other sheet's
     cables end on that block, including an open pole switch's arm (G20).
+  - A device that belongs to another circuit (e.g. GS2812 in V5091497, met by Lawrence's fused tap) is drawn by that
+    circuit's own sheet, not by the first sheet that touches it. Until then ours ends on its own device (the fuse);
+    when that sheet is drawn, ours ties in at its block (Kevin 2026-12-17).
   - One SGL_SUB_SOURCE; every circuit's feeder leaves its circle edge.
   - Between two drawn circuits there is no tie arrow; the line continues. Our arrow isn't drawn; the neighbour's is
     erased on our first apply.
@@ -171,11 +174,13 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
     pad's feed, never from the pad shape (Kevin 2026-12-08). Copy the template sample already in the wanted visibility;
     never rely on a visibility edit (G8b). Pad feed side faces its cable (D3). A TRAN_DE P# never crosses the elbows.
   - Filled black dot = SGL_TRAN_BP, **no elbows by habit** (Kevin 2026-12-07; Ash draws them, the map doesn't).
+  - A pad's rotation follows the map symbol / its cable's last run, also at odd angles (P5438567 on the curved
+    street: about 215 deg, not squared to 270; Kevin's triage 2026-12-17). Guard G13 (a pad is square, or more than 20 deg off square facing its own cable); known answer in law_golden.
   - Horizontal 3-phase = SGL_TRAN_PM (r90). A/B 1-phase = SGL_TRAN_PM_1PH_DEDF_NFUSED; with fuse curl =
     SGL_TRAN_PM_SW_FUSED (3-phase); W without drop dot = 1PH_2SW_NF_LPM. "Label only" P-numbers are PME pad numbers.
   - A transformer hung on a way hangs DOWN from a short UG conduit as long as the map's stem, below the way's elbow;
     never turned away to dodge a cable (G4). SGL_TRAN attaches at its insertion point.
-- **PME:** type follows the terminal layout (PME4619 = PME_06, PME0223 = PME_09, PME4737 = PME_01 LB-ELBOWS-RIGHT,
+- **PME:** type follows the terminal layout (PME4619 = PME_06, PME0223 = PME_09, PME4737 = PME_01 LB-ELBOWS-ON (Kevin 2026-12-17: Ash's RIGHT was wrong),
   PMH5981 = PME_05 r270). PME_01 deep 2-way box vs PME_05 thin.
 - **Fuses, BLF, TAP:** a fuse squiggle with a BF number = SGL_BLF on the line, run broken at ±5.4 ft. Pothead with fuse
   (FD) = SGL_PH_FUSED. A fuse the map draws at a corner of a way's cable hangs from that corner of the drawn cable, and
@@ -211,8 +216,9 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   Needed span = longest label of the panels sharing the geometry (existing + proposed) × 2.412 ft + 3 ft clear
   each end, measured to the device body (BLF body half 7.6).
 - Labels keep 0.5 ft clear of lines, blocks and each other (G6), 1 ft where there is room; never on a road line (G32).
-- Pole, structure and device numbers centred about 7 ft above the symbol; neighbours alternate above/below when they
-  crowd. Device labels (GS#, J#) centred over the block's ways, about 3.6 ft above the way numbers.
+- Pole, structure and device numbers centred about 7 ft above the symbol by default; below or beside when above is
+  crowded or a line is in the way, as Ash's drafter does (Kevin 2026-12-17). Neighbours alternate above/below when
+  they crowd. Device labels (GS#, J#) centred over the block's ways, about 3.6 ft above the way numbers.
 - Template text turns about a point H/3 below its baseline: place rotated text with `geom.text_turn_fix`.
 - **Bold removal/install text** (Kevin 2026-12-14): any text containing "TO BE REPLACED" or "IN:" is colorIndex 90 (plots
   bold), set by rule in the text writer. EX: text stays normal. Grayed-out text stays gray.
