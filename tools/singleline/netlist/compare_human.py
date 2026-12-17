@@ -4,6 +4,7 @@ python compare_human.py --ours <drawing query.json> --own <sheet job.result.json
                         --human <human drawing query.json> --circuit CIRCUIT-8 --sheet law
                         [--triage _analysis/netlist/law_human_triage.json] [--out _analysis/netlist/law_human]
                         [--cell 40] [--tol 25] [--seed dx,dy] [--png]
+                        [--text <sheet page text.json>[,...] --atlas "<every map page's text.json glob>"]
 
 Ours = exactly the entities the sheet's own applies made (created + copied handles), read from the live drawing query,
 so the result is what is really drawn. Human = the whole human drawing query (Ash, Various...).
@@ -15,7 +16,10 @@ so the result is what is really drawn. Human = the whole human drawing query (As
 3. Matching: by number first, then unlabelled blocks of the same name within 20 ft, then any block within 8 ft (a block
    choice difference), then the same block within 60 ft (laid out elsewhere: reported as position, not missing + extra).
 4. Scope on the human side: inside the area our sheet occupies (40 ft cells, one cell of margin), and on our circuit
-   (the nearest human cable within 30 ft is on --circuit, or there is no cable that close).
+   (the nearest human cable within 30 ft is on --circuit, or there is no cable that close). With --text/--atlas
+   (glyph_reader.py page reads, e.g. _analysis/all/p1_text.json and "_analysis/all/p*_text.json"), a human device whose
+   number is printed only on other map pages is another circuit's device on a shared route (it comes with that sheet)
+   and leaves the scope. Numbers printed nowhere, and human devices we matched, stay in.
 5. Cables: ours sampled every 10 ft against human cables of the same circuit within --tol (25 ft: a human
    often runs the same connection a little to one side) (linetype by length, extra
    spans), and the reverse (missing spans).
@@ -27,7 +31,7 @@ Keys may be patterns ("lt:*:SGL-UG1PH", "pos:*"); an exact key beats a pattern, 
 verdict "human" = the human drawing is right (a rule or known answer is owed), "ours" = we are right, "neither".
 Decided items are counted, not listed again. Exit code 0 always: this is a measurement, not a gate.
 """
-import argparse, collections, fnmatch, json, math, os, re, statistics as st
+import argparse, collections, fnmatch, glob, json, math, os, re, statistics as st
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -37,6 +41,7 @@ ap.add_argument("--ours", required=True); ap.add_argument("--own", required=True
 ap.add_argument("--human", required=True); ap.add_argument("--circuit", required=True)
 ap.add_argument("--sheet", required=True); ap.add_argument("--triage"); ap.add_argument("--out")
 ap.add_argument("--cell", type=float, default=40.0); ap.add_argument("--tol", type=float, default=25.0); ap.add_argument("--png", action="store_true"); ap.add_argument("--seed")
+ap.add_argument("--text"); ap.add_argument("--atlas")
 A = ap.parse_args()
 
 ID = re.compile(r"^(?:[A-Z]{1,3}\d{3,7}[A-Z]?|\d{4,7}[A-Z]?)$")          # GS2979, P5319466, FI07808, 1659859E, 0365
@@ -240,7 +245,43 @@ def on_circuit(h):
     return d > 30 or c["layer"] == A.circuit
 
 
-scope_h = [j for j in range(len(HB)) if in_area(to_o(HB[j]["pos"])) and on_circuit(j)]
+def page_numbers(paths):
+    """Device numbers printed on the given glyph-read pages (glyph_reader.py output: {"lines": [{"text": ...}]}),
+    each with the page files it is printed on."""
+    S = collections.defaultdict(set)
+    for p in paths:
+        for ln in json.load(open(p)).get("lines", []):
+            for w in re.split(r"[\s,/()]+", ln.get("text") or ""):
+                if ID.match(w): S[w].add(os.path.basename(p).split("_")[0])
+    return S
+
+
+# sheet text: a human device whose number is printed only on OTHER map pages belongs to another circuit's sheet
+# (e.g. Raybestos's pole switches on the route it shares with Royer). Unread or unprinted numbers stay in scope, and so
+# does any human device we matched (a misread on our own page must not hide a real pair).
+own_text = page_numbers(A.text.split(",")) if A.text else None
+atlas_text = page_numbers(sorted(glob.glob(A.atlas))) if A.atlas else {}
+used_h_now = set(used_h)
+# a pole-switch tag (SGL_PO_SW, which carries the numbers) lends them to the bare switch symbol it labels: the nearest
+# unnumbered SGL_SW_* within 30 ft, one to one (Ash draws the tag 13-27 ft off the switch)
+lent = collections.defaultdict(set)
+tags = [j for j, b in enumerate(HB) if b["block"] == "SGL_PO_SW" and b["keys"]]
+bare = [j for j, b in enumerate(HB) if (b["block"] or "").startswith("SGL_SW_") and not b["keys"]]
+if tags and bare:
+    C = np.array([[math.dist(HB[t]["pos"], HB[s]["pos"]) for s in bare] for t in tags]); C[C > 30] = 1e6
+    for a, b in zip(*linear_sum_assignment(C)):
+        if C[a, b] < 1e6: lent[bare[b]] |= HB[tags[a]]["keys"]
+
+
+def on_sheet_text(h):
+    if own_text is None or h in used_h_now: return True
+    printed = [k for k in HB[h]["keys"] | lent[h] if k in atlas_text or k in own_text]
+    return not printed or any(k in own_text for k in printed)
+
+
+scope_geo = [j for j in range(len(HB)) if in_area(to_o(HB[j]["pos"])) and on_circuit(j)]
+scope_h = [j for j in scope_geo if on_sheet_text(j)]
+other_sheet = [j for j in scope_geo if j not in set(scope_h)]
 scope_set = set(scope_h)
 
 # ---- 5. differences
@@ -377,6 +418,7 @@ score = {
     "linetype agreement (by length)": round(lt_same / matched_len, 3) if matched_len else None,
     "registration anchors": len(anchors),
 }
+if own_text is not None: score["human devices left to other sheets (printed only on other pages)"] = len(other_sheet)
 order = ["missing", "extra", "block", "linetype", "missing cable", "extra cable", "visibility", "rotation", "attribute",
          "label side", "position"]
 open_items = sorted((i for i in items if not i["verdict"]), key=lambda i: order.index(i["kind"]))
@@ -393,6 +435,14 @@ for k in order:
     if not sel: continue
     lines += [f"## {k} ({len(sel)})", "", "| # | key | at (ours) | what |", "| --- | --- | --- | --- |"]
     lines += [f"| {i['n']} | `{i['key']}` | {i['at'][0]:.0f}, {i['at'][1]:.0f} | {i['what']} |" for i in sel] + [""]
+if other_sheet:
+    lines += ["## left to other sheets (number printed only on other map pages)", "",
+              "| human block | number | printed on | at (ours) |", "| --- | --- | --- | --- |"]
+    for j in other_sheet:
+        ks = sorted(HB[j]["keys"] | lent[j]); at_ = to_o(HB[j]["pos"])
+        lines.append(f"| {HB[j]['block']} | {'/'.join(ks)}{' (from its tag)' if lent[j] else ''} | "
+                     f"{', '.join(sorted(set().union(*(atlas_text.get(k, set()) for k in ks))))} | {at_[0]:.0f}, {at_[1]:.0f} |")
+    lines.append("")
 out = A.out or f"{A.sheet}_human"
 open(out + ".md", "w", encoding="utf-8").write("\n".join(lines))
 json.dump({"score": score, "items": items}, open(out + ".json", "w"), indent=1)

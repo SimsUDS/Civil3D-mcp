@@ -109,6 +109,11 @@ A measurement, not a gate: how close a drawn sheet is to a finished human single
 - Output: score (device recall, block agreement, cable coverage, linetype agreement), `<out>.md` with every difference
   keyed (missing, extra, block, linetype, missing/extra cable, visibility, rotation, attribute, label side, position),
   `<out>.json`, and with `--png` an overlay (ours blue, human orange, items numbered).
+- Sheet text (`--text <sheet page>_text.json --atlas "<all pages>_text.json"`, glyph_reader.py reads): a human
+  device whose number is printed only on other map pages is another circuit's device on a shared route and leaves the
+  scope, listed under "left to other sheets". A pole-switch tag (SGL_PO_SW) lends its numbers to the bare switch
+  symbol it labels. Unprinted numbers and matched devices stay in. With it (2026-12-17) Royer drops Raybestos's three
+  pole switches (recall 0.78 to 0.88) and Ash 4KV five devices from pages 1, 5/8, 9 and 14 (0.92 to 0.96).
 - Verdicts: `<sheet>_human_triage.json` `{"<key>": {"verdict": "human|ours|neither", "note": ...}}`; decided keys are
   counted, not listed.
 - First scores (Ash human, 2026-12-17): Lawrence recall 0.84, blocks 0.98, cable 0.75, linetype 0.95; Ash 4KV 0.87 / 0.98 /
