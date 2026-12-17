@@ -32,6 +32,16 @@ class PageStrokes:
                 p = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
                 self.grid[(int(p[0] // 4), int(p[1] // 4))].append(i)
 
+    def touches(self, i, eps=0.05):
+        """a short piece joined end to end with another stroke: a corner joint of a bent dash, not a tick in a gap"""
+        a, b, _ = self.segs[i]
+        for p in (a, b):
+            for j in self.near(p):
+                if j == i: continue
+                q, r, _ = self.segs[j]
+                if math.dist(p, q) <= eps or math.dist(p, r) <= eps: return True
+        return False
+
     def near(self, p):
         out = set()
         for dx in (-1, 0, 1):
@@ -43,7 +53,8 @@ class PageStrokes:
         L = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
         if L <= 2 * trim + 1: return None
         inked, seen, ticks, dashes, green, total = 0.0, set(), 0, 0, 0.0, 0.0
-        step = 0.25; s0 = 0.0
+        order = []                                       # newly met pieces in order along the cable: "T" tick, "D" dash
+        step = 0.06; s0 = 0.0                            # finer than a tick (0.24 pt): 0.25 stepped over ticks and split groups
         for a, b in zip(pts, pts[1:]):
             Lab = math.dist(a, b)
             if Lab == 0: continue
@@ -64,10 +75,22 @@ class PageStrokes:
                     inked += 1; green += self.segs[hit][2]
                     if hit not in seen:
                         seen.add(hit); Lq = math.dist(self.segs[hit][0], self.segs[hit][1])
-                        if Lq < 1.0 * self.s: ticks += 1
-                        elif Lq > 2.0 * self.s: dashes += 1
+                        if Lq < 1.0 * self.s:
+                            ticks += 1                   # the pattern count stays as it was (tiny joined pieces of a dash too)
+                            if not self.touches(hit): order.append("T")   # group size: only free-standing ticks (C103 corner)
+                        elif Lq > 2.0 * self.s: dashes += 1; order.append("D")
             s0 += Lab
         if total == 0: return None
         span = L - 2 * trim
+        # ticks come in groups between dashes; the group size is the UG phase count (Kevin 2026-12-17: the 1/0 JCN to
+        # P5742958 has 1 tick, 350 CLP has 3). Only groups closed by a dash on both sides are counted.
+        groups, cur, opened = [], 0, False
+        for k in order:
+            if k == "T": cur += 1
+            else:
+                if opened and cur: groups.append(cur)
+                cur, opened = 0, True
+        tg = max(set(groups), key=groups.count) if groups else 0
         return {"cover": round(inked / total, 3), "ticks": ticks, "dashes": dashes, "green": green / max(1, inked) > 0.5,
-                "tick_per_100": round(100 * ticks / span, 1), "span": round(span, 1)}
+                "tick_per_100": round(100 * ticks / span, 1), "span": round(span, 1), "tick_group": tg,
+                "tick_groups": len(groups)}
