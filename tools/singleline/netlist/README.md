@@ -101,6 +101,20 @@ Lawrence on 2026-12-07 (law_job.json applied):
 One fact QC3 proposed was rejected because it came from Ash and disagrees with the map (P5380189 rotation). It is kept
 under `rejected` in the golden file with the reason.
 
+## Compare with a human drawing (`compare_human.py`, 2026-12-17)
+A measurement, not a gate: how close a drawn sheet is to a finished human single line (Ash, Various).
+- Ours = exactly what the sheet's applies made (handles from its `.result.json` files), read from a fresh drawing query.
+- Device numbers (attributes, and ID text assigned to the nearest block that the number's prefix allows) register the
+  two drawings with a local median shift, so a locally condensed human drawing still lines up.
+- Output: score (device recall, block agreement, cable coverage, linetype agreement), `<out>.md` with every difference
+  keyed (missing, extra, block, linetype, missing/extra cable, visibility, rotation, attribute, label side, position),
+  `<out>.json`, and with `--png` an overlay (ours blue, human orange, items numbered).
+- Verdicts: `<sheet>_human_triage.json` `{"<key>": {"verdict": "human|ours|neither", "note": ...}}`; decided keys are
+  counted, not listed.
+- First scores (Ash human, 2026-12-17): Lawrence recall 0.84, blocks 0.98, cable 0.75, linetype 0.95; Ash 4KV 0.87 / 0.98 /
+  0.73 / 0.85; Royer 0.78 / 1.0 / 0.55 / 0.89. Most cable differences are around vaults and in loops, where the human
+  re-laid the route rather than following the map.
+
 ## Checks (`check_netlist.py`)
 - R1 open end (or accepted by override)
 - R2 fold-back

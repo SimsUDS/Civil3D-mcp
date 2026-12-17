@@ -45,11 +45,17 @@ Never KevinLKs, never the `pull/new` link. Never save the drawing; Kevin saves.
    apply its job. Then gate again (labels move off roads), then roads again if cables moved.
 8. **Check what was drawn.** Re-query the area, render each area and every spot Kevin raised, and compare with the map
    and Ash. Hand the finished area to the `singleline-qc-reviewer` agent. Its findings go through the learn-once loop.
-9. **Regression.** After ANY tool change: `bash singleline_tools/netlist/regress.sh <scratch dir> law ash royer`.
+9. **Compare with the human drawing** where one exists (Ash, Various). Re-query the drawing, then
+   `python singleline_tools/netlist/compare_human.py --ours <query> --own <sheet>_job.result.json,<sheet>_roads_job.result.json
+   --human <human query> --circuit CIRCUIT-n --sheet <sheet> --triage _analysis/netlist/<sheet>_human_triage.json
+   --out _analysis/netlist/<sheet>_human --png`. It scores the sheet and lists every difference with a key, and the
+   PNG overlays ours (blue) on the human's (orange) with numbered items. Kevin marks each key human / ours / neither in
+   the triage file. Every "human" verdict goes through the learn-once loop. Rerun after fixes; the score should rise.
+10. **Regression.** After ANY tool change: `bash singleline_tools/netlist/regress.sh <scratch dir> law ash royer`.
    Explain every change it prints before applying anything.
-10. **PROPOSED copy.** When EXISTING is finished, copy it to empty space east of it (rules.md §1). Adjust the copy
+11. **PROPOSED copy.** When EXISTING is finished, copy it to empty space east of it (rules.md §1). Adjust the copy
     only if the job has a proposed sketch.
-11. **Report** to Kevin: what was drawn and where, gate and QC results, the GeoView list, open questions touched.
+12. **Report** to Kevin: what was drawn and where, gate and QC results, the GeoView list, open questions touched.
     Update the job's memory file.
 
 ## Learn once: what to do with every correction
@@ -61,6 +67,7 @@ When Kevin (or QC) corrects something, first decide which of these it is. If you
 | **Checkable** (distances, terminals, overlaps, what exists) | a known answer in `<sheet>_golden.json` **first**, then the rule/detector/dictionary (`build_netlist.py`, `detectors.py`, `blocks.py`, `symbol_dictionary.json`, `geom.py`) and a guard if none caught it | gate, regress |
 | **Judgment** (look and feel, which linetype, Ash vs map) | `rules.md`, in its topic section, **replacing** any rule it supersedes; source + date | if it contradicts an open question, settle and delete the question |
 | **Reading error on one sheet** (misread number, stroke that is a symbol) | that sheet's `_overrides.json`, with a reason | gate |
+| **Compare-to-human verdict** (a key from `compare_human.py`) | the sheet's `_human_triage.json` (human / ours / neither + note); a "human" verdict then goes through the matching row above | rerun the compare |
 | **Job progress** (what is drawn, next step) | the job's memory file | |
 
 Never write a rule in two places. Never leave a superseded rule in place with a newer one below it. A
