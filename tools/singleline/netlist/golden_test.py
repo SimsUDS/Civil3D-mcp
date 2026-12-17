@@ -15,6 +15,7 @@ Assertion kinds (golden.json "facts", each with "why" = where the fact came from
   {"on_near": id, "to": id, "within": r}                                 an annotation (FI, ferro) sits on a cable near a device
   {"drawn_block": id, "is": block}                                       the drafter drew that block (needs --draft-report)
   {"drawn": id, "block": b, "rot"/"attrs"/"dyn"/"layer"/"on_term"/"on_corner"+"nth"/"leader": ...}   how a block was drawn
+                                                                         ("rot_tol": deg, default 1, for angles read off the map)
   {"text_count": s, "eq": n} / {"text_above": s, "below": s2}           label counts and stacking order
   {"box_pairs_drawn": box}                                               through-pairs drawn as lines that keep apart
 """
@@ -97,7 +98,7 @@ def main():
                 if not pls: res = f"{f['drawn']}: no {f['block']} drawn"
                 else:
                     x = pls[0]
-                    if "rot" in f and abs(((x["rot"] - f["rot"]) + 180) % 360 - 180) > 1: res = f"{f['drawn']} {f['block']} r{x['rot']}, want r{f['rot']}"
+                    if "rot" in f and abs(((x["rot"] - f["rot"]) + 180) % 360 - 180) > f.get("rot_tol", 1): res = f"{f['drawn']} {f['block']} r{x['rot']}, want r{f['rot']}"
                     for k, v in (f.get("attrs") or {}).items():
                         if x["attrs"].get(k) != v: res = f"{f['drawn']} {f['block']} {k}={x['attrs'].get(k)!r}, want {v!r}"
                     for k, v in (f.get("dyn") or {}).items():

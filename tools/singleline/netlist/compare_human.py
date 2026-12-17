@@ -13,19 +13,21 @@ so the result is what is really drawn. Human = the whole human drawing query (As
 2. Registration: devices with the same number give the shift. Each point uses the median shift of its 8 nearest
    matched pairs, so a human drawing that was condensed in places still lines up locally.
 3. Matching: by number first, then unlabelled blocks of the same name within 20 ft, then any block within 8 ft (a block
-   choice difference).
+   choice difference), then the same block within 60 ft (laid out elsewhere: reported as position, not missing + extra).
 4. Scope on the human side: inside the area our sheet occupies (40 ft cells, one cell of margin), and on our circuit
    (the nearest human cable within 30 ft is on --circuit, or there is no cable that close).
 5. Cables: ours sampled every 10 ft against human cables of the same circuit within --tol (25 ft: a human
    often runs the same connection a little to one side) (linetype by length, extra
    spans), and the reverse (missing spans).
 
-Every difference gets a stable key. Kevin's verdicts go in the triage file:
+Every difference gets a key that survives redraws of our sheet: human-side items use the human drawing's handles,
+ours use device numbers or positions rounded to 10 ft (they come from the map). Kevin's verdicts go in the triage file:
   {"missing:FI07808": {"verdict": "human", "note": "draw FIs on ..."}, "block:GS2979": {"verdict": "ours"}}
+Keys may be patterns ("lt:*:SGL-UG1PH", "pos:*"); an exact key beats a pattern, a longer pattern beats a shorter one.
 verdict "human" = the human drawing is right (a rule or known answer is owed), "ours" = we are right, "neither".
 Decided items are counted, not listed again. Exit code 0 always: this is a measurement, not a gate.
 """
-import argparse, collections, json, math, os, re, statistics as st
+import argparse, collections, fnmatch, json, math, os, re, statistics as st
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -42,7 +44,7 @@ NOT_DEVICE = {"SGL_LEGEND", "SGL_DECAL"}
 # which blocks a number's prefix may label (a V# never labels the switch inside its vault, a GS# never the vault box)
 PREFIX_BLOCKS = [
     (re.compile(r"^(GS|OS|RS)\d"), re.compile(r"^SGL_SW_\dW_RA[MG]|^SGL_SW_")),
-    (re.compile(r"^BS\d"), re.compile(r"^SGL_SW_3W|^SGL_BURD|^SGL_TRAN")),
+    (re.compile(r"^BS\d"), re.compile(r"^SGL_SW_3W|^SGL_BURD")),
     (re.compile(r"^[VMX]\d"), re.compile(r"^SGL_BOX")),
     (re.compile(r"^J\d"), re.compile(r"^SGL_JBAR|^SGL_J")),
     (re.compile(r"^PM[EH]\d"), re.compile(r"^SGL_PMH|^SGL_PME")),
@@ -185,6 +187,8 @@ def assign(cands_o, cands_h, limit, same_block, how):
 
 assign([i for i in range(len(OB)) if i not in used_o], [j for j in range(len(HB)) if j not in used_h], 20, True, "near")
 assign([i for i in range(len(OB)) if i not in used_o], [j for j in range(len(HB)) if j not in used_h], 8, False, "near-any")
+# the same kind of block laid out somewhere else nearby (a vault drawn wider, an arrow slid along its line)
+assign([i for i in range(len(OB)) if i not in used_o], [j for j in range(len(HB)) if j not in used_h], 60, True, "moved")
 
 # ---- 4. scope on the human side
 cell = A.cell
@@ -244,9 +248,16 @@ tri = json.load(open(A.triage)) if A.triage and os.path.exists(A.triage) else {}
 items = []
 
 
+def verdict_for(key):
+    """Exact key first, then patterns (fnmatch, e.g. "pos:*"): the longest matching pattern wins."""
+    if key in tri: return (tri[key] or {}).get("verdict")
+    pats = sorted((k for k in tri if any(ch in k for ch in "*?[") and fnmatch.fnmatchcase(key, k)), key=len, reverse=True)
+    return (tri[pats[0]] or {}).get("verdict") if pats else None
+
+
 def add(kind, key, at, what):
     items.append({"kind": kind, "key": key, "at": [round(at[0], 1), round(at[1], 1)], "what": what,
-                  "verdict": (tri.get(key) or {}).get("verdict")})
+                  "verdict": verdict_for(key)})
 
 
 def name(b): return b["label"] or (b["ids"][0] if b["ids"] else None)
@@ -280,17 +291,17 @@ for o, h, how, k in pairs:
     if qo and qh and qo != qh:
         add("label side", f"side:{nm}", at, f"{nm} {ob['block']}: number {qo} in ours, {qh} in human")
     d = math.dist(to_h(ob["pos"]), hb["pos"])
-    if how == "number" and d > 25:
+    if how in ("number", "moved") and d > 25:
         add("position", f"pos:{nm}", at, f"{nm} {ob['block']}: {d:.0f} ft from where the human drew it (after local registration)")
 for j in scope_h:
     if j in used_h: continue
     hb = HB[j]; nm = name(hb) or hb["block"]
-    add("missing", f"missing:{nm}" if name(hb) else f"missing:{hb['block']}@{round(to_o(hb['pos'])[0])},{round(to_o(hb['pos'])[1])}",
+    add("missing", f"missing:{nm}" if name(hb) else f"missing:{hb['block']}@h{hb['h']}",
         to_o(hb["pos"]), f"human has {hb['block']}{' ' + name(hb) if name(hb) else ''}; we have nothing there")
 for i in range(len(OB)):
     if i in used_o: continue
     ob = OB[i]; nm = name(ob) or ob["block"]
-    add("extra", f"extra:{nm}" if name(ob) else f"extra:{ob['block']}@{round(ob['pos'][0])},{round(ob['pos'][1])}",
+    add("extra", f"extra:{nm}" if name(ob) else f"extra:{ob['block']}@{round(ob['pos'][0] / 10) * 10},{round(ob['pos'][1] / 10) * 10}",
         ob["pos"], f"ours has {ob['block']}{' ' + name(ob) if name(ob) else ''}; the human drew none there")
 
 
@@ -314,7 +325,7 @@ for c in OC:
         d, hc = nearest(HGc, to_h((x, y)))
         if d <= TOL:
             matched_len += w; lt_len[(c["lt"], hc["lt"])] += w
-            state = ("linetype", hc["lt"]) if hc["lt"] != c["lt"] else None
+            state = ("linetype", hc["lt"], hc["h"]) if hc["lt"] != c["lt"] else None
         else:
             state = ("extra cable", None)
         if run and run[0] == state: run[3] = (x, y); run[4] += w
@@ -326,9 +337,9 @@ for st_, c, a, b, L in spans:
     if L < 20: continue
     mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
     if st_[0] == "linetype":
-        add("linetype", f"lt:{c['h']}:{st_[1]}", mid, f"{L:.0f} ft of {c['lt']} here; human drew {st_[1]}")
+        add("linetype", f"lt:h{st_[2]}:{c['lt']}>{st_[1]}", mid, f"{L:.0f} ft of {c['lt']} here; human drew {st_[1]}")
     else:
-        add("extra cable", f"xcab:{c['h']}:{round(mid[0])},{round(mid[1])}", mid, f"{L:.0f} ft of {c['lt']} with no human cable within {TOL:g} ft")
+        add("extra cable", f"xcab:{round(mid[0] / 10) * 10},{round(mid[1] / 10) * 10}", mid, f"{L:.0f} ft of {c['lt']} with no human cable within {TOL:g} ft")
 human_len = 0.0; human_cov = 0.0
 for c in HC:
     if c["layer"] != A.circuit: continue
@@ -342,14 +353,14 @@ for c in HC:
         human_cov += 0 if miss else w
         if miss:
             if run: run[1] = po; run[2] += w
-            else: run = [po, po, w, c["lt"]]; spans.append(("missing cable", run))
+            else: run = [po, po, w, c["lt"], c["h"]]; spans.append(("missing cable", run))
         else: run = None
 for s in spans:
     if isinstance(s, tuple) and s[0] == "missing cable":
-        a, b, L, lt = s[1]
+        a, b, L, lt, hh = s[1]
         if L >= 30:
             mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            add("missing cable", f"mcab:{round(mid[0] / 10) * 10},{round(mid[1] / 10) * 10}", mid,
+            add("missing cable", f"mcab:h{hh}:{round(mid[0] / 50) * 50},{round(mid[1] / 50) * 50}", mid,
                 f"human drew {L:.0f} ft of {lt} here; we have no cable within {TOL:g} ft")
 
 # ---- 6. score and report
