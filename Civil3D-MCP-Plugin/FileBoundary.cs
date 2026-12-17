@@ -49,6 +49,17 @@ internal static class FileBoundary
     return path;
   }
 
+  /// <summary>
+  /// For writers that save to a resolved export path themselves (e.g. Bitmap.Save): creates any missing folders
+  /// under the export root and holds them locked until disposed, the same way WriteAllTextAtomic does.
+  /// </summary>
+  public static IDisposable PrepareExportDirectory(string resolvedPath)
+  {
+    var directory = Path.GetDirectoryName(resolvedPath)
+      ?? throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", "Output path must include a directory.");
+    return LockExportDirectoryChain(directory);
+  }
+
   public static string WriteAllTextAtomic(
     string rawPath,
     string content,
