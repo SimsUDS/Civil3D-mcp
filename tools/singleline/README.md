@@ -15,11 +15,15 @@ Ash job (Royer page 1 + Lawrence page 10). Start with `docs/SKILL.md`.
 | `sweep_ends.py`, `sweep_sheet.py` | Loose cable ends in a drawing query, and a contact sheet of them |
 | `road_check.py`, `road_overlay.py` | PDF street coverage vs drawn roads, and an overlay image of both |
 | `generator/` | `build_royer_v6.py` (+ `lawrence_part.py`, `rr_center2.py`): writes a `civil3d_entity apply` job |
-| `docs/drafting-rules.md` | Kevin's rules with their reasons |
+| `docs/rules.md` | Every rule in force, by topic, with source and guard |
+| `docs/open-questions.md` | Contradictions and open points waiting on Kevin |
+| `docs/history.md` | Generator-era logs (v1 to v23), not rules |
 | `docs/block_conventions.md` | Block terminals, label offsets and layouts measured from the finished Ash drawing |
 
 Job-specific reference data measured from the Ash drawing (`ash_pages.json`, `ash_vaults.json`,
 `ash_registration.json`, `layout_accepted_ash.json`) lives with the job (`_analysis/ash_reference/`), not in this repo.
+
+`C:\civ3dmcp\jobs\Singleline\singleline_tools` is a directory junction to this folder (2026-12-17): one copy of the code.
 
 The generator reads job files under `C:\civ3dmcp\jobs\Singleline` (template handles, PDF, extracts) by absolute path.
 

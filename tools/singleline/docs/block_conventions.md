@@ -13,7 +13,7 @@ Source: Ashsingleline.dwg, EXISTING copy. Every block was measured with block_st
 2. **Structure numbers go above.** Pole, structure and transformer numbers are centred about 7 ft above the insertion: pole (−0.4…1.4, 6.9…7.3), transformer P# (0…1, 6.4…9). This holds even when the block is rotated; the label stays horizontal.
 3. **Cable sizes sit on the line**, centred on a span, about 2.7 ft off, rotated with the line (r0/r2 or r90/r92).
 4. **Phase labels.** 1-phase and 2-phase runs carry a phase label placed like a cable size: AØ, BØ, CØ, ABØ, ACØ, BCØ (also "BCA", "ABC"). They come only from phase text printed on the circuit-map sheet (e.g. Putter B2, page 8). Royer, Lawrence and Richman print none, so they get none. The generator's `LINE_TEXT` / `on_conductor` puts them, and cable sizes, on the nearest run.
-5. **Hops.** Every crossing of two conductors gets a semicircle hop, about 4 ft, on one of the two lines. They are frequent inside and below vaults where several ways' cables cross.
+5. **Hops.** Every crossing of two conductors gets a semicircle hop on one of the two lines (Ash about 4 ft; Kevin's rule is 5.33 ft, see rules.md §5). They are frequent inside and below vaults where several ways' cables cross.
 6. **Continuation arrows.** A run that leaves the drawn area ends in SGL_SYM_ARR_DC with text such as "TO P5311503 & LOAD" or "TO V5091493 GS2819 & LOAD".
 7. **Ties.** A tie to another circuit is an SGL_SYM_ARR_DC on that circuit's layer, with the circuit name in two lines (e.g. "ROMA" / "FULLERTON") on the same layer beside the arrowhead.
 
@@ -41,7 +41,7 @@ Source: Ashsingleline.dwg, EXISTING copy. Every block was measured with block_st
   - r90 / r270: centred above at +7.3.
 
 ### SGL_TRAN_BP (1P BURD/PM dot, n = 37)
-- Rotation 0. The cable reaches the dot edge (about 5 ft from centre) and gets an SGL_LBE chevron where it enters.
+- Rotation 0. The cable reaches the dot edge (about 5 ft from centre). Ash adds an SGL_LBE chevron where it enters; Kevin's rule (2026-12-07): no elbow unless the map draws one.
 - **Label:** P# about 7.5 above, or beside the dot when crowded.
 
 ### SGL_LBE (load-break elbow chevron, n = 61)
@@ -80,7 +80,7 @@ Source: Ashsingleline.dwg, EXISTING copy. Every block was measured with block_st
   - J496 is top-aligned 13.3 ft right of the switch. That gap is 20.6 ft next to a gear switch.
   - Each J496 leg has an SGL_LBE r270 at its end. Leg 3 has an SGL_TRAN r270 3.25 ft below the leg on a short UG stub (the map's squiggle-and-ground), not a TRAN_FUSED. Widen the vault to the SGL_TRAN's ±4.9.
   - BS0184's label sits up-left beside the cable entering T, its right edge 2.5 ft clear of the T cable and the "T" letter. Widen the vault to hold it (Kevin, 2026-11-25).
-  - Text width: 3.2-high text renders about 2.8 ft per character. Use that, not CW, for clearance checks.
+  - Text width: the tools use 2.412 ft per character at 3.2 high (geom.CW). An early 2.8 ft estimate from the generator era is retired.
   - A junction bar's device label is centred over its legs (the block's "1 2 3"), not over the bar plus any SGL_TRAN hanging beside it.
   - The V-number slides along the vault's top edge to a spot no cable crosses, nearest the middle (as in Ash).
   - Ash runs L out of the vault and back into J496 leg 1. By Kevin's rule it stays inside: 3 ft out of L, down, across, up into the leg.
@@ -244,8 +244,8 @@ Source: Ashsingleline.dwg, EXISTING copy. Every block was measured with block_st
 ### Kevin's CAD review of Lawrence (2026-12-08)
 - **Elbows:** LB-ELBOWS-ON only where the map draws the double chevron on the pad's feed (P5319466, P5711986). The
   pad shape alone never means elbows (P5743057, P5380189, P5438918, P5319624, P5528419 are OFF).
-- **Hung symbols:** a symbol hung on a way hangs down from it, attached. A fuse on a way that also carries a cable is
-  in line, and the cable continues from the fuse's tail (GS2898 way 1).
+- **Hung symbols:** a symbol hung on a way hangs down from it, attached. A fuse at a corner of a way's cable: see
+  "Corner fuse" below (the older "in line" reading of GS2898 way 1 was wrong).
 - **End equipment:** a pad or 1-phase dot on one conduit moves so the conduit runs straight in, with no jog of 15 ft
   or less (P5319466, B5194230, P5122498). A customer sub stays where it is: its conduit comes in level and ends on
   the circle's edge (P5435982).
@@ -258,3 +258,14 @@ Source: Ashsingleline.dwg, EXISTING copy. Every block was measured with block_st
 - **Corner fuse (Kevin 2026-12-08):** a squiggle the map draws at a corner of a way's cable (GS2898 way 1) is an SGL_TRAN_FUSED hanging from that corner of the drawn cable; the cable runs unbroken from the terminal through the corner. It is never on the terminal with the cable starting past it.
 - **SGL_TRAN attach:** the conduit meets the symbol at its insertion point.
 - **Tie arrows and crossings (Kevin 2026-12-08):** a cable crossing a tie arrow hops over its line, a hop plus 2 ft clear of the filled head (the last 13.1 ft of the 31.2 ft SGL_SYM_ARR_DC). Slide the arrow down its axis, lengthening its lead-in, rather than hop over the head.
+
+## Ash 4KV beside Lawrence (2026-12-09)
+- **Shared ground:** a device both sheets show (Fullerton Sub) is drawn once, by the sheet drawn first; the other sheet's
+  cables end on that block's edge. Its cables hop the first sheet's cables; its labels keep clear of the first sheet's.
+- **Substation:** one SGL_SUB_SOURCE; every circuit's feeder leaves its circle edge (Ash's human drawing). Its name sits
+  beside the circle. A small square on the circle is part of the sub, not a structure.
+- **Primary meter (4320785E RCOC FUSED):** one SGL_PRI_MTR; its lead tip on the feeding pole, STRUCTURE_NUM = the pole number,
+  RCOC / FUSED under it; the 2.4KV SL network leaves the M circle.
+- **PD / PS circles:** SGL_PO_SW with Visibility1 PD or PS as printed; the note under it (LOAD BREAK) is drawn under the circle.
+- **Ring poles:** numbered rings on 2.4KV SL / OH-with-neutral runs are SGL_PO_WD_JO_IN (H and X numbers too).
+- **Crossing in a structure box (Kevin 2026-12-09):** cables that cross inside a box (one along, one across) meet there as one junction, as Ash draws V5476301. Parallel through-pairs (M5091494) still pass through without a splice.
