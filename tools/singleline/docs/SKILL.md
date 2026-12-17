@@ -48,7 +48,8 @@ Never KevinLKs, never the `pull/new` link. Never save the drawing; Kevin saves.
 9. **Compare with the human drawing** where one exists (Ash, Various). Re-query the drawing, then
    `python singleline_tools/netlist/compare_human.py --ours <query> --own <sheet>_job.result.json,<sheet>_roads_job.result.json
    --human <human query> --circuit CIRCUIT-n --sheet <sheet> --triage _analysis/netlist/<sheet>_human_triage.json
-   --out _analysis/netlist/<sheet>_human --png`. It scores the sheet and lists every difference with a key, and the
+   --out _analysis/netlist/<sheet>_human --png --text _analysis/all/p<n>_text.json --atlas "_analysis/all/p*_text.json"`
+   (p<n> = the sheet's map page, 1-based: Lawrence p10, Ash 4KV p15, Royer p1). It scores the sheet and lists every difference with a key, and the
    PNG overlays ours (blue) on the human's (orange) with numbered items. Kevin marks each key human / ours / neither in
    the triage file. Every "human" verdict goes through the learn-once loop. Rerun after fixes; the score should rise.
 10. **Regression.** After ANY tool change: `bash singleline_tools/netlist/regress.sh <scratch dir> law ash royer`.

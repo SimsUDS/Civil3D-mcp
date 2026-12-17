@@ -293,5 +293,7 @@ Model → rules → guard: `streets.py` → `roads.py` → `check_roads.py` (RD1
 - **Measure against a human drawing** with `netlist/compare_human.py` (device recall, block agreement, cable coverage,
   linetype agreement, plus a keyed list of differences). Kevin's triage verdicts live in `<sheet>_human_triage.json`.
   A difference marked "ours" is not reopened; "human" is owed a rule, known answer or override.
+  Scope the human side by sheet text (`--text`/`--atlas`): a human device whose number the map prints only on another
+  circuit's page belongs to that circuit's sheet, even on a shared route; it is left out, not triaged.
 - Look at a CAD render of each spot Kevin raised before trusting a passing gate. The `singleline-qc-reviewer` agent
   reviews each finished area against Ash and the map.
