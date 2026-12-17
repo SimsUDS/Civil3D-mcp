@@ -140,9 +140,11 @@ def main():
                       "mirror": mirror, "dyn": dyn or {}, "attrs": attrs or {}, "layer": lay, "template": h})
 
     def move_dev(dv, dx, dy):
-        """slide a device as drawn: its blocks, labels, terminals and cable ends (Kevin 2026-12-08 alignment rules)."""
+        """slide a device as drawn: its blocks, labels, terminals and cable ends (Kevin 2026-12-08 alignment rules), and the
+        elbows the map hangs on it (P5742958's LBE stayed 1 ft off when the dot slid onto its conduit, 2026-12-17)."""
+        hosted = {x["id"] for x in D.values() if x["kind"] == "elbow" and (x.get("on") or "").split(".")[0] == dv}
         for pl in PLACE:
-            if pl["dev"] == dv:
+            if pl["dev"] == dv or pl["dev"] in hosted:
                 pl["pos"] = [round(pl["pos"][0] + dx, 3), round(pl["pos"][1] + dy, 3)]
                 if pl.get("cid") is not None:
                     cp = copies[pl["cid"]]; cp["dx"] = round(cp["dx"] + dx, 4); cp["dy"] = round(cp["dy"] + dy, 4)
@@ -234,6 +236,39 @@ def main():
                 geo[eid] = g_ if k == 0 else g_[::-1]
             d["pos"] = [d["pos"][0] + (off / S if vert else 0), d["pos"][1] - (0 if vert else off / S)]
     box_on_pothead()
+
+    def box_on_tip():
+        """a structure box on a conduit that leaves a pothead's tip square to the pothead (the map: one straight line from
+        the tip through the box, Ash P5742958) sits on the DRAWN tip's line. The pothead block is longer than the map's
+        triangle (16.1 ft fused / 10.5 ft), so the drawn tip lands off the map's line; up to 15 ft the box and the run
+        beyond it move onto it (the equipment at the far end follows by the end-equipment slide). Kevin 2026-12-17."""
+        for d in [d for d in D.values() if d["kind"] == "box" and d["id"] not in OWNED and not d.get("pairs")]:
+            con = [(e["id"], k, e["b"] if k == 0 else e["a"]) for e in E for k, n in ((0, e["a"]), (-1, e["b"])) if n.split(".")[0] == d["id"]]
+            ph = next((D[o.split(".")[0]] for _, _, o in con if o.endswith(".apex")), None)
+            if len(con) != 2 or not ph or not ph.get("base") or not ph.get("apex"): continue
+            b_, t_ = W(ph["base"]), W(ph["apex"]); r_ = math.radians(snap90(ang(b_, t_)))
+            if abs(math.sin(r_)) > 0.01 and abs(math.cos(r_)) > 0.01: continue       # a tilted pothead: not this case
+            L_ = 16.1 if ph.get("fused") else 10.5; tip = (b_[0] + L_ * math.cos(r_), b_[1] + L_ * math.sin(r_))
+            vert = abs(math.sin(r_)) > 0.5; i0 = 1 if vert else 0                     # the coordinate that moves
+            c0 = W(d["pos"]); off = tip[i0] - c0[i0]
+            if not 0.05 < abs(off) <= 15: continue
+            ok = True
+            for eid, k, o in con:                              # both cables run square to the pothead, through the box
+                g_ = geo[eid] if k == 0 else geo[eid][::-1]; far_ = next((q for q in g_ if math.dist(q, g_[0]) > 6), g_[-1])
+                v_ = (abs(far_[0] - g_[0][0]), abs(far_[1] - g_[0][1]))
+                if v_[i0] > 0.15 * v_[1 - i0]: ok = False
+            if not ok: continue
+            for eid, k, o in con:
+                g_ = geo[eid] if k == 0 else geo[eid][::-1]; n_ = 1
+                while n_ < len(g_) and abs(g_[n_][i0] - g_[n_ - 1][i0]) <= abs(g_[n_][1 - i0] - g_[n_ - 1][1 - i0]): n_ += 1
+                whole = n_ >= len(g_)
+                g_ = [tuple(v + off if (i < n_ and j == i0) else v for j, v in enumerate(q)) for i, q in enumerate(g_)]
+                geo[eid] = g_ if k == 0 else g_[::-1]
+                fd = D.get(o.split(".")[0])                    # end equipment at the far end of a leg that moved whole moves with it
+                if whole and fd and fd["kind"] in ("transformer", "cust_sub") and sum(1 for e2 in E for n2 in (e2["a"], e2["b"]) if n2.split(".")[0] == fd["id"]) == 1:
+                    fd["pos"] = [fd["pos"][0] + (0 if vert else off / S), fd["pos"][1] - (off / S if vert else 0)]
+            d["pos"] = [d["pos"][0] + (0 if vert else off / S), d["pos"][1] - (off / S if vert else 0)]
+    box_on_tip()
     for d in [d for d in D.values() if d["kind"] == "box" and NB_CAB and d["id"] not in OWNED and not d.get("pairs")]:
         c0 = W(d["pos"]); con = [(e["id"], k) for e in E for k, n in ((0, e["a"]), (-1, e["b"])) if n.split(".")[0] == d["id"]]
         nseg = [((p_[0], p_[1]), (q_[0], q_[1])) for nc in NB_CAB for p_, q_ in zip(nc, nc[1:])]
@@ -500,7 +535,8 @@ def main():
                 if math.dist(st_[0], st_[1]) <= 3.0 and 0.3 < math.dist(st_[0], p_oh) <= 15.0:
                     foot = ((st_[0][0] + st_[1][0]) / 2, (st_[0][1] + st_[1][1]) / 2); off = (foot[0] - p_oh[0], foot[1] - p_oh[1])
                     p_oh = foot; p_tip = (p_tip[0] + off[0], p_tip[1] + off[1])
-            r = snap90(ang(p_oh, p_tip), 45); L = 16.1 if d.get("fused") else 10.5
+            # square within 20 deg, else the map's own tilt, as pads (Kevin 2026-12-17: Ash 901643E at 221.5 on a diagonal)
+            r = round(snap90(ang(p_oh, p_tip)), 1); L = 16.1 if d.get("fused") else 10.5
             ins(d["block"], p_oh, r)
             tip = (p_oh[0] + L * math.cos(math.radians(r)), p_oh[1] + L * math.sin(math.radians(r)))
             for eid, k, tn in conns:
@@ -620,7 +656,7 @@ def main():
             ins(d["block"], c)
         elif kd == "tap":
             e_ = next((e for e in E if e["id"] == d.get("on_edge")), None)
-            th = ang(W(e_["pts"][0]), W(e_["pts"][-1])) + 60 if e_ else 60
+            th = ang(W(e_["pts"][0]), W(e_["pts"][-1])) if e_ else 0   # the block's slash is built in: turn it with the run
             creates.append({"type": "insert", "blockName": "TAP", "layer": SL, "position": {"x": round(c[0], 4), "y": round(c[1], 4)},
                             "rotationDeg": round(th % 360, 4), "scale": 40}); DEVB[d["id"]].append("TAP")
             PLACE.append({"cid": None, "create": len(creates) - 1, "dev": d["id"], "block": "TAP", "pos": [round(c[0], 3), round(c[1], 3)], "rot": round(th % 360, 3),
@@ -632,7 +668,9 @@ def main():
             if host.get("kind") == "transformer":            # a pad with no elbow state (SGL_TRAN_BP, Ash P5742958): the LBE on its feed
                 eid_k = next(((eid, k) for eid, k, tn in at.get(host["id"], []) if tn == "feed"), None)
                 if eid_k and eid_k in TP:
-                    q_ = TP[eid_k][0]; ins("SGL_LBE", q_, ang(q_, W(host["pos"]))); continue
+                    # at the dot's edge, turned AWAY from the dot: the chevrons then lie on the cable pointing at it (Kevin
+                    # 2026-12-17, P5742958; Ash r180 there). Turned toward it they sat inside the dot and got shoved 6 ft off.
+                    q_ = TP[eid_k][0]; ins("SGL_LBE", q_, ang(W(host["pos"]), q_)); continue
             p = WAYPT.get(on)
             ins("SGL_LBE", p or c, 270 if p else 0)              # on a way / leg: pointing down out of it (Ash J496 r270)
         elif kd == "cust_sub":
@@ -791,6 +829,15 @@ def main():
             seq[0] = p
             g = seq if k == 0 else seq[::-1]
         if all((e["id"], k) in TP for k in (0, -1)) or len(g) > 2: g = clean_run(g)   # QC4 2: no spikes, hooks or slivers (also runs ending on a junction: QC Ash 2 PD 0083)
+        for k in (0, -1):                                # a pothead's 5 ft stub survives the cleaning (a tilted pothead
+            st_ = STUB.get((e["id"], k)); tp = TP.get((e["id"], k))   # 2.4 ft beside its run: 901643E, 2026-12-17)
+            if not st_ or not tp or len(g) < 2: continue
+            seq = g if k == 0 else g[::-1]; p0 = seq[0]; Ls = math.hypot(*st_)
+            u = (seq[1][0] - p0[0], seq[1][1] - p0[1]); Lu = math.hypot(*u)
+            if Lu > 1e-6 and (u[0] * st_[0] + u[1] * st_[1]) / (Lu * Ls) >= 0.995 and Lu >= Ls - 0.5: continue
+            pe = (p0[0] + st_[0], p0[1] + st_[1])
+            seq = [p0, pe] + [q for q in seq[1:] if math.dist(q, pe) > 0.3 or q is seq[-1]]
+            g = seq if k == 0 else seq[::-1]
         CIDX[e["id"]] = len(creates)
         creates.append({"type": "polyline", "layer": layer, "linetype": e["linetype"],
                         "points": [{"x": round(x, 4), "y": round(y, 4)} for x, y in g]})
@@ -1014,7 +1061,9 @@ def main():
                 t = max(0.0, min(1.0, ((z[0] - a_[0]) * dx + (z[1] - a_[1]) * dy) / L2)); f_ = (a_[0] + t * dx, a_[1] + t * dy)
                 if best is None or math.dist(f_, z) < best[0]: best = (math.dist(f_, z), f_, math.degrees(math.atan2(dy, dx)))
         if not best: issues.append(f"{pl['dev']}: TAP with no conduit"); continue
-        r_ = (best[2] + 60) % 360; av = rot(ATTACH["TAP"], r_); pos_ = (best[1][0] - av[0], best[1][1] - av[1])
+        # rotation = the run's own angle: the TAP block carries the map's slant (Kevin's close-up 2026-12-17: Ash ~0 on a
+        # level run matches the map's slash; run + 60 leaned it the wrong way)
+        r_ = best[2] % 180; av = rot(ATTACH["TAP"], r_); pos_ = (best[1][0] - av[0], best[1][1] - av[1])
         cr = creates[pl["create"]]; cr["position"] = {"x": round(pos_[0], 4), "y": round(pos_[1], 4)}; cr["rotationDeg"] = round(r_, 4)
         pl["pos"] = [round(pos_[0], 3), round(pos_[1], 3)]; pl["rot"] = round(r_, 3)
 

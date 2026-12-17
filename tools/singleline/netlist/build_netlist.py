@@ -588,11 +588,45 @@ def main():
         if e["rings"] >= 2 and not any(k_ in ("gear_switch", "box", "pme") for _, k_ in ends): ug = False
         phases = [l["text"] for l in e.get("labels", []) if l["kind"] == "phase"]
         nph = 3
+        tg = (e.get("stroke") or {}).get("tick_group", 0)
         if phases: nph = max(len(re.sub(r"[ØO0]", "", p)) for p in phases); e["why"].append("phase label")
+        elif ug and tg in (1, 2, 3) and e.get("pattern") == "ug" and (e.get("stroke") or {}).get("tick_groups", 0) >= 2:
+            nph = tg; e["ph_ticks"] = True; e["why"].append(f"{tg} tick(s) per group on the map: {tg}-phase UG")
         elif not ug and e["pattern"] == "dashed": nph = 1
         e["ug"], e["phases"] = ug, nph
-    # phase count never rises downstream (walk from the sub)
+    # a UG piece with no reliable ticks of its own (a short pad-to-pad jumper, a piece with one tick group) takes the phase
+    # count of the ticked UG it continues through pads, boxes and junctions (Lawrence A/B loop, 2026-12-17)
     nodekey = lambda n: n.split(".")[0] if "." in n else n
+    # Tick groups are pooled along a UG chain (pieces joined through pads, boxes and junctions): the size most groups
+    # show wins when at least 2 groups agree and they are 2/3 of all (C88 read one group of 3 inside a loop of 2s;
+    # the two pieces to P5742958 show one group of 1 each).
+    PASS = {"transformer", "box", None}
+    ug_e = [e for e in edges if e["ug"]]
+    par = {id(e): id(e) for e in ug_e}
+    def root(x):
+        while par[x] != x: par[x] = par[par[x]]; x = par[x]
+        return x
+    at_node = collections.defaultdict(list)
+    for e in ug_e:
+        for n_ in (e["a"], e["b"]):
+            if kind_of(n_) in PASS: at_node[nodekey(n_)].append(e)
+    for es_ in at_node.values():
+        for f in es_[1:]: par[root(id(f))] = root(id(es_[0]))
+    comp = collections.defaultdict(list)
+    for e in ug_e: comp[root(id(e))].append(e)
+    for es_ in comp.values():
+        votes = collections.Counter()
+        for e in es_:
+            st_ = e.get("stroke") or {}
+            if st_.get("tick_group") in (1, 2, 3) and e.get("pattern") == "ug": votes[st_["tick_group"]] += st_.get("tick_groups", 0)
+        if not votes: continue
+        tg_, n_ = votes.most_common(1)[0]
+        if n_ < 2 or n_ < 2 * sum(votes.values()) / 3: continue
+        for e in es_:
+            if e.get("ph_ticks") or any(l["kind"] == "phase" for l in e.get("labels", [])): continue
+            e["phases"] = tg_; e["ph_ticks"] = True
+            e["why"].append(f"{tg_}-phase: {n_} of {sum(votes.values())} tick groups along its UG chain")
+    # phase count never rises downstream (walk from the sub); ticks on the map beat the inference
     adj = collections.defaultdict(list)
     for e in edges: adj[nodekey(e["a"])].append(e); adj[nodekey(e["b"])].append(e)
     for x, y in bonds: adj[x]; adj[y]
@@ -608,7 +642,8 @@ def main():
             seen.add(e["id"])
             own_solid = e.get("pattern") == "solid" and e.get("stroke") and e["stroke"].get("src") is None and e["stroke"]["span"] >= 6
             if e["phases"] > cap_at[n]:
-                if own_solid and not e["ug"]: notes.append(f"{e['id']}: solid 3-phase on the map downstream of a 1-phase piece (kept 3-phase)")
+                if e.get("ph_ticks"): notes.append(f"{e['id']}: {e['phases']}-phase by its ticks, downstream of a {cap_at[n]}-phase piece (ticks kept)")
+                elif own_solid and not e["ug"]: notes.append(f"{e['id']}: solid 3-phase on the map downstream of a 1-phase piece (kept 3-phase)")
                 else: e["phases"] = cap_at[n]; e["why"].append("downstream of 1-phase")
             other = nodekey(e["b"]) if nodekey(e["a"]) == n else nodekey(e["a"])
             c_ = e["phases"]
@@ -628,7 +663,7 @@ def main():
     while changed:
         changed = False
         for e in edges:
-            if not e["ug"] or e["phases"] < 3 or any(l["kind"] == "phase" for l in e.get("labels", [])): continue
+            if not e["ug"] or e["phases"] < 3 or e.get("ph_ticks") or any(l["kind"] == "phase" for l in e.get("labels", [])): continue
             f = far(e); others = [x for x in adj[f] if x is not e]
             if f in ONE_PH or (others and devices.get(f, {}).get("kind") not in STOP
                                and all(x["ug"] and x["phases"] < 3 and far(x) != f for x in others)):
@@ -651,7 +686,9 @@ def main():
         # ringed overhead stroke is the dashed 2.4KV SL, not 3-phase
         rr_ = RUNPAT.get(e["run"], {}); rings_ = max(e["rings"], rr_.get("rings", 0))
         dashed_ = e["pattern"] == "dashed" or (e["pattern"] == "ug" and e["rings"] >= 2)
-        if ug: lt = "SGL-UG3PH" if nph == 3 else "SGL-UG2PH"   # Kevin: 1-/2-phase UG is UG2PH
+        # UG linetype by phase count (Kevin 2026-12-17): 3 ticks = UG3PH, 2 ticks = UG1PH (SCE's own linetype for 2-phase
+        # is mislabelled, so we are stuck with UG1PH, not UG2PH), 1 tick = UG1. Replaces the 12-07 "1-/2-phase = UG2PH".
+        if ug: lt = {3: "SGL-UG3PH", 2: "SGL-UG1PH", 1: "SGL-UG1"}[max(1, min(3, nph))]
         elif rings_ >= 2: lt = "SGL-OH1PHwN" if (dashed_ or (nph < 3 and e["pattern"] != "solid")) else "SGL-OH3PHwN"
         else: lt = "SGL-OH3PH" if nph == 3 else "SGL-OH1"
         e["linetype"], e["circuit"] = lt, a.circuit

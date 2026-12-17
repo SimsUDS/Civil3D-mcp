@@ -103,7 +103,15 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
 - Map → linetype: solid = SGL-OH3PH; solid with rings = OH3PHwN; dashed = SGL-OH1 (never OH1PH); dashed with rings, or
   black dashed SL control = OH1PHwN; dash + ticks = UG3PH. Dashed SL that is ticked and ringed = OH1PHwN.
 - Constraints: pothead apex side is UG, base side OH; switch, vault, box and PME cables are UG (even where the map draws
-  them solid); JCN/CLP sizes are UG; phase count never rises downstream of the sub; 1- and 2-phase UG is SGL-UG2PH.
+  them solid); JCN/CLP sizes are UG; phase count never rises downstream of the sub.
+- **UG phase count from the map's ticks** (Kevin 2026-12-17): the ticks between a UG line's dashes come in groups, and
+  the group size is the phase count. 1 tick = SGL-UG1, 2 ticks = SGL-UG1PH (SCE's own 2-phase linetype is mislabelled,
+  so we are stuck with UG1PH, not UG2PH), 3 ticks = SGL-UG3PH. This replaces the 2026-12-07 "1-/2-phase UG = UG2PH".
+  - Count only free-standing ticks: a tiny piece joined to a dash is a corner joint, not a tick (C103).
+  - Groups are pooled along a UG chain through pads, boxes and junctions; the size most groups show wins (at least 2
+    agreeing, 2/3 of all). A piece with no ticks of its own (a short jumper) takes its chain's count.
+  - Tick evidence beats the inferred "downstream of 1-phase" cap. Without ticks the phase count is inferred and listed
+    for GeoView, as before.
 - One run, one linetype (R11 linetype flip, R12 linetype vs stroke): split a chain where the pattern changes; join runs of one linetype end to end.
 - **Phasing:** a circuit-viewer PDF draws 2-phase cable solid, so the PDF cannot prove phase count (Kevin 2026-12-07,
   being raised with SCE). Any phase count the PDF can't prove is marked `verify` (also check_netlist "R11": the code uses that ID twice) and listed in the review sheet's
@@ -119,6 +127,10 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
 - **Arcs, not chords** (Kevin 2026-12-07): where the map rounds a UG corner, draw a tangent arc of the map's radius;
   sharp corners stay sharp (G9).
 - **Keep the map's heading:** no square step where the map runs diagonally (G30). Long slight-slope OH pieces stay sloped.
+- **A conduit the map draws straight is drawn straight** (Kevin 2026-12-17, P5742958): a structure box on a conduit
+  leaving a pothead's tip square to the pothead sits on the DRAWN tip's line (the pothead block is longer than the map
+  triangle), up to 15 ft; the run beyond it and the end equipment move with it.
+- A pothead's 5 ft stub out of its tip survives run cleaning (G16).
 - **No small jogs:** an in-line block (pothead, switch, transformer) under 2.5 ft off its run slides onto the line. End
   equipment (pad, 1-phase dot) on one conduit moves by any jog of 15 ft or less so the conduit runs straight in (G17).
   A customer sub stays put: its last leg comes in level with the centre (G15).
@@ -143,7 +155,7 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   (reach scales with the sheet, 35 ft up to 100 ft on overviews). An unread number still gets the pole. Red text is never
   a pole number. On a vertical run the number goes beside the pole on the map's side.
 - **Potheads (SGL_PH):** OH side at the insertion point; tip 10.5 ft along the rotation, facing the UG cable. Direction
-  from the triangle (the vertex that stands apart on the conductor axis is the tip); rotations in 90° steps. A numbered
+  from the triangle (the vertex that stands apart on the conductor axis is the tip); square within 20°, else the map's tilt. A numbered
   pothead is the SGL_PH alone, no pole block (Kevin 2026-12-01, 4346518E). A cable leaves the tip straight for 5 ft
   before turning (G16). A pothead whose OH side carries a through line sits with its base on that point (G26).
   Blocks of different devices never overlap; a pothead slides back along its own axis (G14).
@@ -173,9 +185,12 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   - Pad box with fuse zig-zag = SGL_TRAN_DE; elbows (LB-ELBOWS-ON) only where the map draws the double chevron on the
     pad's feed, never from the pad shape (Kevin 2026-12-08). Copy the template sample already in the wanted visibility;
     never rely on a visibility edit (G8b). Pad feed side faces its cable (D3). A TRAN_DE P# never crosses the elbows.
-  - Filled black dot = SGL_TRAN_BP, **no elbows by habit** (Kevin 2026-12-07; Ash draws them, the map doesn't).
+  - Filled black dot = SGL_TRAN_BP, **no elbows by habit** (Kevin 2026-12-07; Ash draws them, the map doesn't). Where
+    the map does draw >> at a dot, the SGL_LBE sits at the dot's edge turned AWAY from the dot, so its chevrons lie on
+    the cable pointing in (Ash P5742958 r180); it moves with the dot (Kevin 2026-12-17).
   - A pad's rotation follows the map symbol / its cable's last run, also at odd angles (P5438567 on the curved
-    street: about 215 deg, not squared to 270; Kevin's triage 2026-12-17). Guard G13 (a pad is square, or more than 20 deg off square facing its own cable); known answer in law_golden.
+    street: about 215 deg, not squared to 270; Kevin's triage 2026-12-17). Potheads too: square within 20 deg, else the
+  map's tilt (Ash 901643E). Guard G13 (a pad is square, or more than 20 deg off square facing its own cable); known answer in law_golden.
   - Horizontal 3-phase = SGL_TRAN_PM (r90). A/B 1-phase = SGL_TRAN_PM_1PH_DEDF_NFUSED; with fuse curl =
     SGL_TRAN_PM_SW_FUSED (3-phase); W without drop dot = 1PH_2SW_NF_LPM. "Label only" P-numbers are PME pad numbers.
   - A transformer hung on a way hangs DOWN from a short UG conduit as long as the map's stem, below the way's elbow;
@@ -186,7 +201,8 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   (FD) = SGL_PH_FUSED. A fuse the map draws at a corner of a way's cable hangs from that corner of the drawn cable, and
   the cable runs unbroken from the terminal (Kevin 2026-12-08, GS2898 way 1; replaces an "in line" rule; G4). A way the
   map shows with a fuse at the terminal gets SGL_TRAN_FUSED r270. A TAP's X crossing point sits on the conduit and joins
-  both runs (G4).
+  both runs (G4). **TAP rotation = the run's angle, 0-180** (the block carries the map's slash; run + 60 leaned it the
+  wrong way. Kevin's close-up 2026-12-17).
 - **Fault indicators:** SGL_OH_FI tip at the map's tip, SingleLine leader to the conduit where the map's leader lands
   (bent if the map's is). STRUCTURE_NUMBER = the pole's number, empty when that number is on a PD/PS circle.
   ADAPTABLE = FI CURRENT_RATING.
