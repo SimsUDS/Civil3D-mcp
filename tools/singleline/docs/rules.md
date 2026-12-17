@@ -268,5 +268,8 @@ Model → rules → guard: `streets.py` → `roads.py` → `check_roads.py` (RD1
   intermediate data. Guard the job that gets applied, not only the intent.
 - Check a reviewer's claim about the map against a map crop before it becomes a rule or known answer.
 - Check any new linetype rule against Ash before keeping it.
+- **Measure against a human drawing** with `netlist/compare_human.py` (device recall, block agreement, cable coverage,
+  linetype agreement, plus a keyed list of differences). Kevin's triage verdicts live in `<sheet>_human_triage.json`.
+  A difference marked "ours" is not reopened; "human" is owed a rule, known answer or override.
 - Look at a CAD render of each spot Kevin raised before trusting a passing gate. The `singleline-qc-reviewer` agent
   reviews each finished area against Ash and the map.
