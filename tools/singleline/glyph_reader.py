@@ -313,8 +313,10 @@ def main():
     arg = lambda k, d=None: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d
     fills = {tuple(float(x) for x in f.split(",")) for f in arg("--fills", "0,0,0;0.18,0.18,0.18").split(";")}
     D = []
-    if arg("--dict") and __import__("os").path.exists(arg("--dict")):
-        D = [(g["char"], np.array(g["bitmap"], dtype=bool), g["feat"]) for g in json.load(open(arg("--dict")))["glyphs"]]
+    import os
+    dpath_ = arg("--dict", os.path.join(os.path.dirname(os.path.abspath(__file__)), "glyph_dict.json"))   # beside this script
+    if not os.path.exists(dpath_): sys.exit(f"glyph dictionary {dpath_} not found")   # (Richman: a silent miss read nothing)
+    D = [(g["char"], np.array(g["bitmap"], dtype=bool), g["feat"]) for g in json.load(open(dpath_))["glyphs"]]
     S, AX, AY, BX, BY = map(float, arg("--to-ref", "1,0,0,0,0").split(","))
     ref = lambda p: (AX + S * (p[0] - BX), AY + S * (p[1] - BY))
     page = fitz.open(pdf)[pi]

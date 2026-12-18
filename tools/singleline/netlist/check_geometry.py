@@ -169,6 +169,9 @@ def main():
             # wider only to hold two cables standing side by side in it (QC Royer 1: X5640163, 14 ft; Ash 14.6)
             fp_ = footprint(pl); up_ = [p[0] for pts, _ in cab for p, q in list(zip(pts, pts[1:])) + list(zip(pts[1:], pts)) if fp_[0] < p[0] < fp_[2] and fp_[1] - 0.1 < p[1] < fp_[3] + 0.1 and abs(p[0] - q[0]) < 1.5 and abs(q[1] - p[1]) > 8]
             if h_ <= 8.5 and up_ and max(up_) - min(up_) > 4 and w_ <= max(up_) - min(up_) + 8.5: continue
+            # taller only to hold a run that steps inside it, its two levels 2.5 ft clear of the walls (Richman V5565002)
+            lv_ = [p[1] for pts, _ in cab for p, q in list(zip(pts, pts[1:])) + list(zip(pts[1:], pts)) if abs(p[1] - q[1]) < 0.2 and fp_[0] - 0.1 < p[0] < fp_[2] + 0.1 and fp_[1] < p[1] < fp_[3]]
+            if w_ <= 8.5 and lv_ and max(lv_) - min(lv_) > 0.5 and h_ <= max(lv_) - min(lv_) + 5.6: continue
             if max(w_, h_) > 8.5: add("ERROR", "G24 box too big", pl["dev"], f"{pl['dev']} box {w_:.1f} x {h_:.1f} ft, want 8 x 6")
     # G25 text never reads downward or upside down: its angle is within (-80, 100] (drafting rules; QC Ash 1)
     for t in T:
@@ -281,6 +284,7 @@ def main():
     # G20 sheets on shared ground (Kevin 2026-12-09, Ash beside Lawrence): read from the neighbour's own job and report,
     # this sheet must not draw a device the neighbour drew, must end its cables on the neighbour's block for it, must
     # hop the neighbour's cables, keep its cables out of the neighbour's blocks, its blocks off them and its labels clear.
+    NB_STR = []                                        # every neighbour's straight cable pieces (G30 steps clearing them)
     for spec in a.neighbor:
         nf, jf = spec.split(","); NN = json.load(open(nf)); NJ = json.load(open(jf)); NR = json.load(open(jf[:-5] + ".report.json"))
         gone = {r_["dev"] for r_ in R.get("retired", []) if r_["job"] == jf}      # arrows this job erases: circuits now joined
@@ -289,9 +293,21 @@ def main():
         for c in NJ["creates"]:
             if c.get("type") == "polyline" and c.get("layer", "").startswith("CIRCUIT"):
                 ncab.append(([(p["x"], p["y"]) for p in c["points"]], [p.get("bulge", 0) or 0 for p in c["points"]]))
-        nstr = [(p, q) for pts, bul in ncab for p, q, b in zip(pts, pts[1:], bul) if not b]
-        nlab = {(d["kind"], d["label"]): d["id"] for d in NN["devices"].values() if d.get("label")}
-        owned = {d["id"]: nlab[(d["kind"], d["label"])] for d in D.values() if d.get("label") and (d["kind"], d["label"]) in nlab}
+        nstr = [(p, q) for pts, bul in ncab for p, q, b in zip(pts, pts[1:], bul) if not b]; NB_STR += nstr
+        # our cable never runs along the edge of a neighbour's box (Richman GS4613 way 2 under Ash's V5476302 floor)
+        for pl in [x for x in npl if x["block"] == "SGL_BOX"]:
+            bx0, by0, bx1, by1 = footprint(pl)
+            for pts, bul in cab:
+                for p, q, b in zip(pts, pts[1:], bul):
+                    if b: continue
+                    if abs(p[1] - q[1]) < 0.2 and min(abs(p[1] - by0), abs(p[1] - by1)) < 1.5 and min(max(p[0], q[0]), bx1) - max(min(p[0], q[0]), bx0) > 3:
+                        add("ERROR", "G20 cable along a neighbour's box", pl.get("vault") or pl["dev"], f"a cable runs along the edge of the neighbour's box {pl.get('vault') or pl['dev']} at y {p[1]:.1f}")
+                    if abs(p[0] - q[0]) < 0.2 and min(abs(p[0] - bx0), abs(p[0] - bx1)) < 1.5 and min(max(p[1], q[1]), by1) - max(min(p[1], q[1]), by0) > 3:
+                        add("ERROR", "G20 cable along a neighbour's box", pl.get("vault") or pl["dev"], f"a cable runs along the edge of the neighbour's box {pl.get('vault') or pl['dev']} at x {p[0]:.1f}")
+        # a tie is the same device only on the same host (several ties share a far circuit's name: WEALTH at PD 0021 / PD 0025)
+        hl_ = lambda x, DD: (DD.get((x.get("on") or "").split(".")[0]) or {}).get("label") if x["kind"] == "tie" else None
+        nlab = {(d["kind"], d["label"], hl_(d, NN["devices"])): d["id"] for d in NN["devices"].values() if d.get("label")}
+        owned = {d["id"]: nlab[(d["kind"], d["label"], hl_(d, D))] for d in D.values() if d.get("label") and (d["kind"], d["label"], hl_(d, D)) in nlab}
         for did, nid in owned.items():
             mine = [pl for pl in P if pl["dev"] == did]
             if mine: add("ERROR", "G20 drawn twice", did, f"{D[did]['label']} is drawn by this sheet and by the neighbour ({mine[0]['block']})")
@@ -368,7 +384,9 @@ def main():
     for d in D.values():
         if d.get("vault"): vaults[d["vault"]].append(d["id"])
     hosted_on = {d["id"]: (d.get("on") or "").split(".")[0] for d in D.values() if d["kind"] in HOSTED + ("tie",)}
+    NBV = {v for v, mem in vaults.items() if any(m in R.get("by_neighbor", []) for m in mem)}   # vaults a neighbour drew (G20)
     for v, mem in vaults.items():
+        if v in NBV: continue
         boxes = [pl for pl in P if pl["block"] == "SGL_BOX" and pl.get("vault") == v]
         if len(boxes) != 1: add("ERROR", "G3 vault box", v, f"{v} drawn as {len(boxes)} boxes"); continue
         bx = footprint(boxes[0])
@@ -481,11 +499,12 @@ def main():
     for spec in a.neighbor:
         NB_KL |= {(d["kind"], d.get("label")) for d in json.load(open(spec.split(",")[0]))["devices"].values() if d.get("label")}
     for d in D.values():
-        if d["kind"] == "tie" or (d["kind"], d.get("label")) in NB_KL: continue
+        if d["kind"] == "tie" or (d["kind"], d.get("label")) in NB_KL or d["id"] in R.get("by_neighbor", []): continue
         vals = [d.get(k) for k in ("label", "pnum", "fd", "kva", "label2", "amps", "kvar", "structure")]
         for s in vals + list(d.get("notes") or []):
             if s: want[s] += 1
-    for v in vaults: want[v] = 1                       # a structure box printed with a vault's V# is that vault: one label
+    for v in vaults:
+        if v not in NBV: want[v] = 1                       # a structure box printed with a vault's V# is that vault: one label
     groups = {(D[t]["on"].split(".")[0], tuple(D[t].get("name_block") or [D[t].get("label")])) for t in D if D[t]["kind"] == "tie" and t not in R.get("by_neighbor", [])}
     for host, nb in groups:
         for ln in nb: want[ln] += 1
@@ -494,7 +513,7 @@ def main():
         got = drawn[s] or (drawn[alt] if alt != s else 0)
         if got < n: add("ERROR", "G5 text missing", s, f"'{s}' read from the map {n}x, drawn {got}x")
         # and never more often than the map (Ash 2026-12-09: 4320785E / RCOC drawn at the meter and again at a pole)
-        if got > n and len(s) >= 4 and not re.fullmatch(r"\d+(/0)? ?[A-Z]{1,3}|[ABC]{1,3}Ø?|\d(\.\d)?KV SL", s):
+        if got > n and len(s) >= 4 and not re.fullmatch(r"\d+(/0)? ?[A-Z]{1,3}|[ABC]{1,3}Ø?|\d(\.\d)?KV SL( CONTROL)?", s):
             add("ERROR", "G5 text drawn twice", s, f"'{s}' read from the map {n}x, drawn {got}x")
         elif got > n: add("ERROR", "G5 text doubled", s, f"'{s}' read from the map {n}x, drawn {got}x")
 
@@ -570,6 +589,18 @@ def main():
             if not 0.5 < L_ < 5: continue
             h = [math.atan2(g[j + 1][1] - g[j][1], g[j + 1][0] - g[j][0]) for j in (i - 1, i, i + 1)]
             t1, t2 = [math.degrees((b - a_ + math.pi) % (2 * math.pi) - math.pi) for a_, b in ((h[0], h[1]), (h[1], h[2]))]
+            # a step that takes one leg 7 ft off a neighbour's cable it runs beside is the two-circuit spacing (rules §5)
+            def _beside(p0, p1):
+                L0 = math.dist(p0, p1)
+                if L0 < 15: return False
+                u0 = ((p1[0] - p0[0]) / L0, (p1[1] - p0[1]) / L0); m0 = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
+                for a2, b2 in NB_STR:
+                    M2 = math.dist(a2, b2)
+                    if M2 < 1: continue
+                    w2 = ((b2[0] - a2[0]) / M2, (b2[1] - a2[1]) / M2); t_ = (m0[0] - a2[0]) * w2[0] + (m0[1] - a2[1]) * w2[1]
+                    if abs(u0[0] * w2[0] + u0[1] * w2[1]) > 0.995 and -3 <= t_ <= M2 + 3 and 6.0 <= abs((m0[0] - a2[0]) * -w2[1] + (m0[1] - a2[1]) * w2[0]) <= 7.6: return True
+                return False
+            if _beside(g[i - 1], g[i]) or _beside(g[i + 1], g[i + 2]): continue
             if abs(t1) > 60 and abs(t2) > 60 and t1 * t2 < 0 and min(math.dist(g[i - 1], g[i]), math.dist(g[i + 1], g[i + 2])) > 15:
                 add("ERROR", "G30 step in a run", e["id"], f"{e['id']} steps {L_:.1f} ft sideways at ({g[i][0]:.0f},{g[i][1]:.0f})")
 

@@ -972,6 +972,144 @@
    "block": "",
    "note": "a letter of a large red tie name (LAWRENCE at PS 0906's arrow)",
    "seen": "Royer p1 (2026-12-15)"
+  },
+  "1x1|w0.72|black|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH1PHwN",
+   "note": "ring dot at a dash end of the 6.6KV SL CONTROL run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "1x2|w0.72|black|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH1PHwN",
+   "note": "ring dot at a dash end of the 6.6KV SL CONTROL run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x2|w0.72|black|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH1PHwN",
+   "note": "ring dot at a dash end of the 6.6KV SL CONTROL run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "1x1|w0.72|green|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH3PHwN",
+   "note": "small ring marker along a green overhead run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "1x2|w0.72|green|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH3PHwN",
+   "note": "small ring marker along a green overhead run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x2|w0.72|green|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH3PHwN",
+   "note": "small ring marker along a green overhead run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x2|w0.72|red|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH3PHwN",
+   "note": "small ring marker along a red (tie) run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x3|w0.48|red|l10c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SYM_ARR_DC",
+   "note": "red tie arrow (tie circuit layer) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "15x15|w0.48|black|l40c0r0|S": {
+   "kind": "block",
+   "block": "SGL_PO_SW",
+   "note": "pole switch circle (PD 6397) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x26|w0.48|other|l11c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad lines (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x21|w0.48,0.72|black,other|l11c4r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad lines crossing the 6.6KV SL CONTROL dashes (the run is read by extract_page; its ring dots are the linetype) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x21|w0.48,0.72|black,other|l21c8r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad lines crossing the 6.6KV SL CONTROL dashes (the run is read by extract_page; its ring dots are the linetype) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "1x21|w0.48|other|l2c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad lines (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x5|w0.48|black|l0c0r1|S": {
+   "kind": "block",
+   "block": "SGL_BOX",
+   "note": "structure box on the line (V5565002) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "24x24|w0|purple|l56c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SUB_SOURCE",
+   "note": "substation circle (Fullerton Sub) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "9x10|w0.12,0.48|black|l25c24r1|S": {
+   "kind": "composite",
+   "block": "SGL_SW_3W_RAG + SGL_CAP + SGL_SYM_ARR_DC",
+   "note": "3-way RAG gear switch with a ground on a way and a tie (GS6083 / V5647518; Ash SGL_SW_3W_RAG + SGL_CAP r90 + tie arrow on CIRCUIT-11) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "5x6|w0.48|black|l1c16r1|S": {
+   "kind": "block",
+   "block": "SGL_SW_2W_RAM",
+   "note": "2-way gear switch in its box (GS4613 / V5476302; Ash SGL_SW_2W_RAM + SGL_BOX) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x6|w0,0.72|black|l7c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead: filled triangle on the line (black) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x5|w0,0.72|black|l7c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead: filled triangle on the line (black) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x5|w0,0.72|green|l10c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green circuit colour) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x6|w0,0.72|green|l7c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green circuit colour) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x6|w0,0.72|green|l10c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green circuit colour) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x5|w0,0.72|green|l4c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green circuit colour) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
   }
  },
  "decor_text": [

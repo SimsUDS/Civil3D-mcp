@@ -53,7 +53,11 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
     when that sheet is drawn, ours ties in at its block (Kevin 2026-12-17).
   - One SGL_SUB_SOURCE; every circuit's feeder leaves its circle edge.
   - Between two drawn circuits there is no tie arrow; the line continues. Our arrow isn't drawn; the neighbour's is
-    erased on our first apply.
+    erased on our first apply. Two tie arrows are one device only on the same host: several ties share a far
+    circuit's name (Richman's WEALTH at PD 0025 is not Ash's WEALTH at PD 0021).
+  - A gear switch and vault the neighbour drew (Richman GS4613 in Ash's V5476302): no second switch or vault box; our
+    way cables end on the neighbour's ways (same numbering) and turn 3 ft below that vault's floor; never along its
+    edge (G20). Guards treat it as drawn (D4, D5, G3, G5).
   - A run that leaves the sheet ends in an arrow on its own layer (`"continue"` override names the next device).
   - A structure box stays off the neighbour's cables (G20).
 - **Registration of extra pages:** similarity transform onto page 1, seeded by shared symbols (sub circle, shared PS),
@@ -77,6 +81,10 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
 - **Hairline sheets** (every line 0.12): pass `--sym k`; keep symbol strokes (rings, PD/PS circles, X arms, box
   interiors, chevrons, BLF waves) out of the cables.
 - **No silent drops.** Every symbol and every text in the cloud must be used by the netlist or explained (coverage guard).
+  A detected symbol outside the cloud is out of scope and dropped (Richman FI07802 at PD 0069).
+- Read red text too: `glyph_reader.py --fills "0,0,0;0.18,0.18,0.18;1,0,0"` (tie names are red).
+- **A page drawn at another scale** (Richman 430/400) has smaller symbols with other stroke counts: label each new
+  signature once in the dictionary, from the matching entry on a normal sheet.
 
 ## 3. Connectivity (the netlist decides it, nowhere else)
 - Only the netlist stage decides what connects to what. Fix connectivity in `build_netlist.py` rules or per-job
@@ -93,13 +101,16 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   beside it. A pothead's free OH side joins the pole switch beside it. Spans swallowed by a pole switch's arms fold into
   the arm end. Potheads (search 20) are matched before ring poles (rings only within 9 with no nearer cross).
 - Bridge a collinear gap (up to 45 ft) only when a cable-size label, UG dots or a box sits in it.
+- **Dashes of one run join** (Richman 2026-12-18): two collinear dash ends of one colour join across up to 15 ft when a
+  ring dot (filled or open) sits in the gap or on either dash, and two UG pieces across up to 12 ft (a dash gap at its
+  ticks). This runs before pole switch arms are taken, so a lone dash is never read as an arm (PD 0025).
 - **Never delete a cable on a guess.** A 2-point stub is a leftover only if it is under 30 ft and its far end touches nothing.
 - Reading errors go in the sheet's overrides (`drop_runs`, `end`, `linetype`, `text`, `continue`), each with a reason.
   Drafting conventions go in code as general rules. Never add a per-sheet special case.
 
 ## 4. Linetypes and phasing
 - Linetype is read **per piece** from the map stroke (`strokes.py`): ticks ≥ 6 per 100 units = UG; dashes ≥ 14 per
-  100 units with ink cover < 0.95 = dashed; else solid. Ring markers along a run = the "wN" linetypes.
+  100 units with ink cover < 0.95, or ≥ 7 with cover < 0.85 (long dashes: Richman 6.6KV SL CONTROL) = dashed; else solid. Ring markers along a run = the "wN" linetypes.
 - Map → linetype: solid = SGL-OH3PH; solid with rings = OH3PHwN; dashed = SGL-OH1 (never OH1PH); dashed with rings, or
   black dashed SL control = OH1PHwN; dash + ticks = UG3PH. Dashed SL that is ticked and ringed = OH1PHwN.
 - Constraints: pothead apex side is UG, base side OH; switch, vault, box and PME cables are UG (even where the map draws
@@ -117,7 +128,7 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   being raised with SCE). Any phase count the PDF can't prove is marked `verify` (check_netlist R13) and listed in the review sheet's
   "Check in GeoView" table. Kevin's answer goes into the sheet's known answers, citing GeoView.
 - Phase labels (AØ, BCØ…) are drawn only where the map prints them, read like other text. Never inferred.
-- "2.4KV SL" is a run note on its run, not a device.
+- "2.4KV SL" and "6.6KV SL CONTROL" are run notes on their run, not devices.
 
 ## 5. Conductor geometry
 - **Every cable ends exactly on a block terminal** (way, junction leg, PME terminal, transformer feed, pothead, pole).
@@ -144,7 +155,13 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   - A crossing under about 3 ft from an existing hop widens that hop to take both. Skip a hop whose crossing line no
   longer exists. A cable crossing a tie arrow hops its line at least a hop + 2 ft clear of the filled head (crossings at
   13.4 ft or less along the 31.2 ft block); otherwise slide the arrow along its axis (G19).
-- Two circuits on one route are drawn 7.0 ft apart (Ash measured).
+- **Two circuits on one route are drawn 7.0 ft apart** (Ash measured). The neighbour is drawn first, so ours moves:
+  along a shared stretch of 100 ft or more, our line steps out square to 7 ft off it (a corner the stretch reaches moves
+  instead; a terminal end never moves). A neighbour's cable that falls between two of our lines: the pair moves
+  together, in order and keeping its spacing, to the side away from where the neighbour's cable goes on (Kevin
+  2026-12-18, Euclid: Richman's two 6.6KV SL CONTROL lines west, Ash's 2.4KV SL 7 ft east, jog at Valencia). Short
+  side-by-side bits next to a crossing stay as drawn (Royer beside Ash near (830, 26000), triaged 2026-12-17). A step
+  that makes this spacing is not a G30 step.
 - Draw a conductor if its final route is long enough, not its original stroke.
 
 ## 6. Devices
@@ -217,9 +234,13 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
 - **Substation:** one SGL_SUB_SOURCE, name beside the circle; a small square on the circle is part of the sub.
 - **Structure boxes:** sit ON their cable, widened to hold two parallel runs (G24, G7); a cable that turns inside the box
   on the map turns inside the drawn box (G31); a jog inside a box moves out; a cable end inside a box is finished. Small
-  boxes 8 × 6. Box labels on the side the map shows.
+  boxes 8 × 6. Box labels on the side the map shows. Through-pairs cross the box on lanes at the map's own spacing when
+  it is wider than 2.5 ft (Richman V5734617: 350 JCN and 1/0 JCN 8 ft apart). A short step (up to 8 ft) just past a
+  small box on a run through it goes inside the box, which grows to hold both levels 2.5 ft clear (Richman V5565002);
+  not on a conduit to end equipment, which moves with its conduit instead (P5742958) (G24, G31).
 - **Ties:** pole-switch tie = SGL_SYM_ARR_DC at the arm end on the tie side, pointing away along the line, on the tie's
-  layer, tie name lines (the map's red text, not its red cable size) stacked at the tip; no extra tie cable. "UNKNOWN" is a tie cable's size.
+  layer, tie name lines (the map's red text, not its red cable size) stacked at the tip; no extra tie cable. "UNKNOWN",
+  or a red cable size on the tie's stub (Richman 2/0 C), is the tie cable's size: read, not drawn (Ash draws none).
 - **Template defaults never survive** (D2); dynamic angles are exact radians (D7).
 
 ## 7. Text and labels

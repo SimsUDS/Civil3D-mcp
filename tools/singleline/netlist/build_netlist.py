@@ -322,6 +322,35 @@ def main():
         pts = [tuple(q) for q in c["pts"]]
         if len(pts) < 2 or plen(pts) < 0.5: continue
         runs.append({"pts": pts, "src": ci, "ug": c["ug"], "ticks": c["ticks"], "green": c["green"], "cover": c["cover"]})
+    # two collinear dash ends of one run join across a gap of up to 15 ft when a ring dot sits in the gap or on either dash
+    # (Richman p4, 6.6KV SL CONTROL: the dashes carry ring dots and the 3.4-unit gaps are wider than the reader's chaining reach, so every dash came out as its own cable).
+    # Before the pole switch arms are taken: a lone dash is as short as an arm (PD 0025 took three SL dashes)
+    DOTS = [tuple(q) for q in INV.get("rings_ref", [])] + [tuple(q) for q in EX.get("dots", [])]; DOT_GAP, UG_GAP = 5.0, 4.0   # map units (15 ft, 12 ft)
+    def _dot_join():
+        for i, r in enumerate(runs):
+            for j in range(i + 1, len(runs)):
+                q = runs[j]
+                if r["green"] != q["green"] or r["ug"] != q["ug"]: continue
+                ugp = r["ug"]                                  # two UG pieces: a dash gap (Richman Walnut: 2.9 units at its ticks)
+                for ki in (0, -1):
+                    for kj in (0, -1):
+                        a, b = r["pts"][ki], q["pts"][kj]
+                        if not 0.3 < dist(a, b) <= (UG_GAP if ugp else DOT_GAP): continue
+                        if not ugp and not any(min(poly_proj(d_, L_)[0] for L_ in ([a, b], r["pts"], q["pts"])) < 1.0 for d_ in DOTS): continue
+                        fa = next((x for x in (r["pts"] if ki == 0 else r["pts"][::-1]) if dist(x, a) >= 2.0), None)   # heading from 2 units back
+                        fb = next((x for x in (q["pts"] if kj == 0 else q["pts"][::-1]) if dist(x, b) >= 2.0), None)
+                        if fa is None or fb is None: continue
+                        ua = (a[0] - fa[0], a[1] - fa[1]); ub = (fb[0] - b[0], fb[1] - b[1])
+                        g = (b[0] - a[0], b[1] - a[1])
+                        cs = lambda u, v: (u[0] * v[0] + u[1] * v[1]) / ((math.hypot(*u) * math.hypot(*v)) or 1)
+                        if cs(ua, g) < 0.9 or cs(g, ub) < 0.9: continue
+                        P = r["pts"] if ki == -1 else r["pts"][::-1]
+                        Q = q["pts"] if kj == 0 else q["pts"][::-1]
+                        r["pts"] = P + Q; r["cover"] = min(r["cover"], q["cover"]); r["ticks"] += q["ticks"]
+                        notes.append(f"run {q['src']}: dash joined to run {r['src']} across a ring dot")
+                        del runs[j]; return True
+        return False
+    while _dot_join(): pass
     symbol_runs = []
     # pole switch arms / bars: short strokes near the switch circle or its line point; the switch sits where they are
     for did in [d for d in inline if devices[d]["kind"] == "pole_switch"]:
@@ -542,7 +571,7 @@ def main():
     PHASE = re.compile(r"^[ABC]{1,3}[ØO0]$|^[ABC]{2,3}$")
     for t in TXT:
         s = t["text"].strip()
-        kind = "size" if SIZE.match(s) else "phase" if PHASE.match(s) else "note" if re.fullmatch(r"\d(\.\d)?KV SL", s) else None   # 2.4KV SL (Ash 00790)
+        kind = "size" if SIZE.match(s) else "phase" if PHASE.match(s) else "note" if re.fullmatch(r"\d(\.\d)?KV SL( CONTROL)?", s) else None   # 2.4KV SL (Ash 00790), 6.6KV SL CONTROL (Richman)
         if not kind or t.get("fill") == [1.0, 0.0, 0.0]: continue
         best = min(((poly_proj(t["c_ref"], e["pts"])[0], e) for e in edges), key=lambda x: x[0], default=None)
         if best and best[0] <= 8.0: best[1].setdefault("labels", []).append({"text": re.sub(r"^(\d+(?:/0)?)\s*(JCN|CLP|CU|AL|A|C)\b", r"\1 \2", s) if kind == "size" else s, "kind": kind, "at": t["c_ref"]})
@@ -566,7 +595,8 @@ def main():
         if st:
             dpk = 100 * st["dashes"] / max(st["span"], 1)
             if st["tick_per_100"] >= 6 or (st["ticks"] >= 2 and st["span"] < 25): pat = "ug"
-            elif dpk >= 14 and st["cover"] < 0.95: pat = "dashed"
+            # short dashes (Lawrence 2.4KV SL), or long ones with clear gaps (Richman 6.6KV SL CONTROL: 6.9 dash + 3.4 gap)
+            elif (dpk >= 14 and st["cover"] < 0.95) or (dpk >= 7 and st["cover"] < 0.85): pat = "dashed"
             else: pat = "solid"
             why.append(f"stroke {pat} (cover {st['cover']}, ticks {st['ticks']}, dashes {st['dashes']}/{st['span']})")
         else:
@@ -812,6 +842,8 @@ def main():
     fi_names = {f["name"]: f for f in fis}
     for i, sy in enumerate(det):
         k = sy["kind"]; p = tuple(sy["attach"])
+        if not in_poly(p, cloud) and edge_dist(p, cloud) > CAP_EDGE:      # scope: only what is inside the red cloud (rules 1)
+            notes.append(f"{k} symbol at {[round(v, 1) for v in p]} is outside the cloud: not drawn"); continue   # Richman FI07802 at PD 0069
         if k == "fuse_s":
             ph = min((d for d in devices.values() if d["kind"] == "pothead"),
                      key=lambda d: min(dist(p, d[x]) for x in ("pos", "apex", "base")), default=None)
@@ -944,6 +976,14 @@ def main():
             nm = b[0]["text"]
             if nm != d.get("label"): notes.append(f"{d['id']}: tie name {nm} (read {d.get('label')})")
             d["label"] = nm; d["name_block"] = [l["text"] for l in b]
+    # a red cable size on a tie's own stub is the tie cable's size (like "UNKNOWN"): read, not drawn (Richman 2/0 C at
+    # the WEALTH tie on PD 0025; Ash drew none)
+    SZ_ = re.compile(r"^(\d+/0|\d{1,4})\s?(A|C|JCN|CLP|CU|AL)$")
+    for d in [d for d in devices.values() if d["kind"] == "tie"]:
+        t_ = min((t for t in TXT if t.get("fill") == [1.0, 0.0, 0.0] and SZ_.match(t["text"]) and in_poly(t["c_ref"], cloud)),
+                 key=lambda t: dist(t["c_ref"], d["pos"]), default=None)
+        if t_ and dist(t_["c_ref"], d["pos"]) <= 15:
+            d["tie_size"] = t_["text"]; notes.append(f"{d['id']}: tie cable size {t_['text']} (not drawn)")
     net_text_claims = sorted({l["text"] for b in blocks_ for l in b})
     # ---- census block names win for the device inside their symbol
     for comps, rb in census_hits:
@@ -1060,7 +1100,7 @@ def main():
             i += 1
         P_ = e["pts"]                                      # the trace steps past the hop and back: A -> B -> A
         for i in range(len(P_) - 2, 0, -1):
-            if dist(P_[i - 1], P_[i + 1]) < 0.05: del P_[i:i + 2]
+            if i + 1 < len(P_) and dist(P_[i - 1], P_[i + 1]) < 0.05: del P_[i:i + 2]   # (a delete can shorten past i)
     for e in edges:
         changed = True
         while changed:

@@ -47,6 +47,7 @@ def main():
             err("D3 pad faces away", d["id"], f"{pl['block']} {d['id']} r{pl['rot']:.0f}: its feed side points away from cable {e['id']}")
     for d in D.values():                                               # D4
         if d["kind"] != "gear_switch" or d.get("type") == "JBAR": continue
+        if d["id"] in R.get("by_neighbor", []): continue                # drawn (and D4-checked) by the sheet that drew it first
         pl = next((x for x in P if x["dev"] == d["id"] and x["block"].startswith("SGL_SW_")), None)
         for w in d.get("open") or []:
             key = "Angle" if w == 1 else f"Angle{w}"
