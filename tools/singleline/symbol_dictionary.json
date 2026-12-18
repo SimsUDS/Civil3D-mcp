@@ -1218,6 +1218,12 @@
    "block": "SGL_PO_SW + SGL_PH",
    "note": "PS circle with a pothead triangle beside it (PS 7433)",
    "seen": "p16 Raybestos 2026-12-18"
+  },
+  "7x15|w0,0.48|black,green|l15c32r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_4W_RAM",
+   "note": "4-way gear switch, way 3 blade slanted open into a red tie leg (GS4588 / PUTTER)",
+   "seen": "p14 Berlin 2026-12-18"
   }
  },
  "decor_text": [

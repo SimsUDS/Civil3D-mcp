@@ -517,7 +517,8 @@ def main():
         NB_KL |= {(d["kind"], d.get("label")) for d in json.load(open(spec.split(",")[0]))["devices"].values() if d.get("label")}
     for d in D.values():
         if d["kind"] == "tie" or (d["kind"], d.get("label")) in NB_KL or d["id"] in R.get("by_neighbor", []): continue
-        vals = [d.get(k) for k in ("label", "pnum", "fd", "kva", "label2", "amps", "kvar", "structure")]
+        vals = [d.get(k) for k in ("label", "pnum", "fd", "kva", "label2", "amps", "kvar", "structure")
+                if not (k == "structure" and d["kind"] == "fi")]   # an FI's structure is its STRUCTURE_NUMBER attribute (a reference)
         for s in vals + list(d.get("notes") or []):
             if s: want[s] += 1
     for v in vaults:

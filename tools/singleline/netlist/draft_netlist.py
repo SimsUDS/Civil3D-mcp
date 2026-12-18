@@ -666,6 +666,7 @@ def main():
             # nor one the map prints once and the pothead right beside it carries (Royer FI00417 / 4008195E; Ash leaves it
             # empty there, and fills FI07798's, whose pothead is 57 ft away)
             if stn and pol["kind"] == "pothead" and math.dist(W(pol["pos"]), tip) <= 40: stn = ""
+            stn = d.get("structure") or stn or ""          # the pole number printed over the FI wins (Berlin RFI01347: 1204066E)
             ins("SGL_OH_FI", tip, mirror=mir, attrs={"FI_NUMBER": lab or "", "CURRENT_RATING": d.get("amps") or "", "STRUCTURE_NUMBER": stn})
             PLACE[-1]["leader"] = bool(d.get("leader") and onp and math.dist(tip, onp) > 0.5)
             if PLACE[-1]["leader"]:                            # a pennant without a leader belongs to its PS circle (QC4 8)

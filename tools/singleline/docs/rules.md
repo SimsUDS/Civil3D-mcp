@@ -189,7 +189,7 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   angle (G22). Arm strokes are symbol lines, not cable.
 - **PD/PS circles:** SGL_PO_SW, Visibility1 PD or PS as printed. About 13 ft beside its switch on the map circle's side,
   sliding up to 24 ft to clear lines and its own number (G18, G27). Notes (LOAD BREAK, RO, ISOLATOR) go under it, once
-  per printed instance. A PS/PD circle's pole number is never labelled again.
+  per printed instance; a note the reader split on one baseline (LOAD | BREAK) is one line. A PS/PD circle's pole number is never labelled again.
 - **Gear switches and vaults:** laid out only by `vault_builder.py` (Ash's 41 vaults) / the netlist drafter; never by hand.
   - SGL_BOX vault round the switch(es); V# above the roof, GS# and ways inside; the block draws its own way numbers.
   - Way cables leave straight down from their terminals, in map order, and turn below the floor, nested; with a tie the
@@ -228,7 +228,8 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   map shows with a fuse at the terminal gets SGL_TRAN_FUSED r270. A TAP's X crossing point sits on the conduit and joins
   both runs (G4). **TAP rotation = the run's angle, 0-180** (the block carries the map's slash; run + 60 leaned it the
   wrong way. Kevin's close-up 2026-12-17).
-- **Fault indicators:** "POS.n" printed under an FI's number means it sits on way n of the gear switch it points at
+- **Fault indicators:** a pole number printed right over an FI's number is its STRUCTURE_NUMBER (Berlin 1204066E over
+  RFI01347); it wins over the nearest pole. "POS.n" printed under an FI's number means it sits on way n of the gear switch it points at
   (Hunt FI06009 "600A POS.1" on GS1307). SGL_OH_FI tip at the map's tip, SingleLine leader to the conduit where the map's leader lands
   (bent if the map's is). STRUCTURE_NUMBER = the pole's number, empty when that number is on a PD/PS circle.
   ADAPTABLE = FI CURRENT_RATING.

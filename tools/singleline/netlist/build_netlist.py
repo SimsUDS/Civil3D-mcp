@@ -956,6 +956,20 @@ def main():
     # ---- a short line printed directly under a device's label is that device's second label line (P5380189 / LF;
     # Ash 00790: RO, ISOLATOR, LOAD BREAK)
     NOTE_WORDS = {"RO", "ISOLATOR", "LOAD BREAK", "LF"}
+    # a two-word note the reader split on one baseline (Berlin PS 0177: LOAD | BREAK) is one line
+    for t1 in [t for t in TXT if t["text"] == "LOAD"]:
+        t2 = next((t for t in TXT if t["text"] == "BREAK" and abs(t["c_ref"][1] - t1["c_ref"][1]) < 1.2 and 0 < t["c_ref"][0] - t1["c_ref"][0] < 16), None)
+        if t2:
+            TXT.append(dict(t1, text="LOAD BREAK", c_ref=[(t1["c_ref"][0] + t2["c_ref"][0]) / 2, t1["c_ref"][1]])); used.update({"LOAD", "BREAK"})
+    # a pole number printed right over an FI's own number is its structure (Berlin 1204066E over RFI01347; rules §6)
+    for d in [d for d in devices.values() if d["kind"] == "fi" and d.get("label_at") and not d.get("structure")]:
+        lx, ly = d["label_at"]
+        t_ = next((t for t in TXT if re.fullmatch(r"\d{5,8}[EH]", t["text"]) and abs(t["c_ref"][0] - lx) < 6 and 2 < ly - t["c_ref"][1] < 9), None)
+        if t_: d["structure"] = t_["text"]; used.add(t_["text"]); notes.append(f"{d['id']}: structure {t_['text']} printed over it")
+    # a fuse's number printed under it (Berlin S5457167 under its fuse and ground)
+    for d in [d for d in devices.values() if d["kind"] == "fuse" and not d.get("label")]:
+        t_ = min((t for t in TXT if re.fullmatch(r"S\d{7}", t["text"]) and in_poly(t["c_ref"], cloud)), key=lambda t: dist(t["c_ref"], d["pos"]), default=None)
+        if t_ and dist(t_["c_ref"], d["pos"]) <= 10: d["label"] = t_["text"]; used.add(t_["text"]); notes.append(f"{d['id']}: number {t_['text']}")
     claimed = {str(v) for d in devices.values() for k_, v in d.items() if k_ in ("fd", "pnum", "kva", "amps", "kvar", "structure", "vault") and v}
     for t in TXT:
         # a note printed under several numbers ("RO" under 622311H, 1043734E, 172185E) belongs to each: claimed per
