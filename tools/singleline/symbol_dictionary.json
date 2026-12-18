@@ -1224,6 +1224,48 @@
    "block": "SGL_SW_4W_RAM",
    "note": "4-way gear switch, way 3 blade slanted open into a red tie leg (GS4588 / PUTTER)",
    "seen": "p14 Berlin 2026-12-18"
+  },
+  "9x20|w0.12,0.36,0.48|black|l22c20r1|S": {
+   "kind": "composite",
+   "block": "SGL_BURD_SW_FUSED + SGL_TRAN",
+   "note": "BS circle with a fuse curve and its transformer (BS4066)",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "7x14|w0,0.48|black,green|l9c32r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_4W_RAM",
+   "note": "4-way gear switch in its box",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "7x11|w0,0.48|black,green|l5c24r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_3W_RAM",
+   "note": "3-way gear switch in its box",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "7x14|w0.48|black|l3c32r1|S": {
+   "kind": "block",
+   "block": "SGL_SW_4W_RAM",
+   "note": "4-way gear switch in its box",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "9x14|w0,0.12,0.48|black,green,red|l39c32r1|F": {
+   "kind": "composite",
+   "block": "SGL_SW_4W_RAG + SGL_CAP",
+   "note": "4-way RAG with a red tie leg and a ground on its open way (GS0137, as Lawrence's V5770309)",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "5x12|w0.12,0.48|black|l19c16r1|S": {
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE",
+   "note": "transformer box fed through chevrons (P5380063)",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "17x17|w0.72|red|l13c0r0|S": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red fault-indicator pennant (FI07574 POS.4)",
+   "seen": "p13 Complex 2026-12-18"
   }
  },
  "decor_text": [

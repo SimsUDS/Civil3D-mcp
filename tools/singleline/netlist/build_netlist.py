@@ -121,6 +121,19 @@ def main():
     if a.pdf:
         from strokes import PageStrokes
         STK = PageStrokes(a.pdf, a.page, a.to_ref)
+    # the page's own frame (purple 0.66,0,1 strokes): a run that ends on it leaves the sheet (Complex C1 up Lemon St)
+    FRAME = []
+    if a.pdf and a.to_ref:
+        import pymupdf as _fz0
+        s0_, ax0_, ay0_, bx0_, by0_ = map(float, a.to_ref.split(","))
+        for g_ in _fz0.open(a.pdf)[a.page].get_drawings():
+            if g_.get("color") and tuple(round(v, 2) for v in g_["color"]) == (0.66, 0.0, 1.0) and not g_.get("fill"):
+                for it in g_["items"]:
+                    if it[0] == "l": FRAME.append(tuple((ax0_ + s0_ * (q.x - bx0_), ay0_ + s0_ * (q.y - by0_)) for q in (it[1], it[2])))
+                    elif it[0] == "re":
+                        r_ = it[1]; c_ = [(r_.x0, r_.y0), (r_.x1, r_.y0), (r_.x1, r_.y1), (r_.x0, r_.y1)]
+                        c_ = [(ax0_ + s0_ * (x - bx0_), ay0_ + s0_ * (y - by0_)) for x, y in c_]
+                        FRAME += [(c_[i], c_[(i + 1) % 4]) for i in range(4)]
     text_at = collections.defaultdict(list)
     for l in TXT: text_at[l["text"].strip()].append(tuple(l["c_ref"]))
     notes = []                                             # what the builder decided that a reviewer may want to see
@@ -131,9 +144,9 @@ def main():
         d = {"id": did, "kind": kind, "pos": [round(pos[0], 3), round(pos[1], 3)], **kw}
         if did in DROP_DEV: notes.append(f"{did} ({kind}) dropped by override: {DROP_DEV[did]}"); return d
         devices[did] = d; return d
-    def term(did, name, pos, cap, col=False):
+    def term(did, name, pos, cap, col=False, edge=None):
         if did in DROP_DEV: return
-        terminals.append({"pos": tuple(pos), "dev": did, "term": name, "cap": cap, "col": col})
+        terminals.append({"pos": tuple(pos), "dev": did, "term": name, "cap": cap, "col": col, "edge": edge})
 
     # ================================================================ devices (symbols first)
     for s in INV.get("subs", []):
@@ -156,7 +169,7 @@ def main():
             term(did, nm, wp, CAP_WAY); devices[did]["terms"][nm] = [round(wp[0], 3), round(wp[1], 3)]
     for bs in INV.get("bs_switches", []):
         did = bs["name"]; dev(did, "bs_switch", bs["c_ref"], label=did, block=bs["block"], vault=bs.get("vault"))
-        term(did, "body", bs["c_ref"], bs["r"] + 2.0)
+        term(did, "body", bs["c_ref"], bs["r"] + 2.0, edge=bs["r"])   # cables land on the circle's edge (Complex BS4066)
     for bi, b in enumerate(INV.get("boxes", [])):
         did = b["name"] or f"BOX?{bi + 1}"
         dev(did, "box", b["c_ref"], label=b["name"] or None, w=b["w"], h=b["h"], **({"label_at": b["label_ref"]} if b.get("label_ref") else {}))
@@ -400,7 +413,7 @@ def main():
             dx, dy = abs(p[0] - t["pos"][0]), abs(p[1] - t["pos"][1])
             if t["col"]:
                 if dx <= WAY_DX and dy <= WAY_DY: cand.append((dx + 0.1 * dy, t))
-            elif math.hypot(dx, dy) <= t["cap"]: cand.append((math.hypot(dx, dy) * (1.6 if t["term"] == "pole" else 1.0), t))
+            elif math.hypot(dx, dy) <= t["cap"]: cand.append(((abs(math.hypot(dx, dy) - t["edge"]) if t.get("edge") else math.hypot(dx, dy)) * (1.6 if t["term"] == "pole" else 1.0), t))
         for d in devices.values():                         # BLF: two sides along its line
             if d["kind"] == "blf" and dist(p, d["pos"]) <= BLF_REACH:
                 th = math.radians(d.get("line_dir") or 0.0)
@@ -482,7 +495,10 @@ def main():
         hits = [(rj, s) for rj, s in hits if not any(rj == ri for ri, k in mem) or True]
         if len(mem) == 1 and not hits:
             ri, k = mem[0]; p = runs[ri]["pts"][k]
-            END[(ri, k)] = ("edge", f"E{runs[ri]['src']}{'a' if k == 0 else 'b'}") if (edge_dist(p, cloud) <= CAP_EDGE or not in_poly(p, cloud)) \
+            END[(ri, k)] = ("edge", f"E{runs[ri]['src']}{'a' if k == 0 else 'b'}") if (edge_dist(p, cloud) <= CAP_EDGE or not in_poly(p, cloud)
+                                                                                       or (FRAME and (any(proj(p, f0, f1)[0] <= 3.0 for f0, f1 in FRAME)
+                                                                                                      or not (min(q[0] for sg in FRAME for q in sg) < p[0] < max(q[0] for sg in FRAME for q in sg)
+                                                                                                              and min(q[1] for sg in FRAME for q in sg) < p[1] < max(q[1] for sg in FRAME for q in sg))))) \
                 else ("open", f"O{runs[ri]['src']}{'a' if k == 0 else 'b'}")
             continue
         for ri, k in mem: END[(ri, k)] = ("junction", key)

@@ -58,7 +58,8 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   - A gear switch and vault the neighbour drew (Richman GS4613 in Ash's V5476302): no second switch or vault box; our
     way cables end on the neighbour's ways (same numbering) and turn 3 ft below that vault's floor; never along its
     edge (G20). Guards treat it as drawn (D4, D5, G3, G5).
-  - A run that leaves the sheet ends in an arrow on its own layer (`"continue"` override names the next device).
+  - A run that leaves the sheet ends in an arrow on its own layer (`"continue"` override names the next device). A run
+    ends off the sheet at the red cloud, and also at the page's own purple frame line, on or past it (Complex C1).
   - A structure box stays off the neighbour's cables (G20).
 - **Staging, then linking** (Kevin 2026-12-18, from Hunt on): circuits that share corridors with drawn ones (Hunt runs
   Richman's Walnut poles) are first drawn complete and alone, each in its own staging area above the main frame
@@ -202,7 +203,8 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   - Tie ways are drawn open, with an SGL_SYM_ARR_DC pointing down out of the way on the tie circuit's layer and the tie
     name beside it (D4, D6). Slanted blades on the map = open.
   - Vault text never touches cables or block lettering; widen the box to fit.
-- **3-way BS (SGL_SW_3W):** cables end on T/L/R (±4.8 ft, circle edge); side cables run 9.5 ft out before turning.
+- **3-way BS (SGL_SW_3W):** cables end on T/L/R (±4.8 ft, circle edge); side cables run 9.5 ft out before turning. A
+  cable end is matched to a BS by its distance to the circle's edge, not its centre (Complex BS4066 under BOX72).
 - **Junction bars:** leg terminals at the measured, uneven x values in `block_conventions.md` (never an even pitch: the
   SGL_CAPs on J495 missed their legs that way), y = −5.3. Ground marks under legs are SGL_CAP r90. A chevron on a
   leg is SGL_LBE.
