@@ -114,7 +114,7 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
     for GeoView, as before.
 - One run, one linetype (R11 linetype flip, R12 linetype vs stroke): split a chain where the pattern changes; join runs of one linetype end to end.
 - **Phasing:** a circuit-viewer PDF draws 2-phase cable solid, so the PDF cannot prove phase count (Kevin 2026-12-07,
-  being raised with SCE). Any phase count the PDF can't prove is marked `verify` (also check_netlist "R11": the code uses that ID twice) and listed in the review sheet's
+  being raised with SCE). Any phase count the PDF can't prove is marked `verify` (check_netlist R13) and listed in the review sheet's
   "Check in GeoView" table. Kevin's answer goes into the sheet's known answers, citing GeoView.
 - Phase labels (AØ, BCØ…) are drawn only where the map prints them, read like other text. Never inferred.
 - "2.4KV SL" is a run note on its run, not a device.
@@ -245,7 +245,8 @@ Model → rules → guard: `streets.py` → `roads.py` → `check_roads.py` (RD1
 - Draw every street inside the cloud from the map's gray strokes (deduped: each is stroked twice), on SingleLine, colour 157.
 - Two street edges pair into one centreline only up to 7.5 page points apart (real streets 4–6; parcel lines 9+).
 - Where a cable runs along a street, the road is the street's own shape moved 7 ft off the cable, on the street's own
-  side (RD7, RD11). One straight shift (7 ft at the closest point, 24 at most) beats steps; roads step only at
+  side (RD7, RD11), even where Ash draws it on the other side (Kevin 2026-12-18: Royer S LEMON ST. stays east of
+  the cable, as the map has it). One straight shift (7 ft at the closest point, 24 at most; Kevin 2026-12-18) beats steps; roads step only at
   intersections. The far edge line is dropped. Where a cable runs between two streets, keep both.
 - Roads follow the street, not the cable's jogs. They bow square round blocks (RD3), stop at the cloud, never double back (RD9).
 - Cross streets end on the moved road (RD5). Stubs under 12 ft past a crossing are cut.

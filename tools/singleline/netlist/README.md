@@ -181,7 +181,7 @@ the same thing they share one definition (`tee_ahead`, `lane_d`, the 2 ft parall
   - R-SHIFT: a cable "runs along" a block where it stays parallel (|cos| > 0.96) for 8 ft or more, which is the same
     test as RD2. The road keeps 7 ft from every such cable and sits exactly 7 ft from the nearest point of the nearest
     one, so a cable skewed to the street is 7 ft off at its closest end. One shift covers the whole street when that
-    works (and is under 20 ft), so roads step only at intersections.
+    works (7 ft at the closest point, 24 at most), so roads step only at intersections.
   - R-TEE:
     - Cross streets end on the moved road, including ends the map stops at a wide street's edge (within its half
       width + 6 ft).
