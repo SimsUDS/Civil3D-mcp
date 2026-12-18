@@ -1025,7 +1025,7 @@ def main():
                    and not D.get(x["dev"], {}).get("pairs")]:
             fp = list(footprint(pl)); c0 = ((fp[0] + fp[2]) / 2, (fp[1] + fp[3]) / 2); grew = False
             dd_ = D[pl["dev"]]; mc_ = W(dd_["pos"]); mh_ = (dd_.get("w", 0) * S / 2, dd_.get("h", 0) * S / 2)   # the map's box
-            if min(mh_) * 2 < 16: continue                     # only a box the map draws vault-size (Complex BOX?2 19 ft; Ash V5476300 14 ft stays 8 x 6)
+            big_ = min(mh_) * 2 >= 16                          # a box the map draws vault-size (Complex BOX?2 19 ft; Ash V5476300 14 ft stays 8 x 6)
             for c_ in [c_ for c_ in creates if c_.get("type") == "polyline" and c_.get("layer", "").startswith("CIRCUIT")]:
                 P_ = [(q["x"], q["y"]) for q in c_["points"]]
                 for j in range(len(P_)):
@@ -1038,7 +1038,10 @@ def main():
                         lo_, hi_ = (fp[0], fp[2]) if ax == 0 else (fp[1], fp[3])
                         if lo_ <= q[ax] <= hi_ or min(abs(q[ax] - lo_), abs(q[ax] - hi_)) > 12: continue
                         # only what G31 asks for: a corner level with the map box's centre, inside its half-width
-                        if ax != 0 or abs(q[1] - mc_[1]) > 1.0 or abs(q[0] - mc_[0]) > mh_[0]: continue
+                        if ax == 0 and (not big_ or abs(q[1] - mc_[1]) > 1.0 or abs(q[0] - mc_[0]) > mh_[0]): continue
+                        # a turn straight under / over the centre, inside the map's box: the box grows upright to hold it
+                        # (Roma X5557942: the cable west leaves 3.6 ft under the centre of an 11 ft map box)
+                        if ax == 1 and (big_ or abs(q[1] - mc_[1]) > mh_[1] or abs(q[0] - mc_[0]) > 1.0): continue   # small boxes only (Complex BOX?2 sits over BS4066)
                         if q[ax] > hi_: hi_ = q[ax] + 2.5
                         else: lo_ = q[ax] - 2.5
                         if ax == 0: fp[0], fp[2] = lo_, hi_
@@ -1144,7 +1147,10 @@ def main():
             for at_end in (False, True):
                 pe, pn = (g_[-1], g_[-2]) if at_end else (g_[0], g_[1])
                 L_ = math.dist(pe, pn)
-                if L_ < 0.5: continue
+                # a long leg into a plain junction keeps its corner (Roma C48: 62 ft into J9 was slid and lost it); into a
+                # device's terminal it still slides (Complex: 40 ft into BOX?2)
+                en_ = next((e_[("b" if at_end else "a")] for e_ in E if CIDX.get(e_["id"]) == i), "")
+                if L_ < 0.5 or (L_ > 25 and "." not in str(en_)): continue
                 u_ = ((pn[0] - pe[0]) / L_, (pn[1] - pe[1]) / L_); lies = False
                 for j in cab_all:
                     if j == i: continue
@@ -1486,6 +1492,25 @@ def main():
                     tc = {"x": t["pos"][0] + u_[0] * w_ + v_[0] * H / 2, "y": t["pos"][1] + u_[1] * w_ + v_[1] * H / 2}
                     if abs(tc[ax] - a_[ax]) < 6 and lo < tc[oth] < hi: t["pos"] = (t["pos"][0] + (sh if ax == "x" else 0), t["pos"][1] + (sh if ax == "y" else 0))
                 a_[ax] = round(a_[ax] + sh, 4); b_[ax] = round(b_[ax] + sh, 4)
+
+    # ------------------------------------------------ a label's span: stretch a run that leaves the sheet (rules §7)
+    # A label needs its longest label x 2.412 ft + 6 ft of straight line. Where the run is too short and one end leaves the
+    # sheet, that end piece reaches further out: nothing hangs on a sheet edge (Roma C11 '1000 CLP' off the bottom edge)
+    for e in E:
+        labs_ = [l["text"] for l in e.get("labels", [])]
+        ci = CIDX.get(e["id"])
+        if not labs_ or ci is None: continue
+        need = max(len(t) for t in labs_) * CW + 6.0
+        P_ = creates[ci]["points"]
+        if len(P_) < 2 or any(q.get("bulge") for q in P_): continue
+        if max(math.dist((a_["x"], a_["y"]), (b_["x"], b_["y"])) for a_, b_ in zip(P_, P_[1:])) >= need: continue
+        for key, ix, nx in (("a", 0, 1), ("b", -1, -2)):
+            if not str(e[key]).startswith("E"): continue
+            pe, pn = (P_[ix]["x"], P_[ix]["y"]), (P_[nx]["x"], P_[nx]["y"]); L_ = math.dist(pe, pn)
+            if L_ < 0.5 or L_ >= need: continue
+            u_ = ((pe[0] - pn[0]) / L_, (pe[1] - pn[1]) / L_)
+            P_[ix]["x"], P_[ix]["y"] = round(pn[0] + u_[0] * (need + 0.5), 4), round(pn[1] + u_[1] * (need + 0.5), 4)
+            warnings.append(f"{e['id']}: stretched {need + 0.5 - L_:.1f} ft out past the sheet edge to hold '{max(labs_, key=len)}'"); break
 
     # ------------------------------------------------ hops: no two cables cross without one (QC4 1)
     # a 5.33 ft semicircle (bulge 1) on one of the two: a horizontal line hops up, a vertical line hops left; the hop

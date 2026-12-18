@@ -1328,6 +1328,20 @@ def main():
             on_run = [q for q in RINGS if poly_proj(q, e["pts"])[0] < 1.5]
             if "." not in n and n.startswith("O") and "OH" in e.get("linetype", "") and any(dist(e["pts"][k], q) <= 10.0 for q in on_run):
                 e[key] = "D" + n[1:]; notes.append(f"{e['id']}: end {n} is a dead end on a ring pole")
+    # tidy: a stub under 0.5 units at a cable's end is no piece of route (Roma X5557942: two cables leaving the box on one
+    # 0.3-unit stub overlapped, so the drafter slid one along the box's edge); and two tiny cables between the same
+    # junction and the same device are one connection (Roma X5557939: J10 to its run and to its box)
+    for e in edges:
+        P_ = e["pts"]
+        if len(P_) > 2 and dist(P_[0], P_[1]) < 0.5: del P_[1]
+        if len(P_) > 2 and dist(P_[-1], P_[-2]) < 0.5: del P_[-2]
+    seen_ = {}
+    for e in list(edges):
+        if e.get("len_ft", 99) > 6: continue
+        key_ = frozenset((e["a"].split(".")[0], e["b"].split(".")[0]))
+        if len(key_) == 2 and key_ in seen_:
+            edges.remove(e); notes.append(f"{e['id']}: drops beside {seen_[key_]} (same two ends, one connection)")
+        else: seen_[key_] = e["id"]
     for e in edges:                                       # a person: the map line just stops here (Roma C23 east of 1005369E)
         for key in ("a", "b"):
             if e[key] in OVR.get("dead_end", {}): notes.append(f"{e['id']}: {e[key]} is a dead end by override: {OVR['dead_end'][e[key]]}"); e[key] = "D" + e[key][1:]

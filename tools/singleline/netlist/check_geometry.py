@@ -704,12 +704,19 @@ def main():
             dv = n.split(".")[0]; d = D.get(dv)
             if not d or d["kind"] not in ("transformer", "cust_sub") or ncab[dv] != 1: continue
             g = EDG[e["id"]]; g = g if k == -1 else g[::-1]          # from the far end to the device
+            # collinear vertices are no corners (Roma C45: the way drop kept three; its last 4.2 ft read as a jog)
+            g2_ = [g[0]]
+            for j_ in range(1, len(g) - 1):
+                u_ = (g[j_][0] - g2_[-1][0], g[j_][1] - g2_[-1][1]); v_ = (g[j_ + 1][0] - g[j_][0], g[j_ + 1][1] - g[j_][1])
+                if abs(u_[0] * v_[1] - u_[1] * v_[0]) > 0.05 * (math.hypot(*u_) * math.hypot(*v_) or 1) or math.hypot(*u_) < 1e-6: g2_.append(g[j_])
+            g = g2_ + [g[-1]]
             if len(g) < 3: continue
             far = (e["b"] if k == 0 else e["a"]).split(".")[0]
+            i0_ = next((j for j in range(len(g) - 1) if math.dist(g[j], g[j + 1]) >= 0.05), 0)   # first real piece
             for i in range(len(g) - 1):
                 a_, b_ = g[i], g[i + 1]; L_ = math.dist(a_, b_)
                 if L_ > 15 or L_ < 0.05: continue
-                if i == 0: continue                                # the far end's own exit (a pothead stub, a PME end)
+                if i <= i0_: continue                              # the far end's own exit (a pothead stub, a PME end, a way drop)
                 prev_ = g[i - 1] if i > 0 else None; nxt = g[i + 2] if i + 2 < len(g) else None
                 perp = lambda p_, q_: abs(((q_[0] - p_[0]) * (b_[0] - a_[0]) + (q_[1] - p_[1]) * (b_[1] - a_[1]))) < 0.1 * math.dist(p_, q_) * L_
                 if (prev_ and perp(prev_, a_)) or (nxt and perp(b_, nxt)):
