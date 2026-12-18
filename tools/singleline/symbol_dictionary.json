@@ -1272,6 +1272,138 @@
    "block": "SGL_SW_5W_RAM",
    "note": "5-way gear switch in its box (GS2812)",
    "seen": "p12 Harvard 2026-12-18"
+  },
+  "2x7|w0.48,0.72|black|l17c0r0|S": {
+   "kind": "block",
+   "block": "SGL_BLF",
+   "note": "fuse squiggle on the line (BF number beside it)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "4x6|w0,0.72|black|l10c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (black)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "2x4|w0.48|black|l5c0r0|S": {
+   "kind": "block",
+   "block": "SGL_LBE",
+   "note": "double chevron into a 1-phase dot",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "3x5|w0,0.48|black|l8c0r0|F": {
+   "kind": "block",
+   "block": "SGL_LBE",
+   "note": "double chevron into a 1-phase dot",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "6x9|w0.48|black|l0c0r1|S": {
+   "kind": "block",
+   "block": "SGL_BOX",
+   "note": "box with ticks inside, its cable through it (P5703229): drawn as a box on the line",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "8x13|w0.48|black|l0c0r1|S": {
+   "kind": "block",
+   "block": "SGL_BOX",
+   "note": "structure box two cables pass through (X5303504)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "9x10|w0,0.48|black|l6c52r0|F": {
+   "kind": "block",
+   "block": "SGL_SW_3W",
+   "note": "3-way BS circle, T/L/R (BS3970)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x12|w0,0.36,0.48|black|l52c0r0|F": {
+   "kind": "composite",
+   "block": "SGL_TRAN_PM_SW_FUSED + SGL_LBE",
+   "note": "pad with a fuse curl fed through chevrons",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x12|w0,0.48|black,green|l8c24r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_3W_RAM",
+   "note": "3-way gear switch (GS4800)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "5x20|w0,0.36,0.48|black|l31c32r1|F": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "thin 2-way PME with elbows both sides (PME0369)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x11|w0.12,0.48|black|l23c24r1|S": {
+   "kind": "block",
+   "block": "SGL_SW_3W_RAG",
+   "note": "3-way RAG gear switch (GS6491)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x21|w0,0.48|black,green|l20c48r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_6W_RAM",
+   "note": "6-way gear switch under the red RCS note (V5093275 / RCS1244 / POS 5)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "9x10|w0,0.12,0.48|black|l13c32r0|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_1PH_DEDF_NFUSED",
+   "note": "1-phase A/B pad, the line through it",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "9x10|w0.12,0.48|black|l10c32r0|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_1PH_DEDF_NFUSED",
+   "note": "1-phase A/B pad, the line through it",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x9|w0.12,0.48|black|l14c48r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse curl",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "9x18|w0.12,0.48|black|l24c48r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "B/A pad with a fuse curl, chevrons in and out (the block's LB-ELBOWS-ALL draws them)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "6x9|w0.12,0.48|black|l6c0r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_DE",
+   "note": "transformer box with fuse squiggle (P5438751)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x9|w0,0.12,0.48|black|l17c48r1|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse and ground under it (P5311502)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "4x5|w0,0.12,0.36,0.72|black|l20c0r2|F": {
+   "kind": "composite",
+   "block": "SGL_PH x2",
+   "note": "two potheads side by side into a vault (CØ / AØ)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "3x5|w0,0.12,0.36,0.72|black|l23c0r2|F": {
+   "kind": "composite",
+   "block": "SGL_PH x2",
+   "note": "two potheads side by side into a vault (CØ / AØ)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "2x5|w0.12|black|l5c0r0|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_FUSED",
+   "note": "fuse and ground hanging off a cable (PT)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "2x4|w0.12|black|l14c0r0|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_FUSED",
+   "note": "fuse and ground hanging off a cable",
+   "seen": "p3 Roma 2026-12-18"
   }
  },
  "decor_text": [

@@ -541,10 +541,13 @@ def main():
                     # the 1-phase dots; they were drawn by habit). The map's elbow devices draw themselves.
                 if lab: text(lab, (c[0], c[1] + 7.5))
             elif tk == "1pab":
+                # the pad lies along its cable: upright when its cables come in from above and below (Roma: A under, B over)
+                vert_ = sum(1 for eid, k, tn in conns if abs(math.sin(math.radians(away(eid, k)))) > 0.7) > len(conns) / 2 if conns else False
+                r_ab = 90.0 if vert_ else 0.0
                 if d.get("block") == "SGL_TRAN_PM_SW_FUSED":
-                    name = d["block"]; ins(name, c, dyn={"Angle2": math.pi, "Visibility1": "LB-ELBOWS-ALL"})
-                else: name = "SGL_TRAN_PM_1PH_DEDF_NFUSED"; ins(name, c, dyn={"Angle2": 0, "Visibility1": "LB-Elbows-ON"})
-                tw = [(c[0] + tx, c[1] + ty) for tx, ty in TERM[name]]; used = set()
+                    name = d["block"]; ins(name, c, r_ab, dyn={"Angle2": math.pi, "Visibility1": "LB-ELBOWS-ALL"})
+                else: name = "SGL_TRAN_PM_1PH_DEDF_NFUSED"; ins(name, c, r_ab, dyn={"Angle2": 0, "Visibility1": "LB-Elbows-ON"})
+                tw = [(c[0] + rot(t_, r_ab)[0], c[1] + rot(t_, r_ab)[1]) for t_ in TERM[name]]; used = set()
                 for eid, k, tn in conns:
                     p0 = geo[eid][k]; t = min([t for t in tw if t not in used] or tw, key=lambda t: math.dist(t, p0)); used.add(t); setp(eid, k, t, "h")
                 if lab: text(lab, (c[0], c[1] + 9))
@@ -740,6 +743,7 @@ def main():
             # cable runs unbroken from the terminal (Kevin 2026-12-08: GS2898 way 1, squiggle at the foot of the drop)
             cf_ = corner_fuse(d) if kd == "fuse" and on_way else None
             if cf_: on_way = False; rr = snap90((math.degrees(math.atan2(-dv_[1], dv_[0])) % 360) if dv_ else 270, 30)
+            for eid, k, tn in conns: setp(eid, k, p if on_way else c)   # a cable forced onto it ends at its attach point (Roma PT)
             if kd == "fuse":
                 ins("SGL_TRAN_FUSED", p if on_way else c, rr)
                 if on_way:

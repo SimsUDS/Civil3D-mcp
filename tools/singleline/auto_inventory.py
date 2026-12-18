@@ -205,6 +205,18 @@ if _cand and sw_labels:
             if d < 60 * K and not (own < 15 * K and own * 2.0 < d): M[i_, j_] = d + (0 if r["c"][1] < bc[1] + boxes[k]["h"] / 2 else 15 * K)   # beside the box (GS4800) is not below it
     for i_, j_ in zip(*_lsa(M)):
         if M[i_, j_] < 1e6: _name_of[_cand[i_]] = sw_labels[j_]
+# a switch with no GS number under a red boxed RCS note ("V5093275 / RCS1244 / POS 5", Roma): named by its RCS, the red
+# V# of the note is its vault (block_conventions: SGL_RMT_SW note above the switch)
+_red_rcs = [r for r in TX if r.get("fill") == [1.0, 0.0, 0.0] and re.fullmatch(r"RCS\s?\d{4}", r["text"].strip())]
+for k in _cand:
+    if k in _name_of: continue
+    b = boxes[k]
+    rc = min((r for r in _red_rcs if 0 < b["c"][1] - r["c"][1] < 30 * K and abs(r["c"][0] - b["c"][0]) < 20 * K),
+             key=lambda r: math.dist(r["c"], b["c"]), default=None)
+    if rc is None: continue
+    vr = next((r["text"] for r in TX if r.get("fill") == [1.0, 0.0, 0.0] and re.fullmatch(r"V\d{7}", r["text"].strip())
+               and abs(r["c"][0] - rc["c"][0]) < 8 * K and 0 < rc["c"][1] - r["c"][1] < 6 * K), None)
+    _name_of[k] = dict(rc, text=rc["text"].replace(" ", ""), vault_red=vr)
 for k in _cand:
     if k not in _name_of and not boxes[k]["wide"]: boxes[k]["pad"] = True; boxes[k]["unnamed_ways"] = True   # a pad or 1P pad, not a switch
 # a GS / OS / BS name that was read always makes a switch (reviewer: GS4588 read but no switch): the nearest box below
@@ -266,7 +278,7 @@ for k, b in enumerate(boxes):
     vlab = None
     if lab:   # a V# stacked with the switch's label (same label stack) is its vault
         v = [r for r in black_all if re.fullmatch(r"V\d{7}", r["text"]) and abs(r["c"][0] - lab["c"][0]) < 8 * K and 0 < lab["c"][1] - r["c"][1] < 5 * K]
-        vlab = v[0]["text"] if v else None
+        vlab = v[0]["text"] if v else lab.get("vault_red")
     # RAG gear: the map writes R (A G) beside the way numbers; otherwise RAM
     rag = any(("R" in r["text"].split() or r["text"] in ("RAG",)) and abs(r["c"][0] - b["c"][0]) < b["w"] / 2 + 8 * K
               and abs(r["c"][1] - b["c"][1]) < b["h"] / 2 + 6 * K for r in black_all)

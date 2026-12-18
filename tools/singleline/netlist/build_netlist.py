@@ -159,6 +159,7 @@ def main():
         for i, wp in enumerate(sw["way_ref"]): term(did, f"way{i + 1}", wp, CAP_WAY, col=True)
     for pm in INV.get("pmes", []):
         did = pm["name"]; dev(did, "pme", pm["c_ref"], label=did, ways=pm["ways"], horiz=pm.get("horiz"), thin=pm.get("thin"))
+        if did in DROP_DEV: continue
         # a terminal is named by the digit printed beside it (p1..p4), one to one, closest first; unprinted points
         # (internal bus) keep wayN. Grounds, fuses and cables then refer to the terminal the map numbers.
         digs = [(t["text"], tuple(t["c_ref"])) for t in TXT if re.fullmatch(r"[1-9]", t["text"]) and dist(t["c_ref"], pm["c_ref"]) < max(pm["w"], pm["h"]) + 4]
@@ -269,13 +270,20 @@ def main():
     inline = []
     for ps in INV.get("pole_switches", []):
         did = ps["name"]; dev(did, "pole_switch", ps["line_ref"], label=did, state=ps.get("state"), pole=ps.get("pole"),
-                              circle=ps["circle_ref"]); inline.append(did)
+                              circle=ps["circle_ref"])
+        if did in DROP_DEV: continue
+        inline.append(did)
         pt_ = min((t for t in TXT if ps.get("pole") and t["text"] == ps["pole"]), key=lambda t: dist(t["c_ref"], ps["circle_ref"]), default=None)
         if pt_ and dist(pt_["c_ref"], ps["circle_ref"]) < 25: devices[did]["pole_at"] = list(pt_["c_ref"])   # where the map prints it
     for i, b in enumerate(INV.get("blfs", [])):
         did = f"BLF{i + 1}"; dev(did, "blf", b["c_ref"], label=None, line_dir=b.get("line_dir", 0.0))
-        bf = [t for t in TXT if t["text"].startswith("BF") and dist(t["c_ref"], b["c_ref"]) < 15]
-        if bf: devices[did]["label"] = min(bf, key=lambda t: dist(t["c_ref"], b["c_ref"]))["text"]
+        if did in DROP_DEV: continue
+        bf = [t for t in TXT if t["text"].startswith("BF") and dist(t["c_ref"], b["c_ref"]) < 18]
+        if bf:
+            devices[did]["label"] = min(bf, key=lambda t: dist(t["c_ref"], b["c_ref"]))["text"]
+            for x_ in devices.values():                   # a BF number is the fuse's, not an unfused pothead's beside it (Roma 4392837E)
+                if x_["kind"] == "pothead" and not x_.get("fused") and x_.get("fd") == devices[did]["label"]:
+                    x_["fd"] = None; notes.append(f"{x_['id']}: {devices[did]['label']} is {did}'s number")
         amp = [t for t in TXT if re.fullmatch(r"\d{1,3}A", t["text"]) and dist(t["c_ref"], b["c_ref"]) < 15]
         if amp: devices[did]["amps"] = min(amp, key=lambda t: dist(t["c_ref"], b["c_ref"]))["text"]
     # capacitor banks: red kVAR number + red letter (F/A/S) + equipment / structure numbers (rule 2: from the symbol text)
@@ -329,7 +337,8 @@ def main():
             dev(mid, "pri_meter", cen, label=num, pole=pole["id"], notes=nts, why="census")
             term(mid, "lead", cen, 6.0)                  # the feed from the pole (through its fuse) ends on the meter
     for did, od in OVR.get("add_devices", {}).items():   # a person added a device the reader cannot see yet
-        dev(did, od["kind"], od["pos"], label=od.get("label", did), why=od.get("why", "override"))
+        dev(did, od["kind"], od["pos"], label=od.get("label", did), why=od.get("why", "override"),
+            **{k_: od[k_] for k_ in ("w", "h", "on", "block", "block_census", "tkind", "ab", "dir", "pass_through") if k_ in od})   # Roma
         term(did, od.get("terminal", "feed"), od["pos"], od.get("cap", 4.0))
 
     # ================================================================ cables
@@ -506,6 +515,14 @@ def main():
         if not need or not any((d["id"], tn) in attached for tn, _ in need) and d["kind"] == "pothead": continue
         for tn, tp in need:
             if (d["id"], tn) in attached: continue
+            if d["kind"] == "blf":                          # an empty pothead side right there is the BLF's other end
+                ph_ = min(((dist(tp, x_[s_]), x_["id"], s_) for x_ in devices.values() if x_["kind"] == "pothead"
+                           for s_ in ("base", "apex") if (x_["id"], s_) not in attached), default=None)
+                if ph_ and ph_[0] <= 12:                    # (Roma: BLF3 beside pothead 1005365E's base)
+                    pd_ = devices[ph_[1]][ph_[2]]
+                    runs.append({"pts": [tuple(pd_), tuple(tp)], "src": f"link:{d['id']}", "ug": False, "ticks": 0, "green": False,
+                                 "cover": 1.0, "force": {0: ("dev", ph_[1], ph_[2]), -1: ("dev", d["id"], tn)}})
+                    attached |= {(ph_[1], ph_[2]), (d["id"], tn)}; notes.append(f"{d['id']}.{tn} joined to {ph_[1]}.{ph_[2]} beside it"); continue
             best = min(((poly_proj(tp, r["pts"])[0], poly_proj(tp, r["pts"])[3]) for ri, r in enumerate(runs) if ri not in own_runs[d["id"]]),
                        default=None, key=lambda x: x[0])
             if best and best[0] <= (STUB_REACH if d["kind"] == "pothead" else BLF_REACH + 1):
@@ -643,6 +660,8 @@ def main():
         s = t["text"].strip()
         kind = "size" if SIZE.match(s) else "phase" if PHASE.match(s) else "note" if re.fullmatch(r"\d(\.\d)?KV SL( CONTROL)?", s) else None   # 2.4KV SL (Ash 00790), 6.6KV SL CONTROL (Richman)
         if not kind or t.get("fill") == [1.0, 0.0, 0.0]: continue
+        # a fuse's rating printed in its stack (Roma BLF2 "20A") is not a cable size
+        if kind == "size" and any(d_.get("amps") == s and d_["kind"] in ("blf", "fi") and dist(t["c_ref"], d_["pos"]) < 20 for d_ in devices.values()): continue
         best = min(((poly_proj(t["c_ref"], e["pts"])[0], e) for e in edges), key=lambda x: x[0], default=None)
         if best and best[0] <= 8.0: best[1].setdefault("labels", []).append({"text": re.sub(r"^(\d+(?:/0)?)\s*(JCN|CLP|CU|AL|A|C)\b", r"\1 \2", s) if kind == "size" else s, "kind": kind, "at": t["c_ref"]})
     rings = [tuple(q) for q in INV.get("rings_ref", [])] + [tuple(q) for q in EX.get("dots", [])]
@@ -954,6 +973,11 @@ def main():
             fi_names.pop(nm, None)
     for nm, f in fi_names.items():                           # an FI whose pennant was not found: flag, do not guess
         devices[nm] = {"id": nm, "kind": "fi", "pos": f["line_ref"], "label": nm, "label_at": f["label_ref"], "on_edge": None}
+    # an RCS switch's boxed note carries its position: "POS 5" under "RCS1244" (Roma V5093275)
+    for d in [d for d in devices.values() if d["kind"] == "gear_switch" and str(d.get("label", "")).startswith("RCS")]:
+        lr_ = next((tuple(t["c_ref"]) for t in TXT if t["text"].replace(" ", "") == d["label"]), None)
+        pt_ = next((t for t in TXT if lr_ and re.fullmatch(r"POS\.?\s?\d", t["text"]) and abs(t["c_ref"][0] - lr_[0]) < 5 and 0 < t["c_ref"][1] - lr_[1] < 8), None)
+        if pt_: d["pos_note"] = pt_["text"]; notes.append(f"{d['id']}: RCS note {pt_['text']}")
     # an FI with "POS.n" printed under its number (Hunt FI06009 "600A POS.1") sits on way n of the gear switch beside it
     for d in [d for d in devices.values() if d["kind"] == "fi" and d.get("label_at")]:
         pt_ = next((t for t in TXT if re.fullmatch(r"POS\.?\s?\d", t["text"]) and dist(t["c_ref"], d["label_at"]) < 10), None)
@@ -993,7 +1017,7 @@ def main():
     for d in devices.values():
         for f_ in ("label", "pnum", "vault", "structure"):
             if d.get(f_): used.add(d[f_])
-    pats = [(r"^\d{5,8}E$", ("pothead",), 18), (r"^[PB]\d{7}$", ("transformer", "cust_sub"), 20), (r"^[VXM]\d{7}$", ("box", "fuse", "tap_tran"), 20)]
+    pats = [(r"^\d{5,8}E$", ("pothead",), 18), (r"^[PB]\d{7}$", ("transformer", "cust_sub"), 20), (r"^[VXMS]\d{7}$", ("box", "fuse", "tap_tran"), 20)]
     for pat, kinds, reach in pats:
         labs = [(t["text"], tuple(t["c_ref"])) for t in TXT if re.match(pat, t["text"]) and t["text"] not in used and in_poly(t["c_ref"], cloud)]
         cands = [d for d in devices.values() if d["kind"] in kinds and not d.get("label")]
@@ -1043,7 +1067,7 @@ def main():
         # a note printed under several numbers ("RO" under 622311H, 1043734E, 172185E) belongs to each: claimed per
         # printed instance, not per string (QC Ash 1)
         if (t["text"] in used and t["text"] not in NOTE_WORDS) or t["text"] in claimed or not in_poly(t["c_ref"], cloud) or len(t["text"]) > 10 or t.get("fill") != [0.0, 0.0, 0.0]: continue
-        if re.fullmatch(r"[\d ]+|[A-Z]|\?+", t["text"]): continue
+        if re.fullmatch(r"[\d ]+|[A-Z]( [A-Z])*|\?+", t["text"]): continue      # "A B": a pad's letters (Roma)
         for d in devices.values():
             lp = None
             for lab in (d.get("label"), d.get("pole") if d["kind"] == "pole_switch" else None):   # PS 6367: 464100E / LOAD BREAK
@@ -1087,11 +1111,13 @@ def main():
     # ---- census block names win for the device inside their symbol
     for comps, rb in census_hits:
         for comp in comps:
-            kind = "pme" if comp.startswith("SGL_PMH_PME") else "transformer" if comp in ("SGL_TRAN_PM",) else None
+            kind = "pme" if comp.startswith("SGL_PMH_PME") else "transformer" if comp in ("SGL_TRAN_PM", "SGL_TRAN_PM_1PH_DEDF_NFUSED", "SGL_TRAN_PM_SW_FUSED") else None
             if not kind: continue
             inside = [d for d in devices.values() if d["kind"] == kind and rb[0] - 2 <= d["pos"][0] <= rb[2] + 2 and rb[1] - 2 <= d["pos"][1] <= rb[3] + 2]
             for d in inside:
                 if d.get("block_census") != comp: d["block_census"] = comp; notes.append(f"{d['id']}: block {comp} (symbol census)")
+                if comp != "SGL_TRAN_PM":                     # an A/B pad: its cable runs through, in at A, out at B (Roma)
+                    d["tkind"] = "1pab"; d["ab"] = "swf" if comp == "SGL_TRAN_PM_SW_FUSED" else d.get("ab")
     for comps, rb in census_hits:                           # a pad fed through chevrons: its elbows (QC5, P5711986)
         if "SGL_TRAN_DE" in comps and "SGL_LBE" in comps:
             for d in devices.values():
@@ -1302,6 +1328,9 @@ def main():
             on_run = [q for q in RINGS if poly_proj(q, e["pts"])[0] < 1.5]
             if "." not in n and n.startswith("O") and "OH" in e.get("linetype", "") and any(dist(e["pts"][k], q) <= 10.0 for q in on_run):
                 e[key] = "D" + n[1:]; notes.append(f"{e['id']}: end {n} is a dead end on a ring pole")
+    for e in edges:                                       # a person: the map line just stops here (Roma C23 east of 1005369E)
+        for key in ("a", "b"):
+            if e[key] in OVR.get("dead_end", {}): notes.append(f"{e['id']}: {e[key]} is a dead end by override: {OVR['dead_end'][e[key]]}"); e[key] = "D" + e[key][1:]
     for did_, on_ in OVR.get("device_on", {}).items():  # a person: the symbol hangs on this terminal (map read wrongly)
         if did_ in devices: devices[did_]["on"] = on_["on"]; notes.append(f"{did_} on {on_['on']} by override: {on_['why']}")
     net = {"sheet": a.sheet, "circuit": a.circuit, "frame": "ref", "ft_per_unit": FT, "cloud": [list(p) for p in cloud],

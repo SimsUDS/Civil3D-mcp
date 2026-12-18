@@ -81,7 +81,7 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   Check its `--review` sheet. A new sheet style (traced, stair-stepped text): learn mode, label each shape once at full
   resolution, skip (`~`) anything unsure. Then score the reads against a known answer and drop prototypes that give
   confident wrong digits: a "?" beats a wrong number.
-- Look-alikes accepted in device numbers: B=8, O=0, S=5, I=1, Z=2. A pole number never ends in F (F → E). There is no
+- Look-alikes accepted in device numbers: B=8, O=0, S=5, I=1, Z=2. A pole number never ends in F (F → E). Structure boxes may be named S####### (Roma S5303584). There is no
   CS device: "CS####" is a gear switch GS#### (the reader fixes it; Hunt GS4802). J-bar names may carry a letter (J303A).
 - **Symbols:** `symbol_census.py --dict symbol_dictionary.json` labels every symbol type and lists unknown ones.
   `extract_symbols.py` / `detectors.py` find fuse zig-zags, ground taps, chevrons, TAP slashes, S-fuses, FI pennants,
@@ -116,8 +116,9 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   ticks). This runs before pole switch arms are taken, so a lone dash is never read as an arm (PD 0025).
 - **Never delete a cable on a guess.** A 2-point stub is a leftover only if it is under 30 ft and its far end touches nothing.
 - Reading errors go in the sheet's overrides (`drop_runs`, `end`, `linetype`, `text`, `continue`, `drop_devices`,
-  `device_on`, `ignore_text`, `split_runs` (cut a reader run the map draws as one stroke for two cables: Harvard run 2)),
-  each with a reason.
+  `device_on`, `ignore_text`, `split_runs` (cut a reader run the map draws as one stroke for two cables: Harvard run 2),
+  `dead_end` (the map line just stops), `add_devices` (with w/h, block, on, tkind, pass_through for a box cables only
+  pass through)), each with a reason.
   Drafting conventions go in code as general rules. Never add a per-sheet special case.
 
 ## 4. Linetypes and phasing
@@ -208,12 +209,16 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   - Tie ways are drawn open, with an SGL_SYM_ARR_DC pointing down out of the way on the tie circuit's layer and the tie
     name beside it (D4, D6). Slanted blades on the map = open.
   - Vault text never touches cables or block lettering; widen the box to fit.
+  - A switch box with no GS number under a red boxed RCS note ("V5093275 / RCS1244 / POS 5", Roma) is a gear switch named
+    by its RCS; the note's V# is its vault and "POS n" its position note. 6-way switches: SGL_SW_6W_RAM (ways 3.6 ft apart).
 - **3-way BS (SGL_SW_3W):** cables end on T/L/R (±4.8 ft, circle edge); side cables run 9.5 ft out before turning. A
   cable end is matched to a BS by its distance to the circle's edge, not its centre (Complex BS4066 under BOX72).
 - **Junction bars:** leg terminals at the measured, uneven x values in `block_conventions.md` (never an even pitch: the
   SGL_CAPs on J495 missed their legs that way), y = −5.3. Ground marks under legs are SGL_CAP r90. A chevron on a
   leg is SGL_LBE.
 - **Transformers and pads:**
+  - An A/B pad symbol (1-phase DEDF, or with a fuse curl) is a pass-through pad: its cable comes in at A and out at B on
+    the block's two terminals, and the pad lies along its cables, upright when they come from above and below (Roma).
   - Pad box with fuse zig-zag = SGL_TRAN_DE; elbows (LB-ELBOWS-ON) only where the map draws the double chevron on the
     pad's feed, never from the pad shape (Kevin 2026-12-08). Copy the template sample already in the wanted visibility;
     never rely on a visibility edit (G8b). Pad feed side faces its cable (D3). A TRAN_DE P# never crosses the elbows.
@@ -229,7 +234,9 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
     never turned away to dodge a cable (G4). SGL_TRAN attaches at its insertion point.
 - **PME:** type follows the terminal layout (PME4619 = PME_06, PME0223 = PME_09, PME4737 = PME_01 LB-ELBOWS-ON (Kevin 2026-12-17: Ash's RIGHT was wrong),
   PMH5981 = PME_05 r270). PME_01 deep 2-way box vs PME_05 thin.
-- **Fuses, BLF, TAP:** a fuse squiggle with a BF number = SGL_BLF on the line, run broken at ±5.4 ft. Pothead with fuse
+- **Fuses, BLF, TAP:** a fuse squiggle with a BF number = SGL_BLF on the line, run broken at ±5.4 ft. The BF number in a
+  stack (up to 18 units off) is the BLF's, not an unfused pothead's beside it, and its rating ("20A") is not a cable size.
+  An empty BLF side next to an empty pothead side joins straight to it (Roma BLF3 / 1005365E). Pothead with fuse
   (FD) = SGL_PH_FUSED. A fuse the map draws at a corner of a way's cable hangs from that corner of the drawn cable, and
   the cable runs unbroken from the terminal (Kevin 2026-12-08, GS2898 way 1; replaces an "in line" rule; G4). A way the
   map shows with a fuse at the terminal gets SGL_TRAN_FUSED r270. A TAP's X crossing point sits on the conduit and joins
