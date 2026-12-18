@@ -104,7 +104,9 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
 - Cables that cross inside a structure box (one along, one across) meet there as one junction (Kevin 2026-12-09, as Ash
   V5476301). Parallel through-pairs pass through without a splice (M5091494) (G28, G7).
 - Map hop arcs are straightened in the netlist (hops are redrawn by rule, §5), recognised by shape; a half arc past a
-  pothead tip is dropped.
+  pothead tip is dropped. A tall arc over three or more lines at once (up to 12 units across) is straightened on the
+  reader's runs before they are split, so its top never becomes a junction with a line it crosses (Harvard GS2812
+  way 4). Two run ends that touch end to end, with nothing else there, are one stroke and join.
 - Ring-marker runs: the end span past the last ring pole is a dead end. An end caught by its own pole tees into the run
   beside it. A pothead's free OH side joins the pole switch beside it. Spans swallowed by a pole switch's arms fold into
   the arm end. Potheads (search 20) are matched before ring poles (rings only within 9 with no nearer cross).
@@ -114,7 +116,8 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   ticks). This runs before pole switch arms are taken, so a lone dash is never read as an arm (PD 0025).
 - **Never delete a cable on a guess.** A 2-point stub is a leftover only if it is under 30 ft and its far end touches nothing.
 - Reading errors go in the sheet's overrides (`drop_runs`, `end`, `linetype`, `text`, `continue`, `drop_devices`,
-  `device_on`, `ignore_text`), each with a reason.
+  `device_on`, `ignore_text`, `split_runs` (cut a reader run the map draws as one stroke for two cables: Harvard run 2)),
+  each with a reason.
   Drafting conventions go in code as general rules. Never add a per-sheet special case.
 
 ## 4. Linetypes and phasing
@@ -136,7 +139,8 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
 - **Phasing:** a circuit-viewer PDF draws 2-phase cable solid, so the PDF cannot prove phase count (Kevin 2026-12-07,
   being raised with SCE). Any phase count the PDF can't prove is marked `verify` (check_netlist R13) and listed in the review sheet's
   "Check in GeoView" table. Kevin's answer goes into the sheet's known answers, citing GeoView.
-- Phase labels (AØ, BCØ…) are drawn only where the map prints them, read like other text. Never inferred.
+- Phase labels (AØ, BCØ…) are drawn only where the map prints them, read like other text. Never inferred. A printed
+  phase label sets its piece's phase count, also on a solid ringed run (CØ = SGL-OH1PHwN, Harvard C3).
 - "2.4KV SL" and "6.6KV SL CONTROL" are run notes on their run, not devices.
 
 ## 5. Conductor geometry
@@ -190,7 +194,8 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   angle (G22). Arm strokes are symbol lines, not cable.
 - **PD/PS circles:** SGL_PO_SW, Visibility1 PD or PS as printed. About 13 ft beside its switch on the map circle's side,
   sliding up to 24 ft to clear lines and its own number (G18, G27). Notes (LOAD BREAK, RO, ISOLATOR) go under it, once
-  per printed instance; a note the reader split on one baseline (LOAD | BREAK) is one line. A PS/PD circle's pole number is never labelled again.
+  per printed instance; a note the reader split on one baseline (LOAD | BREAK) is one line, and a note word may sit
+  right over the number (Harvard RO over 864037E). A PS/PD circle's pole number is never labelled again.
 - **Gear switches and vaults:** laid out only by `vault_builder.py` (Ash's 41 vaults) / the netlist drafter; never by hand.
   - SGL_BOX vault round the switch(es); V# above the roof, GS# and ways inside; the block draws its own way numbers.
   - Way cables leave straight down from their terminals, in map order, and turn below the floor, nested; with a tie the
@@ -249,7 +254,9 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   boxes 8 × 6. Box labels on the side the map shows. Through-pairs cross the box on lanes at the map's own spacing when
   it is wider than 2.5 ft (Richman V5734617: 350 JCN and 1/0 JCN 8 ft apart). A short step (up to 8 ft) just past a
   small box on a run through it goes inside the box, which grows to hold both levels 2.5 ft clear (Richman V5565002);
-  not on a conduit to end equipment, which moves with its conduit instead (P5742958) (G24, G31).
+  not on a conduit to end equipment, which moves with its conduit instead (P5742958) (G24, G31). Cables ending in a
+  small box from one side keep their map spacing (4 ft or more apart) across that side, and the box grows to hold them
+  (Harvard X5091711). A box the map draws vault-size (16 ft+) grows to hold a turn just past it (Complex BOX?2).
 - **Ties:** pole-switch tie = SGL_SYM_ARR_DC at the arm end on the tie side, pointing away along the line, on the tie's
   layer, tie name lines (the map's red text, not its red cable size) stacked at the tip; no extra tie cable. "UNKNOWN",
   or a red cable size on the tie's stub (Richman 2/0 C), is the tie cable's size: read, not drawn (Ash draws none).

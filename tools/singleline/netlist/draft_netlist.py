@@ -396,6 +396,26 @@ def main():
                        if inb_(u_) and not inb_(r_) and abs(u_[0] - c[0]) > 4 and abs(u_[0] - r_[0]) < 1.5 and abs(u_[1] - r_[1]) > 8]
                 if xs_:
                     lo_, hi_ = min([c[0] - 2.5] + xs_), max([c[0] + 2.5] + xs_); w = max(8.0, hi_ - lo_ + 5.0); bc = ((lo_ + hi_) / 2, c[1])
+            # cables ending in a small box from one side keep the map's spacing across that side (Harvard X5091711: two
+            # cables from GS2812 come in 8 ft apart; on one point the overlap pass slid one off its whole leg)
+            side_k = collections.defaultdict(list)
+            for eid, k, tn in conns:
+                if not (tn.startswith("t") and npair): side_k[snap90(away(eid, k)) % 360].append((eid, k))
+            sideoff = {}
+            for hd, lst in (side_k.items() if not npair else []):
+                if len(lst) < 2: continue
+                th_ = math.radians(hd); nv = (-math.sin(th_), math.cos(th_))
+                def far2(eid, k):
+                    g_ = geo[eid]; seq = g_ if k == 0 else g_[::-1]
+                    return next((q for q in seq[1:] if math.dist(q, seq[0]) > 6), seq[-1])
+                offs = {x: (far2(*x)[0] - c[0]) * nv[0] + (far2(*x)[1] - c[1]) * nv[1] for x in lst}
+                if max(offs.values()) - min(offs.values()) < 4.0: continue   # converging on the map: one point (Ash)
+                mo = sum(offs.values()) / len(offs)
+                lim2 = max(1.5, (d["w"] if abs(nv[0]) > abs(nv[1]) else d["h"]) * S / 2 - 2.5)     # within the map's box
+                for x, o_ in offs.items(): sideoff[x] = (nv[0] * max(-lim2, min(lim2, o_ - mo)), nv[1] * max(-lim2, min(lim2, o_ - mo)))
+                need = 2 * (max(abs(max(-lim2, min(lim2, o_ - mo))) for o_ in offs.values()) + 2.5)   # the box holds the lanes 2.5 ft clear
+                if abs(nv[1]) > abs(nv[0]): h = max(h, need)
+                else: w = max(w, need)
             ins("SGL_BOX", (bc[0] - (-10 + w / 2), bc[1] - (-7.2 + h / 2)), dyn={"Distance1": round(h, 3), "Distance2": round(w, 3)})
             tconn = [x for x in conns if x[2].startswith("t")]
             if tconn and npair:
@@ -420,6 +440,7 @@ def main():
             for eid, k, tn in conns:
                 if tn.startswith("t") and npair:
                     setp(eid, k, (c[0] + nrm[0] * off[tn], c[1] + nrm[1] * off[tn]))
+                elif (eid, k) in sideoff: o_ = sideoff[(eid, k)]; setp(eid, k, (c[0] + o_[0], c[1] + o_[1]))
                 else: setp(eid, k, c)
             # a conduit leaving through the top takes the label's usual spot: the number goes to the side the map prints it on
             hd_ = [snap90(away(eid, k), 45) for eid, k, tn in conns]; la_ = W(d["label_at"]) if d.get("label_at") else None

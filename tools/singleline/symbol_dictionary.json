@@ -1266,6 +1266,12 @@
    "block": "SGL_OH_FI",
    "note": "red fault-indicator pennant (FI07574 POS.4)",
    "seen": "p13 Complex 2026-12-18"
+  },
+  "8x18|w0,0.48|black,green|l19c40r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_5W_RAM",
+   "note": "5-way gear switch in its box (GS2812)",
+   "seen": "p12 Harvard 2026-12-18"
   }
  },
  "decor_text": [

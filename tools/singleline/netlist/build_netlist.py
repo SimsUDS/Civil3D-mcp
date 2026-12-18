@@ -338,6 +338,18 @@ def main():
         pts = [tuple(q) for q in c["pts"]]
         if len(pts) < 2 or plen(pts) < 0.5: continue
         runs.append({"pts": pts, "src": ci, "ug": c["ug"], "ticks": c["ticks"], "green": c["green"], "cover": c["cover"]})
+    # a person: the map draws two cables as one stroke path; cut it after point k (Harvard run 2: way 4's hop arc, then
+    # way 3's drop). The second part gets src "<src>s<k>"
+    for sid_, cuts_ in OVR.get("split_runs", {}).items():
+        r_ = next((r for r in runs if str(r["src"]) == str(sid_)), None)
+        if not r_: continue
+        P_ = r_["pts"]; ks_ = sorted(int(k) for k in cuts_) + [len(P_) - 1]; prev_ = 0; first = True
+        for k_ in ks_:
+            seg_ = P_[prev_:k_ + 1] if first else P_[prev_ + 1:k_ + 1]
+            if first: r_["pts"] = seg_; first = False
+            elif len(seg_) >= 2: runs.append(dict(r_, pts=seg_, src=f"{sid_}s{prev_ + 1}"))
+            prev_ = k_
+        notes.append(f"run {sid_} split by override at {cuts_}")
     # two collinear dash ends of one run join across a gap of up to 15 ft when a ring dot sits in the gap or on either dash
     # (Richman p4, 6.6KV SL CONTROL: the dashes carry ring dots and the 3.4-unit gaps are wider than the reader's chaining reach, so every dash came out as its own cable).
     # Before the pole switch arms are taken: a lone dash is as short as an arm (PD 0025 took three SL dashes)
@@ -351,13 +363,16 @@ def main():
                 for ki in (0, -1):
                     for kj in (0, -1):
                         a, b = r["pts"][ki], q["pts"][kj]
-                        if not 0.3 < dist(a, b) <= (UG_GAP if ugp else DOT_GAP): continue
-                        if not ugp and not any(min(poly_proj(d_, L_)[0] for L_ in ([a, b], r["pts"], q["pts"])) < 1.0 for d_ in DOTS): continue
-                        fa = next((x for x in (r["pts"] if ki == 0 else r["pts"][::-1]) if dist(x, a) >= 2.0), None)   # heading from 2 units back
-                        fb = next((x for x in (q["pts"] if kj == 0 else q["pts"][::-1]) if dist(x, b) >= 2.0), None)
+                        dab_ = dist(a, b)
+                        if dab_ > (UG_GAP if ugp else DOT_GAP): continue
+                        if dab_ <= 0.3:                       # two ends touching: one stroke the reader split, if nothing
+                            if sum(1 for r2 in runs for k2 in (0, -1) if dist(r2["pts"][k2], a) <= 0.6) != 2: continue   # else ends there
+                        elif not ugp and not any(min(poly_proj(d_, L_)[0] for L_ in ([a, b], r["pts"], q["pts"])) < 1.0 for d_ in DOTS): continue
+                        fa = next((x for x in (r["pts"] if ki == 0 else r["pts"][::-1]) if dist(x, a) >= (0.8 if dab_ <= 0.3 else 2.0)), None)   # heading from 2 units back
+                        fb = next((x for x in (q["pts"] if kj == 0 else q["pts"][::-1]) if dist(x, b) >= (0.8 if dab_ <= 0.3 else 2.0)), None)
                         if fa is None or fb is None: continue
                         ua = (a[0] - fa[0], a[1] - fa[1]); ub = (fb[0] - b[0], fb[1] - b[1])
-                        g = (b[0] - a[0], b[1] - a[1])
+                        g = (b[0] - a[0], b[1] - a[1]) if dab_ > 0.3 else ua
                         cs = lambda u, v: (u[0] * v[0] + u[1] * v[1]) / ((math.hypot(*u) * math.hypot(*v)) or 1)
                         if cs(ua, g) < 0.9 or cs(g, ub) < 0.9: continue
                         P = r["pts"] if ki == -1 else r["pts"][::-1]
@@ -407,6 +422,42 @@ def main():
         r["pts"] = P
     runs = [r for r in runs if len(r["pts"]) >= 2 and plen(r["pts"]) >= 0.5]
 
+    # a tall map hop arc (up to 12 units, over several lines at once) goes straight BEFORE runs are split at touches:
+    # left in, its top would be read as a junction with a line it only crosses (Harvard GS2812: way 4's hop over three
+    # drops became J4, joining way 4 to way 3)
+    def _crosses_other(p1, q1, own):                     # a tall hop jumps over several runs at once: its chord crosses 3+
+        n_ = 0
+        for r2 in runs:
+            if r2["pts"] is own: continue
+            for p2, q2 in zip(r2["pts"], r2["pts"][1:]):
+                d_ = (q1[0] - p1[0]) * (q2[1] - p2[1]) - (q1[1] - p1[1]) * (q2[0] - p2[0])
+                if abs(d_) < 1e-12: continue
+                u = ((p2[0] - p1[0]) * (q2[1] - p2[1]) - (p2[1] - p1[1]) * (q2[0] - p2[0])) / d_
+                v = ((p2[0] - p1[0]) * (q1[1] - p1[1]) - (p2[1] - p1[1]) * (q1[0] - p1[0])) / d_
+                if 0.02 < u < 0.98 and 0.0 <= v <= 1.0: n_ += 1; break
+        return n_ >= 3                                    # Harvard: way 4 over three drops; Ash run 32 (two) is a normal hop
+    def _hop_straight(P_, maxch=12.0):
+        for rev in (False, True):
+            Q = P_[::-1] if rev else list(P_); i = 1; changed = False
+            while i < len(Q) - 3:
+                a_ = Q[i]; Lh = dist(Q[i - 1], a_)
+                if Lh < 0.2: i += 1; continue
+                u_ = ((a_[0] - Q[i - 1][0]) / Lh, (a_[1] - Q[i - 1][1]) / Lh); hit = None
+                for j in range(i + 4, min(len(Q), i + 24)):
+                    v_ = (Q[j][0] - a_[0], Q[j][1] - a_[1]); ch = math.hypot(*v_)
+                    if not 8.3 < ch <= maxch or v_[0] * u_[0] + v_[1] * u_[1] < 0.99 * ch: continue
+                    off = [(q[0] - a_[0]) * -u_[1] + (q[1] - a_[1]) * u_[0] for q in Q[i + 1:j]]
+                    top = max(off, key=abs)
+                    if 0.2 * ch <= abs(top) <= 0.6 * ch and all(o * top > -0.05 for o in off) and _crosses_other(a_, Q[j], P_):
+                        hit = j; break
+                if hit: Q = Q[:i + 1] + Q[hit:]; changed = True
+                i += 1
+            P_ = Q[::-1] if rev else Q
+            if changed: return P_, True
+        return P_, False
+    for r in runs:
+        r["pts"], ch_ = _hop_straight(r["pts"])
+        if ch_: notes.append(f"run {r['src']}: tall map hop arc straightened before splitting")
     def resolve_term(p):
         cand = []
         for t in terminals:
@@ -737,8 +788,9 @@ def main():
         dashed_ = e["pattern"] == "dashed" or (e["pattern"] == "ug" and e["rings"] >= 2)
         # UG linetype by phase count (Kevin 2026-12-17): 3 ticks = UG3PH, 2 ticks = UG1PH (SCE's own linetype for 2-phase
         # is mislabelled, so we are stuck with UG1PH, not UG2PH), 1 tick = UG1. Replaces the 12-07 "1-/2-phase = UG2PH".
-        if ug: lt = {3: "SGL-UG3PH", 2: "SGL-UG1PH", 1: "SGL-UG1"}[max(1, min(3, nph))]
-        elif rings_ >= 2: lt = "SGL-OH1PHwN" if (dashed_ or (nph < 3 and e["pattern"] != "solid")) else "SGL-OH3PHwN"
+        has_ph = any(l["kind"] == "phase" for l in e.get("labels", []))   # a printed phase label (CØ, AØ...) proves the
+        if ug: lt = {3: "SGL-UG3PH", 2: "SGL-UG1PH", 1: "SGL-UG1"}[max(1, min(3, nph))]   # count even on a solid stroke (Harvard C3)
+        elif rings_ >= 2: lt = "SGL-OH1PHwN" if (dashed_ or (nph < 3 and (e["pattern"] != "solid" or has_ph))) else "SGL-OH3PHwN"
         else: lt = "SGL-OH3PH" if nph == 3 else "SGL-OH1"
         e["linetype"], e["circuit"] = lt, a.circuit
     for e in edges:
@@ -996,7 +1048,8 @@ def main():
             lp = None
             for lab in (d.get("label"), d.get("pole") if d["kind"] == "pole_switch" else None):   # PS 6367: 464100E / LOAD BREAK
                 lp = lp or next((tuple(x["c_ref"]) for x in TXT if lab and x["text"] == lab and dist(x["c_ref"], d.get("circle") or d["pos"]) < 20), None)
-            if lp and abs(t["c_ref"][0] - lp[0]) < 4 and 2 < t["c_ref"][1] - lp[1] < 6:
+            # a note word may also sit right over the number (Harvard "RO" over 864037E)
+            if lp and abs(t["c_ref"][0] - lp[0]) < 4 and (2 < t["c_ref"][1] - lp[1] < 6 or (t["text"] in NOTE_WORDS and 2 < lp[1] - t["c_ref"][1] < 6)):
                 d["label2"] = t["text"]; used.add(t["text"]); notes.append(f"{d['id']}: second label line {t['text']}"); break
     # ---- tie names: the red name block beside the arrow; its first line is the tie circuit (MATLOCK / FULLERTON)
     redl = sorted([t for t in TXT if t.get("fill") == [1.0, 0.0, 0.0] and in_poly(t["c_ref"], cloud) and re.fullmatch(r"[A-Z?]+", t["text"])
