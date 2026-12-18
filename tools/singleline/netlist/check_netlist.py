@@ -141,12 +141,12 @@ def main():
         if "no pole symbol within reach" in n: add("WARN", "R10 pole number unplaced", n.split()[2].rstrip(":"), n)
         if "tie arrow on nothing" in n: add("ERROR", "R10 tie unattached", n.split()[0], n)
 
-    # R11 the PDF did not decide it: a person checks these in GeoView (the circuit viewer), then a known answer records it
+    # R13 the PDF did not decide it: a person checks these in GeoView (the circuit viewer), then a known answer records it
     gp = N.get("golden_edges") or []
     for e in E:
         if e.get("verify"):
             ends = sorted(x.split(".")[0] for x in (e["a"], e["b"]))
-            if ends not in gp: add("WARN", "R11 verify in GeoView", e["id"], f"{e['id']} {e['a']} -> {e['b']} ({e['linetype']}): {e['verify']}")
+            if ends not in gp: add("WARN", "R13 verify in GeoView", e["id"], f"{e['id']} {e['a']} -> {e['b']} ({e['linetype']}): {e['verify']}")
     cnt = collections.Counter(f["level"] for f in F)
     rules = collections.Counter(f["rule"] for f in F)
     print(f"{N['sheet']}: {len(E)} cables, {len(D)} devices, {len(comps)} connected pieces; "
