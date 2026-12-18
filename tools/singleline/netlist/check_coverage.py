@@ -10,7 +10,7 @@ Fix = teach it once: a detector / dictionary entry / decor pattern (never a hand
 """
 import json, re, sys, math, argparse, os, collections
 
-ALIAS = {"SGL_PH": {"SGL_PH", "SGL_PH_FUSED"}, "SGL_PO_SW": {"SGL_SW_CL_POLE", "SGL_SW_PO_OPEN"}, "tie arrows": {"SGL_SYM_ARR_DC"}, "tie arrow": {"SGL_SYM_ARR_DC"},
+ALIAS = {"SGL_PH": {"SGL_PH", "SGL_PH_FUSED"}, "SGL_PO_SW": {"SGL_SW_CL_POLE", "SGL_SW_PO_OPEN"}, "SGL_PO_NA_SW": {"SGL_SW_CL_POLE", "SGL_SW_PO_OPEN"}, "tie arrows": {"SGL_SYM_ARR_DC"}, "tie arrow": {"SGL_SYM_ARR_DC"},
          "poles": {"SGL_PO_WD_JO_IN"}, "SGL_JBAR_3W": {"SGL_JBAR_3W"}, "SGL_JBAR_4W": {"SGL_JBAR_4W"}}
 SKIP_COMP = {"leader arrow"}                               # map decorations with no block
 
@@ -66,18 +66,20 @@ def main():
     # ---- text
     claims = set()
     for d in D.values():
-        for k in ("label", "pnum", "vault", "structure", "kvar", "amps", "fd", "pole", "kva", "label2"):
+        for k in ("label", "pnum", "vault", "structure", "kvar", "amps", "fd", "pole", "kva", "label2", "tie_size", "pos_note", "rsr_amps"):
             if d.get(k): claims.add(str(d[k])); claims.update(str(d[k]).split())
         for l in d.get("name_block", []) + d.get("notes", []): claims.add(l)
     for e in N["edges"]:
         for l in e.get("labels", []): claims.update((l["text"], l["text"].replace(" ", "")))   # "336A" is read as 336 A
     names = set(N.get("red_name_lines", []))
+    IGN = [(o["text"], tuple(o["at"])) for o in (N.get("overrides") or {}).get("ignore_text", [])]   # a person: out of scope
     fixed = {(f["read"], tuple(f["at"])) for f in (N.get("overrides") or {}).get("text", [])}   # read by a person
     for t in json.load(open(a.text))["lines"]:
         c = t.get("c_ref")
         if not c or not in_poly(c, cloud): continue
         x = t["text"].strip()
         if any(x == r_ and math.dist(c, at_) < 3 for r_, at_ in fixed): continue
+        if any(x == r_ and math.dist(c, at_) < 3 for r_, at_ in IGN): continue
         if re.fullmatch(r"\d{5,8}F", x): x = x[:-1] + "E"     # a pole number never ends in F (a misread E)
         if t.get("fill") == [0.18, 0.18, 0.18]: continue    # street names (gray) belong to the base map
         if x in claims or any(m.match(x) for m in decor): continue

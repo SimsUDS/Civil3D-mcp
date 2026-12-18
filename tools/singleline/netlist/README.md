@@ -138,7 +138,10 @@ A measurement, not a gate: how close a drawn sheet is to a finished human single
 {
   "drop_runs": [17],                       // reader run index that is a symbol, not cable
   "end": {"42:b": "GS2979.way3"},           // force run 42's end b onto a terminal
-  "linetype": {"C57": "SGL-OH1"}            // edge id or run index -> linetype
+  "linetype": {"C57": "SGL-OH1"},           // edge id or run index -> linetype
+  "drop_devices": {"BLF1": "why"},           // a device the reader made from something that is not one (Hunt: hop arcs)
+  "device_on": {"FUSE1": {"on": "J637A.way2", "why": "..."}},   // re-host a hanging symbol on the terminal the map shows
+  "ignore_text": [{"text": "40A", "at": [x, y], "why": "..."}]   // map text that belongs to something outside the cloud
 }
 ```
 Reading errors (a misread number, a stroke that is a symbol) belong in overrides. Drafting conventions belong in the

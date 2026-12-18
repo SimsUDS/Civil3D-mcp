@@ -25,7 +25,7 @@ SRC = {
     "SGL_JBAR_4W": "7011", "SGL_JBAR_3W": "700C", "SGL_SW_3W": "6F93", "SGL_BURD_SW_FUSED": "6F89", "SGL_PMH_PME_05": "6D83",
     "SGL_TRAN_BP": "6C9D", "SGL_PMH_PME_06": "6D8E", "SGL_PMH_PME_09": "6DA6", "SGL_PMH_PME_01": "6D58",
     "SGL_SUB_CUST_PP": "70EA", "SGL_BLF": "6B6F", "SGL_TRAN_PM": "6CE6", "SGL_TRAN_PM_1PH_DEDF_NFUSED": "6CA2",
-    "SGL_SW_CL_POLE": "6BEE", ("SGL_PO_SW", "PS"): "6BD7", ("SGL_PO_SW", "PD"): "71B7", "SGL_LBE": "6D2B", "SGL_CAPBANK": "6B50", "SGL_TRAN": "6C93", "SGL_CAP": "6D36",
+    "SGL_PO_NA_SW": "6C39", ("SGL_RSR_RAR", "RSR_OPEN CONFIG. IN SERVICE"): "7340", "SGL_SW_CL_POLE": "6BEE", ("SGL_PO_SW", "PS"): "6BD7", ("SGL_PO_SW", "PD"): "71B7", "SGL_LBE": "6D2B", "SGL_CAPBANK": "6B50", "SGL_TRAN": "6C93", "SGL_CAP": "6D36",
     ("SGL_TRAN_PM_SW_FUSED", "LB-ELBOWS-ALL"): "6D13", ("SGL_TRAN_PM_SW_FUSED", "LB-ELBOWS-LEFT"): "78C3", ("SGL_TRAN_PM_SW_FUSED", "LB-ELBOWS-RIGHT"): "78CF",
 }
 TXT_SRC = "6C79"             # template Standard 3.2 text; labels are copies of it (create has no style field)
@@ -67,6 +67,7 @@ def simplify(pts, tol):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("net"); ap.add_argument("out")
     ap.add_argument("--origin", required=True); ap.add_argument("--erase")
+    ap.add_argument("--link", action="store_true", help="a staged sheet moving into the main frame: also retire neighbour tie arrows")
     ap.add_argument("--tie-layers", default="{}", help="JSON {tie circuit name: CIRCUIT-n layer} from the sheet config")
     ap.add_argument("--roads", action="append", default=[], help="roads report(s): labels keep off the road lines")
     ap.add_argument("--neighbor", action="append", default=[],
@@ -97,9 +98,17 @@ def main():
         for nd in NN["devices"].values():
             if not nd.get("label"): continue
             for d_ in D.values():
-                if d_["kind"] == nd["kind"] and d_.get("label") == nd["label"]:
+                # a tie arrow is one device only on the same host: the tie name is the far circuit, which several ties
+                # share (Richman's WEALTH tie at PD 0025 is not Ash's WEALTH tie at PD 0021)
+                hl_ = lambda x, DD: (DD.get((x.get("on") or "").split(".")[0]) or {}).get("label")
+                if d_["kind"] == nd["kind"] and d_.get("label") == nd["label"] and (nd["kind"] != "tie" or hl_(d_, D) == hl_(nd, NN["devices"])):
                     pl_ = next((x for x in NR["placements"] if x["dev"] == nd["id"]), None)
                     if pl_: OWNED[d_["id"]] = pl_
+        # a vault the neighbour drew round a switch it owns is its box too (Richman: V5476302 round GS4613)
+        for d_ in D.values():
+            if d_["kind"] == "box" and d_["id"] not in OWNED and any(x_.get("vault") == d_.get("label") and x_["id"] in OWNED for x_ in D.values()):
+                vb_ = next((x for x in NR["placements"] if x["block"] == "SGL_BOX" and x.get("vault") == d_.get("label")), None)
+                if vb_: OWNED[d_["id"]] = vb_
         # two drawn circuits that meet at one device: no tie arrow between them, the line continues (Kevin's rule). Ours
         # is not drawn, and the neighbour's arrow back to this circuit, drawn before this one existed, is erased.
         for nd in NN["devices"].values():
@@ -325,13 +334,16 @@ def main():
                 at[p_] = list(at.get(q_, []))
     order = {"pri_meter": 1, "pole_switch": 2, "blf": 2, "tie": 3, "fuse": 4, "tap_tran": 4, "capbank": 4, "cap_ground": 4, "elbow": 4, "fi": 5, "tap": 5}
     WAYPT = {}                                           # "<switch>.way<n>" -> drawn terminal point
+    RSR_L = []                                           # (edge, end, terminal) of cables into a recloser: drawn as an L
+    NB_POLE_PTS = []                                     # poles the neighbour drew that our cables meet
     VAULT = collections.defaultdict(list)                # vault number -> corner points of its equipment (one box each)
     VMEM = collections.defaultdict(list)
     TIEGRP = set(); SNAP = []; STUB = {}; TAPS = []; STEMS = []; CORNERF = {}; COVER = {}
     BLF_POLE = {}; BLF_POLE_OF = {}                        # a BLF on a pothead's pole: that pole number heads its stack
     for b_ in (x for x in D.values() if x["kind"] == "blf"):
         ph_ = min((x for x in D.values() if x["kind"] == "pothead" and x.get("label")), key=lambda x: math.dist(x["pos"], b_["pos"]), default=None)
-        if ph_ and math.dist(ph_["pos"], b_["pos"]) * S <= 40: BLF_POLE[ph_["id"]] = b_["id"]; BLF_POLE_OF[b_["id"]] = ph_["label"]
+        if ph_ and math.dist(ph_["pos"], b_["pos"]) * S <= 40 and not b_.get("structure"):   # a pole number the map prints
+            BLF_POLE[ph_["id"]] = b_["id"]; BLF_POLE_OF[b_["id"]] = ph_["label"]              # over the BF heads it (Putter B1)
     VNUMS = {d_["vault"] for d_ in D.values() if d_.get("vault")}
     ELB_ON = {d_["on"].split(".")[0] for d_ in D.values() if d_["kind"] == "elbow" and d_.get("on")}
 
@@ -351,6 +363,20 @@ def main():
                 th_ = math.radians(snap90(away(eid, k), 45)); setp(eid, k, (ip[0] + 8.0 * math.cos(th_), ip[1] + 8.0 * math.sin(th_)))
             for i_, n_ in enumerate(d.get("notes") or []): text(n_, (ip[0], ip[1] - 12.5 - 5.2 * i_))
             continue
+        if d["id"] in OWNED and kd in ("box", "pothead", "pole") and not (kd == "box" and lab in VNUMS):
+            # the neighbour drew it (linking, Kevin 2026-12-18): nothing of ours is drawn, our cables end on its block
+            o_ = OWNED[d["id"]]; P0 = tuple(o_["pos"])
+            if kd == "box":
+                fp_ = footprint(o_); cc_ = ((fp_[0] + fp_[2]) / 2, (fp_[1] + fp_[3]) / 2)
+                for eid, k, tn in conns: setp(eid, k, cc_)
+            elif kd == "pothead":
+                r_ = o_.get("rot") or 0; L_ = 16.1 if o_["block"] == "SGL_PH_FUSED" else 10.5
+                tip_ = (P0[0] + L_ * math.cos(math.radians(r_)), P0[1] + L_ * math.sin(math.radians(r_)))
+                for eid, k, tn in conns: setp(eid, k, tip_ if tn == "apex" else P0)
+            else:
+                for eid, k, tn in conns: setp(eid, k, P0)
+                NB_POLE_PTS.append(P0)                         # a pole the neighbour drew: our line passes it 7 ft off
+            continue
         if kd == "pole":
             ins("SGL_PO_WD_JO_IN", c)
             for eid, k, tn in conns: setp(eid, k, c)
@@ -368,6 +394,8 @@ def main():
                 COVER[(eid, k)] = (c, rs + 1.0)                 # map points inside the circle go
             if d["id"] not in OWNED:                         # beside the circle, as the maps print it, clear of the
                 text(lab, (c[0] - 8.0 - CW * len(lab) / 2, c[1]))   # feeders that leave it up and down (Ash's 1000 CLP)
+        elif kd == "box" and lab in VNUMS and any(x_.get("vault") == lab and x_["id"] in OWNED for x_ in D.values()):
+            for eid, k, tn in conns: setp(eid, k, c)          # the neighbour drew this vault round its switch: no second box
         elif kd == "box" and lab in VNUMS:                   # QC4 3: V5091492 drawn as two boxes
             w, h = max(7.5, d["w"] * S), max(5.8, d["h"] * S)
             VAULT[lab] += [(c[0] - w / 2, c[1] - h / 2), (c[0] + w / 2, c[1] + h / 2)]; VMEM[lab].append(d["id"])
@@ -386,6 +414,26 @@ def main():
                        if inb_(u_) and not inb_(r_) and abs(u_[0] - c[0]) > 4 and abs(u_[0] - r_[0]) < 1.5 and abs(u_[1] - r_[1]) > 8]
                 if xs_:
                     lo_, hi_ = min([c[0] - 2.5] + xs_), max([c[0] + 2.5] + xs_); w = max(8.0, hi_ - lo_ + 5.0); bc = ((lo_ + hi_) / 2, c[1])
+            # cables ending in a small box from one side keep the map's spacing across that side (Harvard X5091711: two
+            # cables from GS2812 come in 8 ft apart; on one point the overlap pass slid one off its whole leg)
+            side_k = collections.defaultdict(list)
+            for eid, k, tn in conns:
+                if not (tn.startswith("t") and npair): side_k[snap90(away(eid, k)) % 360].append((eid, k))
+            sideoff = {}
+            for hd, lst in (side_k.items() if not npair else []):
+                if len(lst) < 2: continue
+                th_ = math.radians(hd); nv = (-math.sin(th_), math.cos(th_))
+                def far2(eid, k):
+                    g_ = geo[eid]; seq = g_ if k == 0 else g_[::-1]
+                    return next((q for q in seq[1:] if math.dist(q, seq[0]) > 6), seq[-1])
+                offs = {x: (far2(*x)[0] - c[0]) * nv[0] + (far2(*x)[1] - c[1]) * nv[1] for x in lst}
+                if max(offs.values()) - min(offs.values()) < 4.0: continue   # converging on the map: one point (Ash)
+                mo = sum(offs.values()) / len(offs)
+                lim2 = max(1.5, (d["w"] if abs(nv[0]) > abs(nv[1]) else d["h"]) * S / 2 - 2.5)     # within the map's box
+                for x, o_ in offs.items(): sideoff[x] = (nv[0] * max(-lim2, min(lim2, o_ - mo)), nv[1] * max(-lim2, min(lim2, o_ - mo)))
+                need = 2 * (max(abs(max(-lim2, min(lim2, o_ - mo))) for o_ in offs.values()) + 2.5)   # the box holds the lanes 2.5 ft clear
+                if abs(nv[1]) > abs(nv[0]): h = max(h, need)
+                else: w = max(w, need)
             ins("SGL_BOX", (bc[0] - (-10 + w / 2), bc[1] - (-7.2 + h / 2)), dyn={"Distance1": round(h, 3), "Distance2": round(w, 3)})
             tconn = [x for x in conns if x[2].startswith("t")]
             if tconn and npair:
@@ -401,15 +449,34 @@ def main():
                     q = far(eid, k); side[tn].append((q[0] - c[0]) * nrm[0] + (q[1] - c[1]) * nrm[1])
                 lanes = sorted(side, key=lambda t_: sum(side[t_]) / len(side[t_]))
                 off = {t_: (i_ - (len(lanes) - 1) / 2) * 2.5 for i_, t_ in enumerate(lanes)}
+                # the map's own spacing when it is wider (Richman V5734617 / M5734616: 350 JCN and 1/0 JCN 8 ft apart on
+                # the map were pinned 2.5 ft apart at both boxes, so the whole run between them closed up to 1-3 ft)
+                mo_ = {t_: sum(side[t_]) / len(side[t_]) for t_ in lanes}; mc_ = sum(mo_.values()) / len(mo_)
+                if len(lanes) > 1 and all(mo_[b_] - mo_[a_] >= 2.5 for a_, b_ in zip(lanes, lanes[1:])):
+                    lim_ = max(1.25, (w if abs(nrm[0]) > abs(nrm[1]) else h) / 2 - 2.0)   # 2 ft inside the walls the lanes spread toward
+                    off = {t_: max(-lim_, min(lim_, mo_[t_] - mc_)) for t_ in lanes}
             for eid, k, tn in conns:
                 if tn.startswith("t") and npair:
                     setp(eid, k, (c[0] + nrm[0] * off[tn], c[1] + nrm[1] * off[tn]))
+                elif (eid, k) in sideoff: o_ = sideoff[(eid, k)]; setp(eid, k, (c[0] + o_[0], c[1] + o_[1]))
                 else: setp(eid, k, c)
             # a conduit leaving through the top takes the label's usual spot: the number goes to the side the map prints it on
             hd_ = [snap90(away(eid, k), 45) for eid, k, tn in conns]; la_ = W(d["label_at"]) if d.get("label_at") else None
             if lab and la_ and 90 in hd_ and abs(la_[0] - c[0]) > abs(la_[1] - c[1]) and (0 if la_[0] > c[0] else 180) not in hd_:
                 text(lab, (c[0] + (1 if la_[0] > c[0] else -1) * (w / 2 + 1.5 + CW * len(lab) / 2), c[1]))
+                if re.fullmatch(r"[A-Z]+", d.get("label2") or ""): text(d["label2"], (c[0] + (1 if la_[0] > c[0] else -1) * (w / 2 + 1.5 + CW * len(d["label2"]) / 2), c[1] - 4.3))
+            elif lab and re.fullmatch(r"[A-Z]+", d.get("label2") or ""):   # its note under its number: X5743989 / JBARS (Ash X5600261)
+                text(lab, (c[0], c[1] + h / 2 + 7.8)); text(d["label2"], (c[0], c[1] + h / 2 + 3.5))
             elif lab: text(lab, (c[0], c[1] + h / 2 + 3.5))
+        elif kd == "gear_switch" and d["id"] in OWNED and OWNED[d["id"]]["block"] in TERM:
+            # the neighbour drew this switch (and its vault): our way cables end on its block's ways, same numbering
+            # (Richman 2026-12-18: GS4613 in V5476302, drawn by the Ash sheet; its way 2 is the Richman tie there)
+            o_ = OWNED[d["id"]]; tw = [(o_["pos"][0] + tx, o_["pos"][1] + ty) for tx, ty in (rot(t, o_.get("rot") or 0) for t in TERM[o_["block"]])]
+            for i_, q_ in enumerate(tw): WAYPT[f"{d['id']}.way{i_ + 1}"] = q_
+            for eid, k, tn in conns:
+                i = int(tn[3:]) - 1
+                if i < len(tw): setp(eid, k, tw[i], "v")
+                else: issues.append(f"{d['id']} {tn}: the neighbour's {o_['block']} has {len(tw)} ways")
         elif kd == "gear_switch":
             n = d["ways"]; typ = d.get("type") or "RAM"
             name = f"SGL_JBAR_{n}W" if typ == "JBAR" else f"SGL_SW_{n}W_{typ}"
@@ -429,7 +496,9 @@ def main():
                 if i < len(tw): setp(eid, k, tw[i], "v")
                 else: issues.append(f"{d['id']} {tn}: block has {len(tw)} ways")
             top = footprint(PLACE[-1])[3]
-            text(lab, (c[0], top + 1.0 + H / 2))                # above the switch (QC4 7), inside its vault
+            if re.fullmatch(r"[A-Z]+", d.get("label2") or ""):   # its note between its number and the switch (GS4856 / JBARS)
+                text(lab, (c[0], top + 5.3 + H / 2)); text(d["label2"], (c[0], top + 1.0 + H / 2))
+            else: text(lab, (c[0], top + 1.0 + H / 2))          # above the switch (QC4 7), inside its vault
             if d.get("vault"): VMEM[d["vault"]].append(d["id"])
         elif kd == "pme":
             # PME type from its ways (block_conventions): 2 ways thin = PME_05 (lying: r270), 2 ways deep = PME_01,
@@ -449,6 +518,10 @@ def main():
                 for n_ in names_:
                     j = min(range(len(T)), key=lambda j: math.dist(mn[n_], bn[j]))
                     if math.dist(mn[n_], bn[j]) <= 0.35: match[n_] = j
+                if len(terms) == 2 and len(T) == 2 and len(match) < 2:   # a 2-way PME drawn slanted: its two ends in order
+                    u_ = (T[1][0] - T[0][0], T[1][1] - T[0][1])            # along the block's axis (Putter B2 PME7774 at 35 deg)
+                    pr_ = sorted(names_, key=lambda n_: terms[n_][0] * u_[0] + terms[n_][1] * u_[1])
+                    match = {pr_[0]: 0, pr_[1]: 1}
             anchor = next(((n_, j) for n_, j in sorted(match.items(), key=lambda x: x[1])), None)
             if anchor: ip = (terms[anchor[0]][0] - T[anchor[1]][0], terms[anchor[0]][1] - T[anchor[1]][1])
             else: ip = (c[0] - (T[0][0] + T[-1][0]) / 2, c[1] - (T[0][1] + T[-1][1]) / 2)
@@ -495,10 +568,15 @@ def main():
                     # the 1-phase dots; they were drawn by habit). The map's elbow devices draw themselves.
                 if lab: text(lab, (c[0], c[1] + 7.5))
             elif tk == "1pab":
+                # the pad lies along its cable: upright when its cables come in from above and below (Roma: A under, B over)
+                # its axis runs through where its cables meet it on the map: left and right of the centre = level (Putter
+                # P5439154: down from A, up from B), above and below = upright (Roma)
+                vert_ = sum(1 for eid, k, tn in conns if abs(geo[eid][k][1] - c[1]) > abs(geo[eid][k][0] - c[0])) > len(conns) / 2 if conns else False
+                r_ab = 90.0 if vert_ else 0.0
                 if d.get("block") == "SGL_TRAN_PM_SW_FUSED":
-                    name = d["block"]; ins(name, c, dyn={"Angle2": math.pi, "Visibility1": "LB-ELBOWS-ALL"})
-                else: name = "SGL_TRAN_PM_1PH_DEDF_NFUSED"; ins(name, c, dyn={"Angle2": 0, "Visibility1": "LB-Elbows-ON"})
-                tw = [(c[0] + tx, c[1] + ty) for tx, ty in TERM[name]]; used = set()
+                    name = d["block"]; ins(name, c, r_ab, dyn={"Angle2": math.pi, "Visibility1": "LB-ELBOWS-ALL"})
+                else: name = "SGL_TRAN_PM_1PH_DEDF_NFUSED"; ins(name, c, r_ab, dyn={"Angle2": 0, "Visibility1": "LB-Elbows-ON"})
+                tw = [(c[0] + rot(t_, r_ab)[0], c[1] + rot(t_, r_ab)[1]) for t_ in TERM[name]]; used = set()
                 for eid, k, tn in conns:
                     p0 = geo[eid][k]; t = min([t for t in tw if t not in used] or tw, key=lambda t: math.dist(t, p0)); used.add(t); setp(eid, k, t, "h")
                 if lab: text(lab, (c[0], c[1] + 9))
@@ -545,7 +623,12 @@ def main():
                 gk = geo[eid] if k == 0 else geo[eid][::-1]; fr_ = next((q for q in gk if math.dist(q, me_) > 6), gk[-1])
                 turns = (abs(fr_[0] - me_[0]) > abs(fr_[1] - me_[1])) if v_ax else (abs(fr_[1] - me_[1]) > abs(fr_[0] - me_[0]))
                 axis = tn == oh_name and len(ohc) < 2 and off_ <= 1.5 and math.dist(me_, p_oh) > 3.0 and turns
-                setp(eid, k, tip if tn == tip_name else p_oh, ("v!" if v_ax else "h!") if axis else None)
+                # an overhead cable whose map line heads off toward the tip side leaves the base square to the axis first,
+                # never back along the pothead past its tip (Putter B3 4925993E: its OH line to 1574818E ran over the UG cable)
+                ua_ = (math.cos(math.radians(r)), math.sin(math.radians(r)))
+                back_ = tn == oh_name and not axis and ((fr_[0] - p_oh[0]) * ua_[0] + (fr_[1] - p_oh[1]) * ua_[1]) > 0
+                ent_ = ("v!" if v_ax else "h!") if axis else (("h" if v_ax else "v") if back_ else None)
+                setp(eid, k, tip if tn == tip_name else p_oh, ent_)
                 if tn == tip_name: STUB[(eid, k)] = (5.0 * math.cos(math.radians(r)), 5.0 * math.sin(math.radians(r)))
             if d["id"] in BLF_POLE: pass                       # its number heads the BLF's stack (block_conventions)
             elif d.get("fd"):                                  # pole number above the fuse id (map, Ash; QC5 9)
@@ -576,11 +659,17 @@ def main():
                 ins("SGL_SYM_ARR_DC", c, 270, lay=tl)
                 tie_text((c[0], c[1] - 9))
                 continue
+            if on and f"{on}.tie" in WAYPT:                    # off a recloser's tie side, pointing away (Ash RSR 6430 r180)
+                c = WAYPT[f"{on}.tie"]; ins("SGL_SYM_ARR_DC", c, 180, lay=tl); tie_text((c[0] - 40, c[1] - 2)); continue
             if on and on in D and D[on]["kind"] in ("pole_switch", "pothead"):   # beyond a pole switch / pothead
                 o = W(D[on]["pos"]); th = snap90(ang(o, c))
                 # a pole switch's tie arrow starts at the end of its arm (QC4 5: PS 0906 ROYER started 8 ft short)
                 reach = INLINE_HALF[next(x["block"] for x in PLACE if x["dev"] == on)] if D[on]["kind"] == "pole_switch" else 16
                 c = (o[0] + reach * math.cos(math.radians(th)), o[1] + reach * math.sin(math.radians(th)))
+                swp_ = next((x for x in PLACE if x["dev"] == on and x["block"] in ("SGL_SW_CL_POLE", "SGL_SW_PO_OPEN")), None)
+                if swp_:                                      # from the drawn switch, along its own axis (Putter A1 RCS 5861 on a slanted line)
+                    u_ = rot((1.0, 0.0), swp_["rot"]); sg_ = 1 if (c[0] - swp_["pos"][0]) * u_[0] + (c[1] - swp_["pos"][1]) * u_[1] >= 0 else -1
+                    c = (swp_["pos"][0] + sg_ * reach * u_[0], swp_["pos"][1] + sg_ * reach * u_[1]); th = (swp_["rot"] + (0 if sg_ > 0 else 180)) % 360
                 if D[on]["kind"] == "pole_switch": WAYPT[f"{on}.arm"] = c
                 ins("SGL_SYM_ARR_DC", c, th, lay=tl)
                 tie_text((c[0] + 8, c[1] - 8))
@@ -596,6 +685,30 @@ def main():
                 ins("SGL_SYM_ARR_DC", c, snap90(th), lay=tl)
                 tie_text((c[0] + 6, c[1] - 8))
             elif not conns: issues.append(f"{d['id']} ({lab}): tie arrow on nothing")
+        elif kd == "pole_switch" and str(lab or "").startswith("RSR"):
+            # a recloser, as Ash drew RSR 6430: SGL_RSR_RAR r0, open in service; the line lands on its right terminal
+            # (14.4, -3.8), the tie leaves its left one (Position1, -12.27, -3.78), its pole number above, notes below
+            num = lab.replace("RSR", "").strip(); ip = (c[0] - 19.8, c[1] + 3.8)   # the line comes down just past its right edge
+            # the block (48 ft tall) slides down its line until no other cable crosses it, 2.5 ft clear (Ash keeps the
+            # row line 30 ft over RSR 6430's terminal; here the map's box sits 11 ft under it)
+            s7 = TPL["7340"]; ex7 = s7["extents"]; px7 = s7["position"]
+            rx0, rx1, ry0, ry1 = ex7["min"]["x"] - px7["x"] - 2.5, ex7["max"]["x"] - px7["x"] + 2.5, ex7["min"]["y"] - px7["y"] - 2.5, ex7["max"]["y"] - px7["y"] + 2.5
+            own_ = {eid for eid, k, tn in conns}
+            segs7 = [(p_, q_) for eid_, g_ in geo.items() if eid_ not in own_ for p_, q_ in zip(g_, g_[1:])]
+            for _ in range(80):
+                box7 = (ip[0] + rx0, ip[1] + ry0, ip[0] + rx1, ip[1] + ry1)
+                if not any(poly_hits_box([p_, q_], box7) for p_, q_ in segs7): break
+                ip = (ip[0], ip[1] - 1.0)
+            ph_, gr_ = ((d.get("rsr_amps") or "").split("/") + ["", ""])[:2]
+            at_ = {"RSR_VAL": num, "CALLOUT_RSR_VAL": num, "RAR_VAL": num, "CALLOUT_RAR_VAL": num}
+            if ph_: at_["PHASE_VAL"] = ph_
+            if gr_: at_["GRND_VAL"] = gr_
+            ins("SGL_RSR_RAR", ip, 0, dyn={"Visibility1": "RSR_OPEN CONFIG. IN SERVICE", "Position1 X": -12.2737, "Position1 Y": -3.7778}, attrs=at_)
+            WAYPT[f"{d['id']}.tie"] = (ip[0] - 12.2737, ip[1] - 3.7778)
+            for eid, k, tn in conns:
+                setp(eid, k, (ip[0] + 14.4, ip[1] - 3.8), "h"); RSR_L.append((eid, k, (ip[0] + 14.4, ip[1] - 3.8)))   # in level to its terminal (Ash)
+            if d.get("pole"): text(d["pole"], (ip[0] + 0.8, ip[1] + 24.9))
+            for i_, n_ in enumerate(d.get("notes") or []): text(n_, (ip[0] - 11.9 + CW * len(n_) / 2, ip[1] - 30.0 - 5.7 * i_))
         elif kd in ("pole_switch", "blf"):
             name = "SGL_BLF" if kd == "blf" else "SGL_SW_CL_POLE" if d.get("state") == "closed" else "SGL_SW_PO_OPEN"
             half = INLINE_HALF[name]
@@ -619,11 +732,17 @@ def main():
                 num = (lab or "").replace("PS", "").replace("PD", "").strip()
                 mc = W(d["circle"]); nv = (-math.sin(math.radians(th)), math.cos(math.radians(th)))
                 sd = 1 if (mc[0] - c[0]) * nv[0] + (mc[1] - c[1]) * nv[1] >= 0 else -1
+                if (lab or "").startswith("RCS"):              # an RCS circle with its N / LD boxes, 25.7 ft off the line,
+                    num = lab.replace("RCS", "").strip()        # the pole number between it and the switch (Ash RCS 5861)
+                    ins("SGL_PO_NA_SW", (c[0] + nv[0] * sd * 25.7, c[1] + nv[1] * sd * 25.7), 0,
+                        attrs={"RCS_Number": num, "OPERATING_mode": d.get("rcs_mode") or "N", "Load_Drop_Value": "LD"})
+                    if d.get("pole"): text(d["pole"], (c[0] + nv[0] * sd * 8.5, c[1] + nv[1] * sd * 8.5))
+                    continue
                 ins("SGL_PO_SW", (c[0] + nv[0] * sd * 13.0, c[1] + nv[1] * sd * 13.0), dyn={"Visibility1": vis, **POLE_NO_POS(d)}, attrs={"DEVICE_NUMBER": num, "POLE_NUMBER": d.get("pole") or ""})
                 if d.get("label2"):                            # the note under the circle (LOAD BREAK, Ash PS 6367)
                     pc_ = (c[0] + nv[0] * sd * 13.0, c[1] + nv[1] * sd * 13.0); text(d["label2"], (pc_[0], pc_[1] - 15.5))
             elif kd == "blf":                                  # one stack (block_conventions V5092568 / BF07957)
-                stack = [BLF_POLE_OF.get(d["id"])] + [lab, d.get("amps")]
+                stack = [BLF_POLE_OF.get(d["id"]) or d.get("structure")] + [lab, d.get("amps")]
                 for dy_, s_ in zip((5.7, 10.6, 15.1), stack):
                     if s_: text(s_, (c[0] - 6.8 + CW * len(s_) / 2, c[1] - dy_ - H / 2))
             elif lab: text(lab, (c[0] + 14, c[1] - 14))
@@ -641,6 +760,7 @@ def main():
             # nor one the map prints once and the pothead right beside it carries (Royer FI00417 / 4008195E; Ash leaves it
             # empty there, and fills FI07798's, whose pothead is 57 ft away)
             if stn and pol["kind"] == "pothead" and math.dist(W(pol["pos"]), tip) <= 40: stn = ""
+            stn = d.get("structure") or stn or ""          # the pole number printed over the FI wins (Berlin RFI01347: 1204066E)
             ins("SGL_OH_FI", tip, mirror=mir, attrs={"FI_NUMBER": lab or "", "CURRENT_RATING": d.get("amps") or "", "STRUCTURE_NUMBER": stn})
             PLACE[-1]["leader"] = bool(d.get("leader") and onp and math.dist(tip, onp) > 0.5)
             if PLACE[-1]["leader"]:                            # a pennant without a leader belongs to its PS circle (QC4 8)
@@ -671,6 +791,15 @@ def main():
                     # at the dot's edge, turned AWAY from the dot: the chevrons then lie on the cable pointing at it (Kevin
                     # 2026-12-17, P5742958; Ash r180 there). Turned toward it they sat inside the dot and got shoved 6 ft off.
                     q_ = TP[eid_k][0]; ins("SGL_LBE", q_, ang(W(host["pos"]), q_)); continue
+            if host.get("kind") == "box":                    # chevrons into a box: at its wall on that cable, turned away
+                bpl_ = next((x for x in PLACE if x["dev"] == host["id"] and x["block"] == "SGL_BOX"), None)   # (Ash X5600261)
+                ek_ = [(eid, k) for eid, k, tn in at.get(host["id"], [])]
+                if bpl_ and ek_:
+                    eid, k = min(ek_, key=lambda x_: min(math.dist(c, q) for q in geo[x_[0]]))
+                    fp_ = footprint(bpl_); bc_ = ((fp_[0] + fp_[2]) / 2, (fp_[1] + fp_[3]) / 2)
+                    th_ = snap90(away(eid, k)); u_ = (math.cos(math.radians(th_)), math.sin(math.radians(th_)))
+                    hw_ = (fp_[2] - fp_[0]) / 2 if abs(u_[0]) > 0.5 else (fp_[3] - fp_[1]) / 2
+                    ins("SGL_LBE", (bc_[0] + u_[0] * hw_, bc_[1] + u_[1] * hw_), th_); continue
             p = WAYPT.get(on)
             ins("SGL_LBE", p or c, 270 if p else 0)              # on a way / leg: pointing down out of it (Ash J496 r270)
         elif kd == "cust_sub":
@@ -693,6 +822,7 @@ def main():
             # cable runs unbroken from the terminal (Kevin 2026-12-08: GS2898 way 1, squiggle at the foot of the drop)
             cf_ = corner_fuse(d) if kd == "fuse" and on_way else None
             if cf_: on_way = False; rr = snap90((math.degrees(math.atan2(-dv_[1], dv_[0])) % 360) if dv_ else 270, 30)
+            for eid, k, tn in conns: setp(eid, k, p if on_way else c)   # a cable forced onto it ends at its attach point (Roma PT)
             if kd == "fuse":
                 ins("SGL_TRAN_FUSED", p if on_way else c, rr)
                 if on_way:
@@ -821,8 +951,26 @@ def main():
                 # (only where the run carries on past that point: into a square corner the offset simply joins the corner)
                 on_ = len(seq) > 2 and abs((math.degrees(math.atan2(seq[2][1] - nb[1], seq[2][0] - nb[0]) - math.atan2(nb[1] - p[1], nb[0] - p[0])) + 180) % 360 - 180) < 30
                 box_ = D.get((e["a"] if k == 0 else e["b"]).split(".")[0], {}).get("kind") == "box"
-                if box_ and Lm > 3 and lean >= 0.26 and turn_ <= 25 and Lq > 5: slight = True   # squared only at a real terminal
-                else: slight = entry is None and Lq > 30 and Lm > 15 and ((off_ < 6 and on_ and lean > math.sin(math.radians(1.0)) and lean < 0.26) or (turn_ <= 8 and lean >= 0.26))
+                # (10 degrees on a long diagonal: Putter A1 C16 slants 11 degrees for 120 ft into BOX?3 and was squared
+                # into a 23 ft jog; C6's shorter 12 degree piece beside it stays squared, clear of C9's corner)
+                if box_ and Lm > 3 and (lean >= 0.26 or (lean >= 0.17 and Lq >= 100)) and turn_ <= 25 and Lq > 5: slight = True   # squared only at a real terminal
+                else:
+                    # a 1-phase dot takes its conduit at any angle: the map's diagonal into it stays (Putter B2 P5744004)
+                    dot_ = D.get((e["a"] if k == 0 else e["b"]).split(".")[0], {}).get("block") == "SGL_TRAN_BP"
+                    slight = entry is None and Lq > 30 and Lm > 15 and ((off_ < 6 and on_ and lean > math.sin(math.radians(1.0)) and lean < 0.26) or (turn_ <= 8 and lean >= 0.26))
+                    if dot_ and not slight and Lq > 30:            # (the map's heading over 15 ft, its first piece is short)
+                        gm_ = g_map if k == 0 else g_map[::-1]; o2 = next((q for q in gm_ if math.dist(q, gm_[0]) >= 15), None)
+                        if o2:
+                            m2 = (o2[0] - gm_[0][0], o2[1] - gm_[0][1]); L2 = math.hypot(*m2)
+                            t2 = abs((math.degrees(math.atan2(m2[1], m2[0]) - math.atan2(nb[1] - p[1], nb[0] - p[0])) + 180) % 360 - 180)
+                            slight = min(abs(m2[0]), abs(m2[1])) / L2 >= 0.26 and t2 <= 12
+            if not slight and entry is None and "UG" not in e["linetype"] and Lq > 30:
+                # an overhead line the map runs on a diagonal stays diagonal into its pole too (Putter B2: the 1/0 A lines
+                # crossing at 973381E were squared into L steps 20 to 46 ft off the map)
+                o0, o1 = (g_map[0], g_map[1]) if k == 0 else (g_map[-1], g_map[-2])
+                m_ = (o1[0] - o0[0], o1[1] - o0[1]); Lm = math.hypot(*m_)
+                turn_ = abs((math.degrees(math.atan2(m_[1], m_[0]) - math.atan2(nb[1] - p[1], nb[0] - p[0])) + 180) % 360 - 180)
+                if Lm > 15 and min(abs(m_[0]), abs(m_[1])) / Lm >= 0.26 and turn_ <= 8: slight = True
             if abs(nb[0] - p[0]) > 0.3 and abs(nb[1] - p[1]) > 0.3 and math.dist(seq[0], p) > 0.3 and not slight:
                 el = (p[0], nb[1]) if entry == "v" or (entry is None and abs(nb[0] - p[0]) < abs(nb[1] - p[1])) else (nb[0], p[1])
                 if math.dist(el, nb) > 0.3: seq.insert(1, el)
@@ -869,7 +1017,7 @@ def main():
             if "." in jn or not jn.startswith("J"): continue
             src = (P_[ik]["x"], P_[ik]["y"]); dst = (P_[tk]["x"], P_[tk]["y"])
             for c_ in creates:
-                if c_ is creates[ci] or c_.get("type") != "polyline": continue
+                if c_ is creates[ci] or c_.get("type") != "polyline" or len(c_["points"]) < 2: continue   # one emptied before
                 for q in (c_["points"][0], c_["points"][-1]):
                     if math.dist((q["x"], q["y"]), src) < 0.05: q["x"], q["y"] = round(dst[0], 4), round(dst[1], 4)
             creates[ci]["points"] = []; break
@@ -924,6 +1072,114 @@ def main():
                     creates[ci]["points"] = [{"x": round(q[0], 4), "y": round(q[1], 4)} for q in pts_]
                 move_dev(pl["dev"], dx, dy); break
     box_jogs()
+
+    # a short step just past a structure box on a run through it goes inside the box, which grows to hold both levels 2.5 ft clear
+    # (G31; Richman V5565002 / V5524637: the map's line slopes gently through the box to a pothead 4 ft higher, and the
+    # squared run stepped 3 ft outside the 8 x 6 box)
+    END_EQ = {"SGL_TRAN_BP", "SGL_TRAN_DE", "SGL_TRAN_PM", "SGL_TRAN_PM_1PH_DEDF_NFUSED", "SGL_TRAN_PM_SW_FUSED", "SGL_TRAN", "SGL_SUB_CUST_PP"}
+    def box_steps():
+        for pl in [x for x in PLACE if x["block"] == "SGL_BOX" and not x.get("vault") and D.get(x["dev"] or "", {}).get("kind") == "box"]:
+            fp = footprint(pl); c0 = ((fp[0] + fp[2]) / 2, (fp[1] + fp[3]) / 2)
+            for c_ in [c_ for c_ in creates if c_.get("type") == "polyline" and c_.get("layer", "").startswith("CIRCUIT")]:
+                P_ = [(q["x"], q["y"]) for q in c_["points"]]
+                if any(q.get("bulge") for q in c_["points"]): continue
+                ic = next((j for j, q in enumerate(P_) if math.dist(q, c0) < 0.6), None)
+                if ic is None: continue
+                for dirn in (1, -1):
+                    k = ic + dirn
+                    if not (0 <= k < len(P_) and 0 <= k + dirn < len(P_)): continue
+                    if k + dirn in (0, len(P_) - 1): continue      # the step's far point is a cable end (a terminal): never moves (Raybestos pothead tip)
+                    a_, s_ = P_[k], P_[k + dirn]                        # a_: end of the level piece; a_ -> s_: the step
+                    for ax in (0, 1):                                  # ax: the run's axis (0 = level, 1 = upright)
+                        o = 1 - ax
+                        if abs(a_[o] - c0[o]) > 0.3 or abs(s_[ax] - a_[ax]) > 0.2: continue
+                        # only where the run carries on square past the step: a step onto a sloped piece stays outside
+                        # (Putter B1 V5202157: the run slopes 5 ft over 67 ft on to S5202156)
+                        n_ = P_[k + 2 * dirn] if 0 <= k + 2 * dirn < len(P_) else None
+                        if n_ is not None and abs(n_[o] - s_[o]) > 0.2: continue
+                        # a conduit on to end equipment stays as drawn: the pad / dot moves with its straight conduit
+                        # instead (Kevin 2026-12-17, P5742958 beyond X5742957)
+                        far_ = P_[-1] if dirn > 0 else P_[0]
+                        if any(x_["block"] in END_EQ and math.dist(x_["pos"], far_) < 30 for x_ in PLACE): continue
+                        st = abs(s_[o] - a_[o]); edge = (fp[2] - fp[0]) / 2 if ax == 0 else (fp[3] - fp[1]) / 2
+                        past = abs(a_[ax] - c0[ax]) - edge
+                        if not (0.5 <= st <= 8.0 and 0 < past <= 12.0): continue
+                        lo_, hi_ = sorted((a_[o], s_[o]))
+                        olo, ohi = (fp[1], fp[3]) if o == 1 else (fp[0], fp[2])     # the box across the run
+                        nlo, nhi = min(olo, lo_ - 2.5), max(ohi, hi_ + 2.5)     # 2.5 ft clear of the walls (G3)
+                        P2 = [list(q) for q in P_]
+                        P2[k][ax] = c0[ax]; P2[k + dirn][ax] = c0[ax]
+                        P2 = [tuple(q) for q in P2]; P3 = [P2[0]] + [q for p_, q in zip(P2, P2[1:]) if math.dist(p_, q) > 0.05]
+                        c_["points"] = [{"x": round(x, 4), "y": round(y, 4)} for x, y in P3]
+                        key = "Distance1" if o == 1 else "Distance2"; pl["dyn"][key] = round(nhi - nlo, 3)
+                        e_ = next((e for e in edits if e["ref"].startswith(f"b{pl['cid']}:")), None)
+                        if e_ is not None: e_.setdefault("dynamicProperties", {})[key] = pl["dyn"][key]
+                        move_dev_block(pl, *((0.0, nlo - olo) if o == 1 else (nlo - olo, 0.0)))
+                        warnings.append(f"{pl['dev']}: the step past it moved inside; box {key} {pl['dyn'][key]} ft")
+                        break
+    box_steps()
+
+    # a cable that turns just past a small box, on a leg from its centre, turns inside it: the box grows on that side to
+    # hold the corner 2.5 ft clear (G31; Complex BOX?2: the green cable turns 8 ft off centre inside the map's 19 ft box)
+    GROWN = []
+    def box_turns():
+        for pl in [x for x in PLACE if x["block"] == "SGL_BOX" and not x.get("vault") and D.get(x["dev"] or "", {}).get("kind") == "box"
+                   and not D.get(x["dev"], {}).get("pairs")]:
+            fp = list(footprint(pl)); c0 = ((fp[0] + fp[2]) / 2, (fp[1] + fp[3]) / 2); grew = False
+            dd_ = D[pl["dev"]]; mc_ = W(dd_["pos"]); mh_ = (dd_.get("w", 0) * S / 2, dd_.get("h", 0) * S / 2)   # the map's box
+            big_ = min(mh_) * 2 >= 16                          # a box the map draws vault-size (Complex BOX?2 19 ft; Ash V5476300 14 ft stays 8 x 6)
+            for c_ in [c_ for c_ in creates if c_.get("type") == "polyline" and c_.get("layer", "").startswith("CIRCUIT")]:
+                P_ = [(q["x"], q["y"]) for q in c_["points"]]
+                for j in range(len(P_)):
+                    if math.dist(P_[j], c0) > 0.6: continue
+                    for k in (j - 1, j + 1):
+                        if not (0 < k < len(P_) - 1): continue
+                        q = P_[k]                              # a corner (not a cable end) one piece from the centre
+                        ax = 0 if abs(q[1] - c0[1]) < 0.2 else 1 if abs(q[0] - c0[0]) < 0.2 else None
+                        if ax is None: continue
+                        lo_, hi_ = (fp[0], fp[2]) if ax == 0 else (fp[1], fp[3])
+                        if lo_ <= q[ax] <= hi_ or min(abs(q[ax] - lo_), abs(q[ax] - hi_)) > 12: continue
+                        # only what G31 asks for: a corner level with the map box's centre, inside its half-width
+                        if ax == 0 and (not big_ or abs(q[1] - mc_[1]) > 1.0 or abs(q[0] - mc_[0]) > mh_[0]): continue
+                        # a turn straight under / over the centre, inside the map's box: the box grows upright to hold it
+                        # (Roma X5557942: the cable west leaves 3.6 ft under the centre of an 11 ft map box)
+                        if ax == 1 and (big_ or abs(q[1] - mc_[1]) > mh_[1] or abs(q[0] - mc_[0]) > 1.0): continue   # small boxes only (Complex BOX?2 sits over BS4066)
+                        if q[ax] > hi_: hi_ = q[ax] + 2.5
+                        else: lo_ = q[ax] - 2.5
+                        if ax == 0: fp[0], fp[2] = lo_, hi_
+                        else: fp[1], fp[3] = lo_, hi_
+                        grew = True
+            if grew:
+                old_ll = footprint(pl)[:2]; GROWN.append((pl, dict(pl["dyn"]), tuple(old_ll)))
+                pl["dyn"]["Distance2"] = round(fp[2] - fp[0], 3); pl["dyn"]["Distance1"] = round(fp[3] - fp[1], 3)
+                e_ = next((e for e in edits if e["ref"].startswith(f"b{pl['cid']}:")), None)
+                if e_ is not None: e_.setdefault("dynamicProperties", {}).update({"Distance1": pl["dyn"]["Distance1"], "Distance2": pl["dyn"]["Distance2"]})
+                move_dev_block(pl, fp[0] - old_ll[0], fp[1] - old_ll[1])
+                warnings.append(f"{pl['dev']}: grew to {pl['dyn']['Distance2']} x {pl['dyn']['Distance1']} ft to hold a turn inside it")
+    box_turns()
+
+    # a way cable out of a switch in a vault the neighbour drew turns 3 ft below that vault's floor, as it does under our
+    # own vaults (Richman GS4613 way 2 in the Ash sheet's V5476302 turned 0.6 ft under the floor and ran along it; Ash
+    # drops it well clear and runs it across and up to the Walnut junction)
+    def owned_vault_drops():
+        for d in [d for d in D.values() if d["kind"] == "gear_switch" and d["id"] in OWNED and d.get("vault")]:
+            vb = next((OWNED[x["id"]] for x in D.values() if x["kind"] == "box" and x.get("label") == d["vault"] and x["id"] in OWNED), None)
+            if not vb: continue
+            floor = footprint(vb)[1]
+            ways = [q for k_, q in WAYPT.items() if k_.split(".")[0] == d["id"]]
+            for c_ in [c_ for c_ in creates if c_.get("type") == "polyline" and c_.get("layer", "").startswith("CIRCUIT")]:
+                pts = c_["points"]
+                for rev in (False, True):
+                    seq = pts[::-1] if rev else pts
+                    if len(seq) < 4 or not any(math.dist((seq[0]["x"], seq[0]["y"]), w_) < 0.3 for w_ in ways): continue
+                    p0, p1, p2, p3 = seq[0], seq[1], seq[2], seq[3]
+                    if abs(p1["x"] - p0["x"]) > 0.1 or p1["y"] >= p0["y"] or abs(p2["y"] - p1["y"]) > 0.1: continue   # down, then across
+                    if abs(p3["x"] - p2["x"]) > 0.1 or p3["y"] <= p2["y"]: continue                                    # then up again
+                    if any(seq[k].get("bulge") for k in (0, 1, 2)): continue
+                    if p1["y"] <= floor - 3.0: continue
+                    ny = round(floor - 3.0, 4); p1["y"] = ny; p2["y"] = ny
+                    warnings.append(f"{d['id']}: way cable dropped to 3 ft below the neighbour's vault floor")
+    owned_vault_drops()
 
     # ------------------------------------------------ end equipment on its conduit (Kevin 2026-12-08)
     # a transformer / customer sub on one cable is not reached through a jog of 15 ft or less: the equipment moves by
@@ -993,7 +1249,10 @@ def main():
             for at_end in (False, True):
                 pe, pn = (g_[-1], g_[-2]) if at_end else (g_[0], g_[1])
                 L_ = math.dist(pe, pn)
-                if L_ < 0.5: continue
+                # a long leg into a plain junction keeps its corner (Roma C48: 62 ft into J9 was slid and lost it); into a
+                # device's terminal it still slides (Complex: 40 ft into BOX?2)
+                en_ = next((e_[("b" if at_end else "a")] for e_ in E if CIDX.get(e_["id"]) == i), "")
+                if L_ < 0.5 or (L_ > 25 and "." not in str(en_)): continue
                 u_ = ((pn[0] - pe[0]) / L_, (pn[1] - pe[1]) / L_); lies = False
                 for j in cab_all:
                     if j == i: continue
@@ -1011,6 +1270,156 @@ def main():
                     creates[i]["points"] = [{"x": round(x, 4), "y": round(y, 4)} for x, y in clean_run(g2)]
                     moved_any = True; break
         if not moved_any: break
+
+    # ------------------------------------------------ a run on a neighbour's route keeps 7 ft off its cable (rules §5)
+    # Two circuits on one route are drawn 7.0 ft apart (Ash measured). The neighbour is already drawn, so ours moves:
+    # the stretch along the neighbour's cable (3 ft past each end) steps out square; where the stretch reaches one of
+    # our corners that corner moves instead. A cable end on a terminal never moves. A neighbour's cable that falls
+    # between two of our lines: the pair moves together, in order and keeping its spacing, to the side away from where
+    # the neighbour's cable goes on (Kevin 2026-12-18, Richman's two 6.6KV SL CONTROL lines on Euclid: Ash's 2.4KV SL
+    # comes in along Valencia from the east and runs 7 ft east of the pair, as Ash drew it). A single line keeps its own
+    # side; lying exactly on the neighbour, it goes to the side where the rest of our cables are.
+    SEP = 7.0
+    NBP = [[(p_[0], p_[1]) for p_ in nc] for nc in NB_CAB]
+    NBS = [(nc[j][:2], nc[j + 1][:2], pi_) for pi_, nc in enumerate(NB_CAB) for j in range(len(nc) - 1)
+           if not nc[j][2] and math.dist(nc[j][:2], nc[j + 1][:2]) > 1.0]
+    OURS = lambda: [i for i, c_ in enumerate(creates) if c_.get("type") == "polyline" and c_.get("layer", "").startswith("CIRCUIT")]
+    def _pts(i_): return [(q["x"], q["y"]) for q in creates[i_]["points"]], [q.get("bulge") for q in creates[i_]["points"]]
+    def _ours_near(m_, i_skip, R_=40.0):
+        return [q for i2 in OURS() if i2 != i_skip for q in _pts(i2)[0] if math.dist(q, m_) < R_]
+    def _stretch(i_, k_, p_, q_):
+        """the part of our segment k_ alongside the neighbour piece p_-q_ (3 ft past each end): (s0, s1, a, u) or None"""
+        P_, B_ = _pts(i_)
+        if B_[k_]: return None
+        a_, b_ = P_[k_], P_[k_ + 1]; L_ = math.dist(a_, b_)
+        if L_ < 15: return None
+        u_ = ((b_[0] - a_[0]) / L_, (b_[1] - a_[1]) / L_)
+        sp = sorted(((x[0] - a_[0]) * u_[0] + (x[1] - a_[1]) * u_[1]) for x in (p_, q_))
+        s0, s1 = max(0.0, sp[0] - 3.0), min(L_, sp[1] + 3.0)
+        at_nbp = lambda z: any(math.dist(z, q) < 0.5 for q in NB_POLE_PTS + list(OUR_POLES))   # a pole on the shared route moves with it
+        # a shared route, not a short stretch by a crossing (Royer's 35 / 83 ft beside Ash's corners near (830, 26000) were
+        # triaged as they are, 2026-12-17); a route broken at poles the neighbour drew counts whole (linking: Hunt beside
+        # Richman on 85574E - 4403252E)
+        if s1 - s0 < 100 and not (s1 - s0 >= 15 and (at_nbp(a_) or at_nbp(b_)) and SHARED.get(pi_cur[0], 0) >= 100): return None
+        if (k_ == 0 and s0 < 10 and not at_nbp(a_)) or (k_ + 1 == len(P_) - 1 and s1 > L_ - 10 and not at_nbp(b_)): return None     # near a terminal end
+        return s0, s1, a_, u_, L_
+    def _shift(i_, k_, st_, disp):
+        """move the stretch st_ of segment k_ by the vector disp, stepping out square at its ends"""
+        P_, B_ = _pts(i_); s0, s1, a_, u_, L_ = st_; b_ = P_[k_ + 1]
+        head, tail = s0 < 3.0, s1 > L_ - 3.0
+        nbp_ = lambda z: any(math.dist(z, q) < 0.5 for q in NB_POLE_PTS + list(OUR_POLES))
+        if (head and k_ == 0 and not nbp_(a_)) or (tail and k_ + 1 == len(P_) - 1 and not nbp_(b_)): return False   # a terminal end stays put
+                                                                                     # (not at a pole the neighbour drew)
+        sh = lambda pt: (pt[0] + disp[0], pt[1] + disp[1]); at = lambda s__: (a_[0] + u_[0] * s__, a_[1] + u_[1] * s__)
+        mid = [sh(a_) if head else sh(at(s0)), sh(b_) if tail else sh(at(s1))]
+        new = P_[:k_] + ([] if head else [a_, at(s0)]) + mid + ([] if tail else [at(s1), b_]) + P_[k_ + 2:]
+        m_n = len(new) - len(P_[:k_]) - len(P_[k_ + 2:])
+        nb = B_[:k_] + [None] * (m_n - 1) + [B_[k_ + 1]] + B_[k_ + 2:]   # the point replacing b_ keeps its bulge
+        creates[i_]["points"] = [dict({"x": round(x, 4), "y": round(y, 4)}, **({"bulge": bb} if bb else {})) for (x, y), bb in zip(new, nb)]
+        # one of our poles at a moved end goes with the line, once, and every other cable of ours ending there follows it
+        for z_, moved_ in ((a_, head), (b_, tail)):
+            q_ = next((q for q in OUR_POLES if math.dist(q, z_) < 0.5), None)
+            if not moved_ or q_ is None or q_ in POLE_MOVED: continue
+            POLE_MOVED[q_] = disp; move_dev_block(OUR_POLES[q_], *disp)
+            for i2 in OURS():
+                if i2 == i_: continue
+                pts2 = creates[i2]["points"]
+                for qq in (pts2[0], pts2[-1]):
+                    if math.dist((qq["x"], qq["y"]), q_) < 0.5: qq["x"], qq["y"] = round(qq["x"] + disp[0], 4), round(qq["y"] + disp[1], 4)
+        warnings.append(f"{creates[i_].get('linetype')} run moved {math.hypot(*disp):.1f} ft off the neighbour's cable along it ({s1 - s0:.0f} ft)")
+        return True
+    OUR_POLES = {tuple(x["pos"]): x for x in PLACE if x["block"] == "SGL_PO_WD_JO_IN" and D.get(x["dev"] or "", {}).get("kind") == "pole"} if NB_CAB else {}
+    POLE_MOVED = {}
+    SHARED, pi_cur = collections.Counter(), [None]       # ft of our cables lying along each neighbour cable (within SEP)
+    for i in OURS():
+        P_, B_ = _pts(i)
+        for k in range(len(P_) - 1):
+            a_, b_ = P_[k], P_[k + 1]; L0 = math.dist(a_, b_)
+            if B_[k] or L0 < 1: continue
+            for p_, q_, pi_ in NBS:
+                M_ = math.dist(p_, q_); w_ = ((q_[0] - p_[0]) / M_, (q_[1] - p_[1]) / M_); Nn = (-w_[1], w_[0])
+                if abs(((b_[0] - a_[0]) * w_[0] + (b_[1] - a_[1]) * w_[1]) / L0) < 0.995: continue
+                if max(abs((z[0] - p_[0]) * Nn[0] + (z[1] - p_[1]) * Nn[1]) for z in (a_, b_)) >= SEP - 0.5: continue
+                sp = sorted(((z[0] - p_[0]) * w_[0] + (z[1] - p_[1]) * w_[1]) for z in (a_, b_))
+                SHARED[pi_] += max(0.0, min(sp[1], M_) - max(sp[0], 0.0))
+    for _ in range(12) if NBS else []:
+        moved = False
+        for i in OURS():
+            P_, B_ = _pts(i)
+            for k in range(len(P_) - 1):
+                for p_, q_, pi_ in NBS:
+                    M_ = math.dist(p_, q_); w_ = ((q_[0] - p_[0]) / M_, (q_[1] - p_[1]) / M_); Nn = (-w_[1], w_[0])
+                    a_, b_ = P_[k], P_[k + 1]; L0 = math.dist(a_, b_)
+                    if L0 < 15 or abs(((b_[0] - a_[0]) * w_[0] + (b_[1] - a_[1]) * w_[1]) / L0) < 0.995: continue
+                    pi_cur[0] = pi_; st = _stretch(i, k, p_, q_)
+                    if not st: continue
+                    off = lambda pt: (pt[0] - p_[0]) * Nn[0] + (pt[1] - p_[1]) * Nn[1]   # across the neighbour's cable
+                    st_end = lambda s__: (st[2][0] + st[3][0] * st[0 if s__ == 0 else 1], st[2][1] + st[3][1] * st[0 if s__ == 0 else 1])
+                    o0, o1 = off(st_end(0)), off(st_end(1))
+                    if min(abs(o0), abs(o1)) >= SEP - 0.5 or o0 * o1 < -0.25: continue
+                    on = o0 if abs(o0) < abs(o1) else o1
+                    # a partner: another of our lines along the same stretch, on the neighbour's other side
+                    best = None
+                    for j in OURS():
+                        Q_, C_ = _pts(j)
+                        for m in range(len(Q_) - 1):
+                            if (j, m) == (i, k) or C_[m]: continue
+                            c_, d_ = Q_[m], Q_[m + 1]; Lm = math.dist(c_, d_)
+                            if Lm < 15 or abs(((d_[0] - c_[0]) * w_[0] + (d_[1] - c_[1]) * w_[1]) / Lm) < 0.995: continue
+                            om = off(((c_[0] + d_[0]) / 2, (c_[1] + d_[1]) / 2))
+                            if om * on >= 0 or abs(om) >= SEP + 12: continue
+                            sp_ = sorted(((x[0] - p_[0]) * w_[0] + (x[1] - p_[1]) * w_[1]) for x in (c_, d_))
+                            if min(sp_[1], M_) - max(sp_[0], 0.0) < 60: continue
+                            pi_cur[0] = pi_; stm = _stretch(j, m, p_, q_)
+                            if stm and (best is None or abs(om) < abs(best[2])): best = (j, m, om, stm)
+                    if best:
+                        # where the neighbour's cable goes on: 20 ft along its pieces before p_ and after q_
+                        NP_ = NBP[pi_]; ip_ = min(range(len(NP_)), key=lambda z: math.dist(NP_[z], p_)); iq_ = min(range(len(NP_)), key=lambda z: math.dist(NP_[z], q_))
+                        cont = []
+                        for e0_, nx_ in ((ip_, ip_ - 1 if ip_ < iq_ else ip_ + 1), (iq_, iq_ + 1 if iq_ > ip_ else iq_ - 1)):
+                            if 0 <= nx_ < len(NP_):
+                                g0, g1 = NP_[e0_], NP_[nx_]; Lg = math.dist(g0, g1) or 1
+                                cont.append((g0[0] + (g1[0] - g0[0]) * min(1, 20 / Lg), g0[1] + (g1[1] - g0[1]) * min(1, 20 / Lg)))
+                        ms = sum(off(x) for x in cont) / len(cont) if cont else 0.0
+                        if abs(ms) > 1: sg = -1 if ms > 0 else 1
+                        else:
+                            m_ = st_end(0); sides = [off(x) - off(m_) for x in _ours_near(m_, i)]
+                            sg = -1 if sum(1 for v in sides if v < -1) > sum(1 for v in sides if v > 1) else 1
+                        sp = abs(on - best[2])
+                        tgt = lambda o_: sg * SEP if (o_ > 0) != (sg > 0) else sg * (SEP + sp)   # order and spacing kept
+                        j, m, om, stm = best
+                        ext = lambda a__, b__, t_: (min(a__, b__) if t_ > 0 else max(a__, b__))
+                        oj0, oj1 = off((stm[2][0] + stm[3][0] * stm[0], stm[2][1] + stm[3][1] * stm[0])), off((stm[2][0] + stm[3][0] * stm[1], stm[2][1] + stm[3][1] * stm[1]))
+                        dl_i = tgt(on) - ext(o0, o1, tgt(on)); dl_j = tgt(om) - ext(oj0, oj1, tgt(om))
+                        jobs_ = sorted([(i, k, st, dl_i), (j, m, stm, dl_j)], key=lambda x: (x[0], -x[1]))   # later index first on one run
+                        if j == i: jobs_ = sorted(jobs_, key=lambda x: -x[1])
+                        for ii, kk, ss, dd in jobs_: _shift(ii, kk, ss, (Nn[0] * dd, Nn[1] * dd))
+                    else:
+                        if abs(on) > 0.5: sg = 1 if on > 0 else -1
+                        else:
+                            m_ = st_end(0); sides = [off(x) - off(m_) for x in _ours_near(m_, i)]
+                            sg = -1 if sum(1 for v in sides if v < -1) > sum(1 for v in sides if v > 1) else 1
+                        dl = sg * SEP - (min(o0, o1) if sg > 0 else max(o0, o1))
+                        # the side clear of the neighbour's blocks wins (Hunt beside Richman: PD 6397's circle hangs under the line)
+                        def hits_nb(dl_):                      # the neighbour's blocks on that side of its whole cable, 15 ft out
+                            NP_ = NBP[pi_]; sd_ = 1 if dl_ > 0 else -1; n_ = 0
+                            for x_ in NB_PL:
+                                if not x_["block"].startswith(("SGL_PO_SW", "SGL_PH", "SGL_BOX", "SGL_SW_", "SGL_TRAN", "SGL_PMH")): continue
+                                fp_ = footprint(x_); cx_ = ((fp_[0] + fp_[2]) / 2, (fp_[1] + fp_[3]) / 2)
+                                for g0, g1 in zip(NP_, NP_[1:]):
+                                    Lg = math.dist(g0, g1)
+                                    if Lg < 1: continue
+                                    ug = ((g1[0] - g0[0]) / Lg, (g1[1] - g0[1]) / Lg); t_ = (cx_[0] - g0[0]) * ug[0] + (cx_[1] - g0[1]) * ug[1]
+                                    o_ = (cx_[0] - g0[0]) * Nn[0] + (cx_[1] - g0[1]) * Nn[1]
+                                    if -3 <= t_ <= Lg + 3 and 1.0 < o_ * sd_ < 15: n_ += 1; break
+                            return n_
+                        dl2 = -sg * SEP - (min(o0, o1) if -sg > 0 else max(o0, o1))
+                        if hits_nb(dl) > hits_nb(dl2): dl = dl2
+                        if not _shift(i, k, st, (Nn[0] * dl, Nn[1] * dl)): continue
+                    moved = True; break
+                if moved: break
+            if moved: break
+        if not moved: break
 
     # ------------------------------------------------ bends: the map's rounded UG corners drawn as arcs
     for eid, bl in BENDS.items():
@@ -1046,6 +1455,30 @@ def main():
         if not best: issues.append(f"{pl['dev']}: fuse with no drawn cable within 8 ft"); continue
         q = best[2]; dx, dy = q[0] - z[0], q[1] - z[1]
         pl["pos"] = [round(q[0], 3), round(q[1], 3)]; copies[pl["cid"]]["dx"] = round(copies[pl["cid"]]["dx"] + dx, 4); copies[pl["cid"]]["dy"] = round(copies[pl["cid"]]["dy"] + dy, 4)
+        # the fuse never lies along a cable leaving the point it hangs from: point it the square way that clears every
+        # leg there, the map's own side first (Complex FUSE2 hangs below a corner whose legs run up and right)
+        legs_ = []
+        for c_ in creates:
+            if c_.get("type") != "polyline" or not c_.get("layer", "").startswith("CIRCUIT"): continue
+            P2 = [(p_["x"], p_["y"]) for p_ in c_["points"]]
+            for k2, w2 in enumerate(P2):
+                if math.dist(w2, q) < 0.3:
+                    for k3 in (k2 - 1, k2 + 1):
+                        if 0 <= k3 < len(P2) and math.dist(P2[k3], q) > 0.3: legs_.append(math.degrees(math.atan2(P2[k3][1] - q[1], P2[k3][0] - q[0])))
+            for a_, b_ in zip(P2, P2[1:]):                      # passing straight through q
+                if min(math.dist(a_, q), math.dist(b_, q)) > 0.3 and abs((b_[0] - a_[0]) * (q[1] - a_[1]) - (b_[1] - a_[1]) * (q[0] - a_[0])) / (math.dist(a_, b_) or 1) < 0.3 \
+                   and min(a_[0], b_[0]) - 0.3 <= q[0] <= max(a_[0], b_[0]) + 0.3 and min(a_[1], b_[1]) - 0.3 <= q[1] <= max(a_[1], b_[1]) + 0.3:
+                    legs_ += [math.degrees(math.atan2(b_[1] - a_[1], b_[0] - a_[0])), math.degrees(math.atan2(a_[1] - b_[1], a_[0] - b_[0]))]
+        ang_ = lambda u, v: abs((u - v + 180) % 360 - 180)
+        r0 = pl.get("rot") or 0.0
+        if legs_ and min(ang_(r0, l_) for l_ in legs_) < 30:
+            side_ = math.degrees(math.atan2(z[1] - q[1], z[0] - q[0])) if math.dist(z, q) > 0.3 else r0   # where the map has it
+            opts = sorted([r_ for r_ in (0.0, 90.0, 180.0, 270.0) if min(ang_(r_, l_) for l_ in legs_) >= 45], key=lambda r_: ang_(r_, side_))
+            if opts:
+                pl["rot"] = opts[0]
+                e_ = next((e for e in edits if e["ref"].startswith(f"b{pl['cid']}:")), None)
+                if e_ is None: e_ = {"ref": f"b{pl['cid']}:{pl['template']}"}; edits.append(e_)
+                e_["rotationDeg"] = round(opts[0] % 360, 4)
         for t in texts:
             if t["dev"] == pl["dev"]: t["pos"] = (t["pos"][0] + dx, t["pos"][1] + dy)
 
@@ -1206,6 +1639,61 @@ def main():
                     if abs(tc[ax] - a_[ax]) < 6 and lo < tc[oth] < hi: t["pos"] = (t["pos"][0] + (sh if ax == "x" else 0), t["pos"][1] + (sh if ax == "y" else 0))
                 a_[ax] = round(a_[ax] + sh, 4); b_[ax] = round(b_[ax] + sh, 4)
 
+    # a cable into a recloser comes straight down past its right edge and in level to its terminal (Ash RSR 6430): an L
+    # from its other end, never the map's diagonal through the block
+    for eid, k, T_ in RSR_L:
+        ci = CIDX.get(eid)
+        if ci is None: continue
+        P_ = creates[ci]["points"]
+        if any(q.get("bulge") for q in P_): continue
+        far = P_[-1] if k == 0 else P_[0]; F_ = (far["x"], far["y"])
+        L_ = [F_, (F_[0], T_[1]), T_] if abs(F_[0] - T_[0]) > 0.3 else [F_, T_]
+        L_ = L_ if k == -1 else L_[::-1]
+        creates[ci]["points"] = [{"x": round(x, 4), "y": round(y, 4)} for x, y in L_]
+
+    # ------------------------------------------------ a label's span: stretch a run that leaves the sheet (rules §7)
+    # A label needs its longest label x 2.412 ft + 6 ft of straight line. Where the run is too short and one end leaves the
+    # sheet, that end piece reaches further out: nothing hangs on a sheet edge (Roma C11 '1000 CLP' off the bottom edge)
+    for e in E:
+        labs_ = [l["text"] for l in e.get("labels", [])]
+        ci = CIDX.get(e["id"])
+        if not labs_ or ci is None: continue
+        need = max(len(t) for t in labs_) * CW + 6.0
+        P_ = creates[ci]["points"]
+        if len(P_) < 2 or any(q.get("bulge") for q in P_): continue
+        if max(math.dist((a_["x"], a_["y"]), (b_["x"], b_["y"])) for a_, b_ in zip(P_, P_[1:])) >= need: continue
+        # a pole switch at one end slides along its line, away from the span, when its other side has room (Putter B2
+        # PS 0181: its arm left '4/0 A' 0.8 ft short; the line beyond runs on to the tie arrow)
+        short_ = need - max(math.dist((a_["x"], a_["y"]), (b_["x"], b_["y"])) for a_, b_ in zip(P_, P_[1:]))
+        slid_ = False
+        for key, ix, nx in (("a", 0, 1), ("b", -1, -2)):
+            sw_ = str(e[key]).split(".")[0]
+            if short_ > 3.0 or D.get(sw_, {}).get("kind") != "pole_switch": continue
+            pe, pn = (P_[ix]["x"], P_[ix]["y"]), (P_[nx]["x"], P_[nx]["y"]); L_ = math.dist(pe, pn)
+            if L_ < 0.5: continue
+            u_ = ((pe[0] - pn[0]) / L_, (pe[1] - pn[1]) / L_); dlt = short_ + 0.5; mv = (u_[0] * dlt, u_[1] * dlt)
+            oth = [(f["id"], k2) for f in E for k2, n2 in ((0, f["a"]), (-1, f["b"])) if f["id"] != e["id"] and str(n2).split(".")[0] == sw_ and CIDX.get(f["id"]) is not None]
+            ok_ = True
+            for fid, k2 in oth:                          # the other side's first piece keeps 3 ft and has no label of its own
+                Q_ = creates[CIDX[fid]]["points"]; q0, q1 = (Q_[0], Q_[1]) if k2 == 0 else (Q_[-1], Q_[-2])
+                if math.dist((q0["x"], q0["y"]), (q1["x"], q1["y"])) < dlt + 3 or next((f for f in E if f["id"] == fid), {}).get("labels"): ok_ = False
+            if not ok_ or any(q.get("bulge") for q in P_): continue
+            hung_ = {x_["id"] for x_ in D.values() if (x_.get("on") or "").split(".")[0] == sw_}   # its tie arrow moves too
+            for pl_ in [x for x in PLACE if x["dev"] == sw_ or x["dev"] in hung_]: move_dev_block(pl_, *mv)
+            for wk_ in [k_ for k_ in WAYPT if k_.split(".")[0] == sw_]: WAYPT[wk_] = (WAYPT[wk_][0] + mv[0], WAYPT[wk_][1] + mv[1])
+            P_[ix]["x"], P_[ix]["y"] = round(pe[0] + mv[0], 4), round(pe[1] + mv[1], 4)
+            for fid, k2 in oth:
+                Q_ = creates[CIDX[fid]]["points"]; q0 = Q_[0] if k2 == 0 else Q_[-1]; q0["x"], q0["y"] = round(q0["x"] + mv[0], 4), round(q0["y"] + mv[1], 4)
+            warnings.append(f"{sw_}: slid {dlt:.1f} ft along its line to give '{max(labs_, key=len)}' its span"); slid_ = True; break
+        if slid_: continue
+        for key, ix, nx in (("a", 0, 1), ("b", -1, -2)):
+            if not str(e[key]).startswith("E"): continue
+            pe, pn = (P_[ix]["x"], P_[ix]["y"]), (P_[nx]["x"], P_[nx]["y"]); L_ = math.dist(pe, pn)
+            if L_ < 0.5 or L_ >= need: continue
+            u_ = ((pe[0] - pn[0]) / L_, (pe[1] - pn[1]) / L_)
+            P_[ix]["x"], P_[ix]["y"] = round(pn[0] + u_[0] * (need + 0.5), 4), round(pn[1] + u_[1] * (need + 0.5), 4)
+            warnings.append(f"{e['id']}: stretched {need + 0.5 - L_:.1f} ft out past the sheet edge to hold '{max(labs_, key=len)}'"); break
+
     # ------------------------------------------------ hops: no two cables cross without one (QC4 1)
     # a 5.33 ft semicircle (bulge 1) on one of the two: a horizontal line hops up, a vertical line hops left; the hop
     # goes on the line that has room for it (2.67 ft clear of its own corners), preferring the horizontal one
@@ -1236,6 +1724,14 @@ def main():
                         pts_[j + 1]["x"], pts_[j + 1]["y"] = round(x[0] - u_[0] * HALF, 4), round(x[1] - u_[1] * HALF, 4); hit = "widened"; break
                     if j >= 1 and pts_[j - 1].get("bulge") and math.dist(x, p) < HALF + 0.3:
                         pts_[j]["x"], pts_[j]["y"] = round(x[0] + u_[0] * HALF, 4), round(x[1] + u_[1] * HALF, 4); hit = "widened"; break
+                    # a corner too close to the stem for a hop: the leg through that corner slides clear, parallel to
+                    # itself, when its far end is a corner too (Putter A1: C6 stepped 1.2 ft beside GS5700's TIE1 stem)
+                    near_ = j if math.dist(x, p) < math.dist(x, q) else j + 1; sg_ = -1 if near_ == j else 1
+                    far_ = near_ - 1 if near_ == j else near_ + 1
+                    if 0 < near_ < len(pts_) - 1 and 0 < far_ < len(pts_) - 1 and not any(pts_[t].get("bulge") for t in (near_ - 1, near_, far_)):
+                        d_ = HALF + 0.6 - math.dist(x, (pts_[near_]["x"], pts_[near_]["y"]))
+                        for t in (near_, far_): pts_[t]["x"], pts_[t]["y"] = round(pts_[t]["x"] + sg_ * u_[0] * d_, 4), round(pts_[t]["y"] + sg_ * u_[1] * d_, 4)
+                        hit = "widened"; break
                 if hit: break
             if hit: break
         if hit == "widened": continue
@@ -1353,6 +1849,23 @@ def main():
         if not done_: break
     for pl, obj in _cobj: pl["create"] = next(i for i, c_ in enumerate(creates) if c_ is obj)   # indices after the joins
 
+    # a box grown for a turn that a later pass took away goes back to its size (Putter B2 X5639870: its three cables
+    # end at its old centre, nothing turns inside the 8.8 ft box)
+    for pl, dyn0, ll0 in GROWN:
+        fp = footprint(pl); turn_ = False
+        for c_ in [c_ for c_ in creates if c_.get("type") == "polyline" and c_.get("layer", "").startswith("CIRCUIT")]:
+            P_ = [(q["x"], q["y"]) for q in c_["points"]]
+            for a_, b_, d_ in zip(P_, P_[1:], P_[2:]):
+                if not (fp[0] < b_[0] < fp[2] and fp[1] < b_[1] < fp[3]): continue
+                u_, v_ = (b_[0] - a_[0], b_[1] - a_[1]), (d_[0] - b_[0], d_[1] - b_[1])
+                if abs(math.degrees(math.atan2(u_[0] * v_[1] - u_[1] * v_[0], u_[0] * v_[0] + u_[1] * v_[1]))) >= 30: turn_ = True
+        if turn_: continue
+        ll_ = footprint(pl)[:2]; pl["dyn"].update(dyn0)
+        e_ = next((e for e in edits if e["ref"].startswith(f"b{pl['cid']}:")), None)
+        if e_ is not None: e_.setdefault("dynamicProperties", {}).update({k_: dyn0[k_] for k_ in ("Distance1", "Distance2") if k_ in dyn0})
+        move_dev_block(pl, ll0[0] - ll_[0], ll0[1] - ll_[1])
+        warnings.append(f"{pl['dev']}: back to {dyn0.get('Distance2')} x {dyn0.get('Distance1')} ft (no turn left inside it)")
+
     # texts -> copies of the template Standard text
     s_ = TPL[TXT_SRC]
     for t in texts:
@@ -1368,7 +1881,9 @@ def main():
     if a.erase:
         q = json.load(open(a.erase)); ents = q.get("entities") or q.get("result", {}).get("entities", [])
         erase = [e["handle"] for e in ents]
-    if RET_H and not a.erase: erase += RET_H              # a redraw (--erase) comes after these are gone already
+    # a redraw (--erase) comes after these are gone already; a staged sheet linked into the main frame (--link) erases its
+    # staged copy and retires the neighbours' arrows to it in the same apply (Kevin 2026-12-18: stage, then link)
+    if RET_H and (not a.erase or a.link): erase += RET_H
     job = {"version": 1, "creates": creates, "copies": copies, "edits": edits, "erase": erase}
     json.dump(job, open(a.out, "w"), indent=1)
     JOINED = sorted(d["id"] for d in D.values() if d["kind"] == "tie" and not any(x["dev"] == d["id"] for x in PLACE))

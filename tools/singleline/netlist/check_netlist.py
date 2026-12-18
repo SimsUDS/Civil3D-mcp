@@ -66,7 +66,7 @@ def main():
         if ".way" in n and len(ids) > 1: add("ERROR", "R3 shared way", n, f"{n} carries {len(ids)} cables: {', '.join(ids)}")
     # R4 equipment that should be connected is connected
     for d in D.values():
-        if d["kind"] in POWERED_KINDS and deg[d["id"]] == 0:
+        if d["kind"] in POWERED_KINDS and deg[d["id"]] == 0 and not d.get("pass_through"):   # a box cables only pass through (Roma X5303504)
             add("ERROR", "R4 unconnected device", d["id"], f"{d['kind']} {d['id']} has no cable")
     # R5 a pothead joins OH on one side and UG on the other
     for d in D.values():

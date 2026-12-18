@@ -205,6 +205,18 @@ if _cand and sw_labels:
             if d < 60 * K and not (own < 15 * K and own * 2.0 < d): M[i_, j_] = d + (0 if r["c"][1] < bc[1] + boxes[k]["h"] / 2 else 15 * K)   # beside the box (GS4800) is not below it
     for i_, j_ in zip(*_lsa(M)):
         if M[i_, j_] < 1e6: _name_of[_cand[i_]] = sw_labels[j_]
+# a switch with no GS number under a red boxed RCS note ("V5093275 / RCS1244 / POS 5", Roma): named by its RCS, the red
+# V# of the note is its vault (block_conventions: SGL_RMT_SW note above the switch)
+_red_rcs = [r for r in TX if r.get("fill") == [1.0, 0.0, 0.0] and re.fullmatch(r"RCS\s?\d{4}", r["text"].strip())]
+for k in _cand:
+    if k in _name_of: continue
+    b = boxes[k]
+    rc = min((r for r in _red_rcs if 0 < b["c"][1] - r["c"][1] < 30 * K and abs(r["c"][0] - b["c"][0]) < 20 * K),
+             key=lambda r: math.dist(r["c"], b["c"]), default=None)
+    if rc is None: continue
+    vr = next((r["text"] for r in TX if r.get("fill") == [1.0, 0.0, 0.0] and re.fullmatch(r"V\d{7}", r["text"].strip())
+               and abs(r["c"][0] - rc["c"][0]) < 8 * K and 0 < rc["c"][1] - r["c"][1] < 6 * K), None)
+    _name_of[k] = dict(rc, text=rc["text"].replace(" ", ""), vault_red=vr)
 for k in _cand:
     if k not in _name_of and not boxes[k]["wide"]: boxes[k]["pad"] = True; boxes[k]["unnamed_ways"] = True   # a pad or 1P pad, not a switch
 # a GS / OS / BS name that was read always makes a switch (reviewer: GS4588 read but no switch): the nearest box below
@@ -266,7 +278,7 @@ for k, b in enumerate(boxes):
     vlab = None
     if lab:   # a V# stacked with the switch's label (same label stack) is its vault
         v = [r for r in black_all if re.fullmatch(r"V\d{7}", r["text"]) and abs(r["c"][0] - lab["c"][0]) < 8 * K and 0 < lab["c"][1] - r["c"][1] < 5 * K]
-        vlab = v[0]["text"] if v else None
+        vlab = v[0]["text"] if v else lab.get("vault_red")
     # RAG gear: the map writes R (A G) beside the way numbers; otherwise RAM
     rag = any(("R" in r["text"].split() or r["text"] in ("RAG",)) and abs(r["c"][0] - b["c"][0]) < b["w"] / 2 + 8 * K
               and abs(r["c"][1] - b["c"][1]) < b["h"] / 2 + 6 * K for r in black_all)
@@ -309,7 +321,7 @@ def _cap_ways(w_in):
     return out
 _boxed = [boxes[k] for k in _name_of if not _name_of[k]["text"].startswith("J")]
 for r in sw_labels:
-    if not re.fullmatch(r"J\d{3}", r["text"]): continue
+    if not re.fullmatch(r"J\d{3}[A-Z]?", r["text"]): continue      # J303A / J637A (Hunt) carry a letter
     lx, ly = r["c"]
     cand = [c_ for c_, _w in ways if abs(c_[0] - lx) < 20 * K and -4 * K < c_[1] - ly < 12 * K and not any(in_box(c_, b) for b in _boxed)]
     rows = []
@@ -334,7 +346,7 @@ for r in sw_labels:
 # BS switches: a circle on the line (Ash: SGL_SW_3W when the map letters its T / L / R legs, SGL_BURD_SW_FUSED when a
 # fuse curve is drawn inside it; BS0184 / BS3970 / BS6094 / BS4066). Rotation from the T leg or the cable axis
 inv["bs_switches"] = []
-_ps_circ = [c_ for c_, rad in circles_big if any(math.dist(r["c"], c_) < rad and re.match(r"(PD|PS|RSR)", r["text"]) for r in black)]
+_ps_circ = [c_ for c_, rad in circles_big if any(math.dist(r["c"], c_) < rad and re.match(r"(PD|PS|RSR|RCS)", r["text"]) for r in black)]
 _bs_used = set()
 for r in bs_labels:
     cands = [(math.dist(c_, r["c"]), i, c_, rad) for i, (c_, rad) in enumerate(circles_big)
@@ -375,7 +387,7 @@ if inv["switch_failures"]: print("switch names with no switch:", " ".join(inv["s
 for c_, rad in circles_big:
     t_in = [r for r in black if math.dist(r["c"], c_) < rad]
     words = " ".join(r["text"] for r in sorted(t_in, key=lambda r: r["c"][1]))
-    m = re.match(r"(PD|PS)\s*(\d{3,4})", words)
+    m = re.match(r"(PD|PS|RCS|RSR)\s*(\d{3,4})", words)    # RSR 6430: a recloser on its line (Putter B3)          # RCS 5861: a remote-controlled pole switch (Putter A1)
     if not m: continue
     ln = nearest_line(c_, rad + 12 * K)
     # on every sheet the switch is where its X or "| |" is drawn, not on whichever run passes nearest the circle
@@ -507,7 +519,7 @@ for i, dt in enumerate(DOTS):
     if i not in used_dots: inv["transformers"].append({"name": "", "kind": "1p", "c_ref": dt["c_ref"], "label_ref": None, "elbows": dt["elbows"]})
 # 3c. fault indicators: the red FI number (its red pill and leader point at the line)
 for r in TX:
-    if r["fill"] in ([1.0, 0.0, 0.0], [0.0, 0.0, 0.0]) and re.fullmatch(r"R?FI[\d?]{5}", r["text"]) and inside(r["c_ref"]):
+    if r["fill"] in ([1.0, 0.0, 0.0], [0.0, 0.0, 0.0]) and re.fullmatch(r"R?FI[\d?]{5}|LM\d{4}[A-Z]?", r["text"]) and inside(r["c_ref"]):
         ln = nearest_line(r["c"], 25 * K)
         inv["fis"].append({"name": r["text"], "label_ref": r["c_ref"], "line_ref": ref(ln[1]) if ln else None})
 # 3d. primary meters (green "M" circle) and line fuses (S-curves away from a meter)
@@ -526,7 +538,12 @@ for q in s_curves:
     if any(math.dist(q, c_) < rad + 6 * K for c_, rad in meter_circles) or not inside(ref(q)): continue
     if any(math.dist(q, t_) < 7 * K for t_ in _tri_pg): continue              # a fused pothead's fuse, not a BLF
     ln = nearest_line(q, 3 * K)
-    inv["blfs"].append({"c_ref": ref(q), "line_dir": math.degrees(math.atan2(ln[3][1] - ln[2][1], ln[3][0] - ln[2][0])) if ln else 0.0})
+    dir_ = math.degrees(math.atan2(ln[3][1] - ln[2][1], ln[3][0] - ln[2][0])) if ln else 0.0
+    if not ln:                                     # no line through it: it hangs between a pothead and the line below
+        t_ = min(_tri_pg, key=lambda t_: math.dist(q, t_), default=None)   # (Putter B1 BF00047 under 1171784E)
+        if t_ and math.dist(q, t_) < 20 * K:
+            a_, b_ = ref(q), ref(t_); dir_ = math.degrees(math.atan2(b_[1] - a_[1], b_[0] - a_[0]))
+    inv["blfs"].append({"c_ref": ref(q), "line_dir": dir_})
 # 3e. substations: the big purple circle, named by the words printed beside it (FULLERTON / SUB, GILBERT / SUB)
 inv["subs"] = []
 for d in D:

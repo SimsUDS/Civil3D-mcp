@@ -28,6 +28,8 @@ TERM = {
     "SGL_SW_5W_RAG": [(3.7, 0), (7.48, 0), (11.26, 0), (15.04, 0), (18.82, 0)],
     "SGL_SW_2W_RAM": [(3.54, 0), (7.14, 0)], "SGL_SW_3W_RAM": [(0, 0), (3.6, 0), (7.2, 0)],
     "SGL_SW_4W_RAM": [(0, 0), (3.47, 0), (7.13, 0), (10.6, 0)], "SGL_SW_5W_RAM": [(0, 0), (3.81, 0), (7.41, 0), (11.01, 0), (14.61, 0)],
+    # 6W from the template sample (6E90): one 3.6 ft way wider than the 5W sample, same margins (Roma V5093275)
+    "SGL_SW_6W_RAM": [(0, 0), (3.6, 0), (7.2, 0), (10.8, 0), (14.4, 0), (18.0, 0)],
     "SGL_JBAR_3W": [(-0.09, -5.29), (3.91, -5.29), (7.91, -5.29)], "SGL_JBAR_4W": [(-0.07, -5.29), (3.33, -5.29), (7.17, -5.29), (10.59, -5.29)],
     # PMEs (block_conventions): every printed position, in the block's frame. PME_09: 3 = (0,0) top-left, 4 = (8,0),
     # 2 = (0,-12), 1 = (8,-12) (Ash PME0223); PME_06: 3 = (0,0), 2 = (0,-12), 1 = (8,-12) (PME4619)
@@ -186,6 +188,24 @@ def clean_run(g, short=3.0):
                 k = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1]
                 g[i:i + 2] = [(a[0] + u[0] * k, a[1] + u[1] * k)]; changed = True; break
         if changed: continue
+        # a detour: the run steps more than 3 ft off its line and comes back within 3 ft before carrying on along it
+        # (Putter B2 C140: a map curve into PME7774 squared into a 25 ft tent over the cable beside it)
+        for i in range(2, len(g) - 2):
+            a0, a, b, c, d = g[i - 2], g[i - 1], g[i], g[i + 1], g[i + 2]
+            L = math.dist(a0, a)
+            if L < 1e-6: continue
+            u = ((a[0] - a0[0]) / L, (a[1] - a0[1]) / L); n_ = (-u[1], u[0])
+            lat = lambda q: (q[0] - a[0]) * n_[0] + (q[1] - a[1]) * n_[1]
+            Lcd = math.dist(c, d)
+            zig = lat(b) * lat(c) < 0 and abs(lat(c)) < 6          # out one side, back past the line to the other
+            if Lcd < 1e-6 or abs(lat(b)) <= 3 or (abs(lat(c)) >= 3 and not zig) or math.dist(a, c) > 15: continue
+            if ((d[0] - c[0]) * u[0] + (d[1] - c[1]) * u[1]) / Lcd < 0.9: continue
+            if abs(lat(c)) < 3:
+                k = (c[0] - a[0]) * u[0] + (c[1] - a[1]) * u[1]
+                g[i:i + 2] = [(a[0] + u[0] * k, a[1] + u[1] * k)]
+            else: del g[i]                                          # a zigzag: the outward corner goes
+            changed = True; break
+        if changed: continue
         # short pieces
         for i in range(len(g) - 1):
             b, c = g[i], g[i + 1]
@@ -244,6 +264,15 @@ def map_bends(g, max_seg=8.0, max_step=60.0, min_turn=30.0, max_turn=150.0, max_
                 d_ = dturn(g[j - 1], g[j], g[j + 1])
                 if tot and (d_ > 0) != (tot > 0) and abs(math.degrees(d_)) > 8: break      # a wobble of the map line is no bend back
                 tot += d_; L += math.dist(g[j], g[j + 1]); j += 1
+            # a bend leaves on a new heading: 10 ft out either side the run must turn at least half the bend's minimum. A
+            # slanted UG tick chained into a straight run (Complex C1 on Lemon St) leaves it on the same heading
+            if j + 1 <= n - 1:
+                pb_ = next((g[k] for k in range(i - 1, -1, -1) if math.dist(g[k], g[i]) >= 10.0), g[0])
+                pa_ = next((g[k] for k in range(j + 1, n) if math.dist(g[k], g[j]) >= 10.0), g[-1])
+                hd_ = head(g[j], pa_) - head(pb_, g[i])
+                while hd_ > math.pi: hd_ -= 2 * math.pi
+                while hd_ < -math.pi: hd_ += 2 * math.pi
+                if abs(math.degrees(hd_)) < min_turn / 2: i += 1; continue
             if min_turn <= abs(math.degrees(tot)) <= max_turn and L <= max_len and i - 1 >= 0 and j + 1 <= n - 1:
                 V = _line_x(g[i - 1], g[i], g[j], g[j + 1] if j + 1 < n else g[j])
                 if V and math.dist(V, g[i]) < max_len and math.dist(V, g[j]) < max_len:

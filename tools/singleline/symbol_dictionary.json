@@ -972,13 +972,711 @@
    "block": "",
    "note": "a letter of a large red tie name (LAWRENCE at PS 0906's arrow)",
    "seen": "Royer p1 (2026-12-15)"
+  },
+  "1x1|w0.72|black|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH1PHwN",
+   "note": "ring dot at a dash end of the 6.6KV SL CONTROL run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "1x2|w0.72|black|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH1PHwN",
+   "note": "ring dot at a dash end of the 6.6KV SL CONTROL run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x2|w0.72|black|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH1PHwN",
+   "note": "ring dot at a dash end of the 6.6KV SL CONTROL run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "1x1|w0.72|green|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH3PHwN",
+   "note": "small ring marker along a green overhead run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "1x2|w0.72|green|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH3PHwN",
+   "note": "small ring marker along a green overhead run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x2|w0.72|green|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH3PHwN",
+   "note": "small ring marker along a green overhead run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x2|w0.72|red|l8c4r0|S": {
+   "kind": "linetype",
+   "block": "SGL-OH3PHwN",
+   "note": "small ring marker along a red (tie) run (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x3|w0.48|red|l10c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SYM_ARR_DC",
+   "note": "red tie arrow (tie circuit layer) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "15x15|w0.48|black|l40c0r0|S": {
+   "kind": "block",
+   "block": "SGL_PO_SW",
+   "note": "pole switch circle (PD 6397) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x26|w0.48|other|l11c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad lines (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "2x21|w0.48,0.72|black,other|l11c4r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad lines crossing the 6.6KV SL CONTROL dashes (the run is read by extract_page; its ring dots are the linetype) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x21|w0.48,0.72|black,other|l21c8r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad lines crossing the 6.6KV SL CONTROL dashes (the run is read by extract_page; its ring dots are the linetype) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "1x21|w0.48|other|l2c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad lines (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x5|w0.48|black|l0c0r1|S": {
+   "kind": "block",
+   "block": "SGL_BOX",
+   "note": "structure box on the line (V5565002) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "24x24|w0|purple|l56c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SUB_SOURCE",
+   "note": "substation circle (Fullerton Sub) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "9x10|w0.12,0.48|black|l25c24r1|S": {
+   "kind": "composite",
+   "block": "SGL_SW_3W_RAG + SGL_CAP + SGL_SYM_ARR_DC",
+   "note": "3-way RAG gear switch with a ground on a way and a tie (GS6083 / V5647518; Ash SGL_SW_3W_RAG + SGL_CAP r90 + tie arrow on CIRCUIT-11) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "5x6|w0.48|black|l1c16r1|S": {
+   "kind": "block",
+   "block": "SGL_SW_2W_RAM",
+   "note": "2-way gear switch in its box (GS4613 / V5476302; Ash SGL_SW_2W_RAM + SGL_BOX) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x6|w0,0.72|black|l7c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead: filled triangle on the line (black) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x5|w0,0.72|black|l7c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead: filled triangle on the line (black) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x5|w0,0.72|green|l10c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green circuit colour) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x6|w0,0.72|green|l7c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green circuit colour) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x6|w0,0.72|green|l10c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green circuit colour) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "4x5|w0,0.72|green|l4c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green circuit colour) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
+   "seen": "p4 Richman 2026-12-18"
+  },
+  "5x7|w0.12,0.48|black|l14c16r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_DE",
+   "note": "transformer box with fuse squiggle (P5317045)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "8x11|w0,0.48|black|l42c24r0|F": {
+   "kind": "composite",
+   "block": "SGL_JBAR_3W + SGL_LBE",
+   "note": "3-way junction bar with chevrons on its legs (Hunt J303A area)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "6x7|w0.12,0.48|black|l43c24r0|S": {
+   "kind": "composite",
+   "block": "SGL_JBAR_3W + SGL_TRAN_FUSED",
+   "note": "3-way junction bar with a fuse + ground hanging off a leg (as J573)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "25x25|w0|purple|l56c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SUB_SOURCE",
+   "note": "substation circle (Fullerton Sub)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "7x14|w0,0.48|black,green,red|l21c32r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_4W_RAM",
+   "note": "4-way gear switch, its red tie legs drawn down from the ways (GS1307; the tie arrows are their own symbol)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "7x10|w0,0.12,0.48|black,green|l32c24r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_3W_RAG",
+   "note": "3-way RAG gear switch (R A G letters, ground arrows)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "7x11|w0,0.48|black,green|l8c24r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_3W_RAM",
+   "note": "3-way gear switch in its box",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "5x8|w0.12,0.48|black|l14c16r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_DE",
+   "note": "transformer box with fuse squiggle (P5614322)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "6x8|w0,0.12,0.48|black|l17c48r1|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse curl (letters B A; Hunt P5438669), as P5445377",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "2x3|w0.48|red|l1c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "red label leader arrow tip (X5464757)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "3x5|w0.48|black|l5c0r0|S": {
+   "kind": "block",
+   "block": "SGL_LBE",
+   "note": "double chevron (elbows) on a conduit into a 1-phase dot (Hunt P5464758)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "7x21|w0.72|red|l13c0r0|S": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red fault-indicator pennant (FI06009, 600A POS.1)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "15x21|w0,0.72|green,red|l17c0r0|F": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red fault-indicator pennant with leader (FI06126)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "4x6|w0,0.72|green|l4c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green circuit colour)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "5x7|w0,0.72|green|l7c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green, pointing along the line)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "4x8|w0.48|red|l30c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SYM_ARR_DC",
+   "note": "red tie arrows (BERLIN, three ways)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "8x9|w0,0.48,0.72|black,green|l4c0r1|F": {
+   "kind": "composite",
+   "block": "SGL_BOX + SGL_PH",
+   "note": "structure box with a pothead pointing into it (V55246.. / 1748173E)",
+   "seen": "p16 Raybestos 2026-12-18"
+  },
+  "18x20|w0,0.48,0.72|black|l52c0r0|F": {
+   "kind": "composite",
+   "block": "SGL_PO_SW + SGL_PH",
+   "note": "PS circle with a pothead triangle beside it (PS 7433)",
+   "seen": "p16 Raybestos 2026-12-18"
+  },
+  "7x15|w0,0.48|black,green|l15c32r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_4W_RAM",
+   "note": "4-way gear switch, way 3 blade slanted open into a red tie leg (GS4588 / PUTTER)",
+   "seen": "p14 Berlin 2026-12-18"
+  },
+  "9x20|w0.12,0.36,0.48|black|l22c20r1|S": {
+   "kind": "composite",
+   "block": "SGL_BURD_SW_FUSED + SGL_TRAN",
+   "note": "BS circle with a fuse curve and its transformer (BS4066)",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "7x14|w0,0.48|black,green|l9c32r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_4W_RAM",
+   "note": "4-way gear switch in its box",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "7x11|w0,0.48|black,green|l5c24r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_3W_RAM",
+   "note": "3-way gear switch in its box",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "7x14|w0.48|black|l3c32r1|S": {
+   "kind": "block",
+   "block": "SGL_SW_4W_RAM",
+   "note": "4-way gear switch in its box",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "9x14|w0,0.12,0.48|black,green,red|l39c32r1|F": {
+   "kind": "composite",
+   "block": "SGL_SW_4W_RAG + SGL_CAP",
+   "note": "4-way RAG with a red tie leg and a ground on its open way (GS0137, as Lawrence's V5770309)",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "5x12|w0.12,0.48|black|l19c16r1|S": {
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE",
+   "note": "transformer box fed through chevrons (P5380063)",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "17x17|w0.72|red|l13c0r0|S": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red fault-indicator pennant (FI07574 POS.4)",
+   "seen": "p13 Complex 2026-12-18"
+  },
+  "8x18|w0,0.48|black,green|l19c40r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_5W_RAM",
+   "note": "5-way gear switch in its box (GS2812)",
+   "seen": "p12 Harvard 2026-12-18"
+  },
+  "2x7|w0.48,0.72|black|l17c0r0|S": {
+   "kind": "block",
+   "block": "SGL_BLF",
+   "note": "fuse squiggle on the line (BF number beside it)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "4x6|w0,0.72|black|l10c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (black)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "2x4|w0.48|black|l5c0r0|S": {
+   "kind": "block",
+   "block": "SGL_LBE",
+   "note": "double chevron into a 1-phase dot",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "3x5|w0,0.48|black|l8c0r0|F": {
+   "kind": "block",
+   "block": "SGL_LBE",
+   "note": "double chevron into a 1-phase dot",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "6x9|w0.48|black|l0c0r1|S": {
+   "kind": "block",
+   "block": "SGL_BOX",
+   "note": "box with ticks inside, its cable through it (P5703229): drawn as a box on the line",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "8x13|w0.48|black|l0c0r1|S": {
+   "kind": "block",
+   "block": "SGL_BOX",
+   "note": "structure box two cables pass through (X5303504)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "9x10|w0,0.48|black|l6c52r0|F": {
+   "kind": "block",
+   "block": "SGL_SW_3W",
+   "note": "3-way BS circle, T/L/R (BS3970)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x12|w0,0.36,0.48|black|l52c0r0|F": {
+   "kind": "composite",
+   "block": "SGL_TRAN_PM_SW_FUSED + SGL_LBE",
+   "note": "pad with a fuse curl fed through chevrons",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x12|w0,0.48|black,green|l8c24r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_3W_RAM",
+   "note": "3-way gear switch (GS4800)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "5x20|w0,0.36,0.48|black|l31c32r1|F": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "thin 2-way PME with elbows both sides (PME0369)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x11|w0.12,0.48|black|l23c24r1|S": {
+   "kind": "block",
+   "block": "SGL_SW_3W_RAG",
+   "note": "3-way RAG gear switch (GS6491)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x21|w0,0.48|black,green|l20c48r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_6W_RAM",
+   "note": "6-way gear switch under the red RCS note (V5093275 / RCS1244 / POS 5)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "9x10|w0,0.12,0.48|black|l13c32r0|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_1PH_DEDF_NFUSED",
+   "note": "1-phase A/B pad, the line through it",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "9x10|w0.12,0.48|black|l10c32r0|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_1PH_DEDF_NFUSED",
+   "note": "1-phase A/B pad, the line through it",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x9|w0.12,0.48|black|l14c48r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse curl",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "9x18|w0.12,0.48|black|l24c48r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "B/A pad with a fuse curl, chevrons in and out (the block's LB-ELBOWS-ALL draws them)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "6x9|w0.12,0.48|black|l6c0r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_DE",
+   "note": "transformer box with fuse squiggle (P5438751)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "7x9|w0,0.12,0.48|black|l17c48r1|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse and ground under it (P5311502)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "4x5|w0,0.12,0.36,0.72|black|l20c0r2|F": {
+   "kind": "composite",
+   "block": "SGL_PH x2",
+   "note": "two potheads side by side into a vault (CØ / AØ)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "3x5|w0,0.12,0.36,0.72|black|l23c0r2|F": {
+   "kind": "composite",
+   "block": "SGL_PH x2",
+   "note": "two potheads side by side into a vault (CØ / AØ)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "2x5|w0.12|black|l5c0r0|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_FUSED",
+   "note": "fuse and ground hanging off a cable (PT)",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "2x4|w0.12|black|l14c0r0|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_FUSED",
+   "note": "fuse and ground hanging off a cable",
+   "seen": "p3 Roma 2026-12-18"
+  },
+  "16x28|w0.48|black,red|l54c0r0|S": {
+   "kind": "block",
+   "block": "SGL_PO_NA_SW",
+   "note": "RCS circle (RCS 5861) with its N / LD boxes: a remote-controlled pole switch",
+   "seen": "p6 Putter A1 2026-12-18"
+  },
+  "17x17|w0|purple|l48c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SUB_SOURCE",
+   "note": "substation circle (Gilbert Sub)",
+   "seen": "p6 Putter A1 2026-12-18"
+  },
+  "14x18|w0,0.48|black,red|l38c40r1|F": {
+   "kind": "composite",
+   "block": "SGL_SW_5W_RAM + SGL_CAP",
+   "note": "5-way gear switch, red tie ways, an open way grounded (GS5700)",
+   "seen": "p6 Putter A1 2026-12-18"
+  },
+  "5x21|w0,0.36,0.48|black|l31c32r1|F": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "thin 2-way PME, elbows both ends (PME4599)",
+   "seen": "p6 Putter A1 2026-12-18"
+  },
+  "9x10|w0.12,0.48|black|l19c48r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse and ground (P5439154)",
+   "seen": "p6 Putter A1 2026-12-18"
+  },
+  "6x9|w0.12|black|l5c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "sheet match flag (B1)",
+   "seen": "p6 Putter A1 2026-12-18"
+  },
+  "1x5|w0.48|other|l1c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad line at the sheet edge",
+   "seen": "p7 Putter B1 2026-12-18"
+  },
+  "5x13|w0,0.12,0.48|black|l25c16r1|F": {
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE",
+   "note": "fused pad with the elbow chevron on its feed (P5438907)",
+   "seen": "p7 Putter B1 2026-12-18"
+  },
+  "3x10|w0,0.48,0.72|black|l20c0r2|F": {
+   "kind": "block",
+   "block": "SGL_BLF",
+   "note": "fuse loop on the line at a pole (BF00047)",
+   "seen": "p7 Putter B1 2026-12-18"
+  },
+  "5x7|w0,0.72|black|l10c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead triangle with its tail (1171784E)",
+   "seen": "p7 Putter B1 2026-12-18"
+  },
+  "4x5|w0.48|black|l5c0r0|S": {
+   "kind": "block",
+   "block": "SGL_LBE",
+   "note": "double chevron on a conduit into a 1-phase dot",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "5x5|w0.48|black|l5c0r0|S": {
+   "kind": "block",
+   "block": "SGL_LBE",
+   "note": "double chevron on a conduit into a 1-phase dot",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "3x7|w0.48,0.72|black|l17c0r0|S": {
+   "kind": "block",
+   "block": "SGL_BLF",
+   "note": "fuse curl on the line at a pole",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "0x3|w0.48|other|l1c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad line",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "10x10|w0.48|black|l10c0r1|S": {
+   "kind": "composite",
+   "block": "SGL_BOX + SGL_LBE",
+   "note": "small box with elbow chevrons on its legs",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "9x9|w0.48|black|l5c0r1|S": {
+   "kind": "composite",
+   "block": "SGL_BOX + SGL_LBE",
+   "note": "small slanted box with an elbow into a 1-phase dot",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "6x6|w0.48|blue|l3c0r0|S": {
+   "kind": "block",
+   "block": "SGL_SIG_CRI",
+   "note": "blue 'S' triangle",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "9x10|w0.36,0.48|black|l18c32r1|S": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "slanted 2-way PME with elbows (PME7774)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "10x19|w0,0.36,0.48,0.72|black|l41c32r1|F": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "2-way PME, elbows (beside a P56 pad)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "7x18|w0,0.48|black,green,red|l10c40r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_5W_RAM",
+   "note": "5-way gear switch, red tie legs down from the ways (GS4856)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "6x21|w0,0.12,0.48,0.72|black|l26c16r1|F": {
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE + SGL_PH",
+   "note": "fused pad over elbows and a pothead",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "9x20|w0,0.12,0.48|black|l21c48r1|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse and ground (P5649210)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "16x18|w0.72|red|l13c0r0|S": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red line-monitor pill LM0560A beside RCS 0560 (Ash draws it as SGL_OH_FI, FI_NUMBER LM0560A)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "5x5|w0,0.12,0.36,0.72|black|l20c0r2|F": {
+   "kind": "block",
+   "block": "SGL_PH_FUSED",
+   "note": "pothead with a fuse curl under it",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "4x6|w0,0.12,0.36,0.72|black|l20c0r2|F": {
+   "kind": "block",
+   "block": "SGL_PH_FUSED",
+   "note": "pothead with a fuse curl under it (1204093E)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "4x6|w0,0.72|black|l4c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead triangle",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "4x11|w0.48|red|l40c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SYM_ARR_DC",
+   "note": "red tie arrows under a gear switch's ways (GS4856)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "9x12|w0.48|black|l15c0r1|S": {
+   "kind": "composite",
+   "block": "SGL_BOX + SGL_LBE",
+   "note": "small box with elbow chevrons on its legs",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x34|w0,0.12,0.48|black|l25c48r2|F": {
+   "kind": "composite",
+   "block": "SGL_BOX + SGL_LBE + SGL_TRAN_PM_SW_FUSED",
+   "note": "J-bar box with chevrons beside a fused A/B pad (P5600xxx)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "16x19|w0.48,0.72|black|l65c0r0|S": {
+   "kind": "block",
+   "block": "SGL_RSR_RAR",
+   "note": "RSR circle (RSR 6430)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x15|w0,0.48|black|l13c0r1|F": {
+   "kind": "block",
+   "block": "SGL_RSR_RAR",
+   "note": "recloser box with its bypass (RSR 6430)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "7x15|w0,0.48|black,green,red|l9c32r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_4W_RAM",
+   "note": "4-way gear switch, red tie legs (GS4588)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "6x21|w0.36,0.48|black|l27c16r1|S": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "2-way PME with elbows both ends (PME5749)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "10x18|w0,0.12,0.48|black,red|l47c40r1|F": {
+   "kind": "composite",
+   "block": "SGL_SW_5W_RAG + SGL_CAP",
+   "note": "5-way RAG gear switch (R A G letters), grounded ways, red tie legs (GS7379)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "4x21|w0.36,0.48|black|l28c32r1|S": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "thin 2-way PME, elbows both ends (PME6061)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x20|w0,0.12,0.48|black|l24c48r1|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse and ground (P5600260)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x15|w0.12,0.48|black|l10c48r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse and ground (P5090430)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x10|w0,0.12,0.48|black|l16c32r0|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_1PH_DEDF_NFUSED",
+   "note": "upright A/B pad, no fuse",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x13|w0,0.12,0.48|black|l15c32r0|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "upright A/B pad with an open switch and ground",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "2x2|w0.48|red|l1c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "red leader arrowhead (a note's pointer)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "10x22|w0.72|red|l13c0r0|S": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red fault-indicator pill (FI07842)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "5x8|w0,0.12,0.36,0.72|black|l20c0r2|F": {
+   "kind": "block",
+   "block": "SGL_PH_FUSED",
+   "note": "pothead with a fuse curl (1484317E)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "5x6|w0.12,0.48|black,red|l24c0r0|F": {
+   "kind": "composite",
+   "block": "SGL_SYM_ARR_DC + SGL_TRAN_FUSED",
+   "note": "red tie arrows under GS4588, a fuse on a way's cable",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "4x5|w0.48|red|l20c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SYM_ARR_DC",
+   "note": "red tie arrows under a gear switch's ways",
+   "seen": "p9 Putter B3 2026-12-18"
   }
  },
  "decor_text": [
   "^[1-9]( ?[1-9])*$",
   "^[RAGTLB]$",
   "^PS$",
-  "^UNKNOWN$"
+  "^UNKNOWN$",
+  "^(N|LD)$",
+  "^[AB][1-3]$"
  ],
  "_about_decor_text": "Regexes for map text that is decoration of a symbol, not a label. Added only when a reviewer confirms the text carries no device information (2026-12-07, Lawrence)."
 }
