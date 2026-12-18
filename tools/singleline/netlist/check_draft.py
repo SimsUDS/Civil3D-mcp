@@ -14,7 +14,8 @@ D7 every dynamic angle is an exact radian value (0.3491 for 20 deg made the appl
 import json, math, sys, argparse, os, collections
 
 ALIAS = {"SGL_PH": {"SGL_PH", "SGL_PH_FUSED"}, "tie arrows": {"SGL_SYM_ARR_DC"}, "tie arrow": {"SGL_SYM_ARR_DC"},
-         "poles": {"SGL_PO_WD_JO_IN"}}
+         "poles": {"SGL_PO_WD_JO_IN"},
+         "SGL_LBE": {"SGL_LBE", "SGL_TRAN_PM_SW_FUSED"}}      # the fused A/B pad draws its own elbows (LB-ELBOWS-ALL; Putter P5439154)
 SKIP = {"leader arrow"}
 FEED = {"SGL_TRAN_PM": 12.0}
 
@@ -80,7 +81,7 @@ def main():
             # the devices the netlist read from this symbol, and what the drafter drew for them (wherever it put them)
             devs = [x for x in D.values() if any(rb[0] <= q[0] <= rb[2] and rb[1] <= q[1] <= rb[3]
                                                  for q in [x[k] for k in ("pos", "apex", "base", "land", "circle") if x.get(k)])]
-            drawn = {b for x in devs for b in DB.get(x["id"], [])}
+            drawn = {b for x in devs for b in DB.get(x["id"], []) + DB.get((x.get("on") or "").split(".")[0], [])}   # an elbow its host pad draws
             for comp in [c.strip().split(" x")[0].strip() for c in lab["block"].split("+")]:
                 if comp in SKIP: continue
                 if not (ALIAS.get(comp, {comp}) & drawn):

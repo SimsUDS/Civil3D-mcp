@@ -25,7 +25,7 @@ SRC = {
     "SGL_JBAR_4W": "7011", "SGL_JBAR_3W": "700C", "SGL_SW_3W": "6F93", "SGL_BURD_SW_FUSED": "6F89", "SGL_PMH_PME_05": "6D83",
     "SGL_TRAN_BP": "6C9D", "SGL_PMH_PME_06": "6D8E", "SGL_PMH_PME_09": "6DA6", "SGL_PMH_PME_01": "6D58",
     "SGL_SUB_CUST_PP": "70EA", "SGL_BLF": "6B6F", "SGL_TRAN_PM": "6CE6", "SGL_TRAN_PM_1PH_DEDF_NFUSED": "6CA2",
-    "SGL_SW_CL_POLE": "6BEE", ("SGL_PO_SW", "PS"): "6BD7", ("SGL_PO_SW", "PD"): "71B7", "SGL_LBE": "6D2B", "SGL_CAPBANK": "6B50", "SGL_TRAN": "6C93", "SGL_CAP": "6D36",
+    "SGL_PO_NA_SW": "6C39", "SGL_SW_CL_POLE": "6BEE", ("SGL_PO_SW", "PS"): "6BD7", ("SGL_PO_SW", "PD"): "71B7", "SGL_LBE": "6D2B", "SGL_CAPBANK": "6B50", "SGL_TRAN": "6C93", "SGL_CAP": "6D36",
     ("SGL_TRAN_PM_SW_FUSED", "LB-ELBOWS-ALL"): "6D13", ("SGL_TRAN_PM_SW_FUSED", "LB-ELBOWS-LEFT"): "78C3", ("SGL_TRAN_PM_SW_FUSED", "LB-ELBOWS-RIGHT"): "78CF",
 }
 TXT_SRC = "6C79"             # template Standard 3.2 text; labels are copies of it (create has no style field)
@@ -542,7 +542,9 @@ def main():
                 if lab: text(lab, (c[0], c[1] + 7.5))
             elif tk == "1pab":
                 # the pad lies along its cable: upright when its cables come in from above and below (Roma: A under, B over)
-                vert_ = sum(1 for eid, k, tn in conns if abs(math.sin(math.radians(away(eid, k)))) > 0.7) > len(conns) / 2 if conns else False
+                # its axis runs through where its cables meet it on the map: left and right of the centre = level (Putter
+                # P5439154: down from A, up from B), above and below = upright (Roma)
+                vert_ = sum(1 for eid, k, tn in conns if abs(geo[eid][k][1] - c[1]) > abs(geo[eid][k][0] - c[0])) > len(conns) / 2 if conns else False
                 r_ab = 90.0 if vert_ else 0.0
                 if d.get("block") == "SGL_TRAN_PM_SW_FUSED":
                     name = d["block"]; ins(name, c, r_ab, dyn={"Angle2": math.pi, "Visibility1": "LB-ELBOWS-ALL"})
@@ -630,6 +632,10 @@ def main():
                 # a pole switch's tie arrow starts at the end of its arm (QC4 5: PS 0906 ROYER started 8 ft short)
                 reach = INLINE_HALF[next(x["block"] for x in PLACE if x["dev"] == on)] if D[on]["kind"] == "pole_switch" else 16
                 c = (o[0] + reach * math.cos(math.radians(th)), o[1] + reach * math.sin(math.radians(th)))
+                swp_ = next((x for x in PLACE if x["dev"] == on and x["block"] in ("SGL_SW_CL_POLE", "SGL_SW_PO_OPEN")), None)
+                if swp_:                                      # from the drawn switch, along its own axis (Putter A1 RCS 5861 on a slanted line)
+                    u_ = rot((1.0, 0.0), swp_["rot"]); sg_ = 1 if (c[0] - swp_["pos"][0]) * u_[0] + (c[1] - swp_["pos"][1]) * u_[1] >= 0 else -1
+                    c = (swp_["pos"][0] + sg_ * reach * u_[0], swp_["pos"][1] + sg_ * reach * u_[1]); th = (swp_["rot"] + (0 if sg_ > 0 else 180)) % 360
                 if D[on]["kind"] == "pole_switch": WAYPT[f"{on}.arm"] = c
                 ins("SGL_SYM_ARR_DC", c, th, lay=tl)
                 tie_text((c[0] + 8, c[1] - 8))
@@ -668,6 +674,12 @@ def main():
                 num = (lab or "").replace("PS", "").replace("PD", "").strip()
                 mc = W(d["circle"]); nv = (-math.sin(math.radians(th)), math.cos(math.radians(th)))
                 sd = 1 if (mc[0] - c[0]) * nv[0] + (mc[1] - c[1]) * nv[1] >= 0 else -1
+                if (lab or "").startswith("RCS"):              # an RCS circle with its N / LD boxes, 25.7 ft off the line,
+                    num = lab.replace("RCS", "").strip()        # the pole number between it and the switch (Ash RCS 5861)
+                    ins("SGL_PO_NA_SW", (c[0] + nv[0] * sd * 25.7, c[1] + nv[1] * sd * 25.7), 0,
+                        attrs={"RCS_Number": num, "OPERATING_mode": "N", "Load_Drop_Value": "LD"})
+                    if d.get("pole"): text(d["pole"], (c[0] + nv[0] * sd * 8.5, c[1] + nv[1] * sd * 8.5))
+                    continue
                 ins("SGL_PO_SW", (c[0] + nv[0] * sd * 13.0, c[1] + nv[1] * sd * 13.0), dyn={"Visibility1": vis, **POLE_NO_POS(d)}, attrs={"DEVICE_NUMBER": num, "POLE_NUMBER": d.get("pole") or ""})
                 if d.get("label2"):                            # the note under the circle (LOAD BREAK, Ash PS 6367)
                     pc_ = (c[0] + nv[0] * sd * 13.0, c[1] + nv[1] * sd * 13.0); text(d["label2"], (pc_[0], pc_[1] - 15.5))
@@ -872,7 +884,9 @@ def main():
                 # (only where the run carries on past that point: into a square corner the offset simply joins the corner)
                 on_ = len(seq) > 2 and abs((math.degrees(math.atan2(seq[2][1] - nb[1], seq[2][0] - nb[0]) - math.atan2(nb[1] - p[1], nb[0] - p[0])) + 180) % 360 - 180) < 30
                 box_ = D.get((e["a"] if k == 0 else e["b"]).split(".")[0], {}).get("kind") == "box"
-                if box_ and Lm > 3 and lean >= 0.26 and turn_ <= 25 and Lq > 5: slight = True   # squared only at a real terminal
+                # (10 degrees on a long diagonal: Putter A1 C16 slants 11 degrees for 120 ft into BOX?3 and was squared
+                # into a 23 ft jog; C6's shorter 12 degree piece beside it stays squared, clear of C9's corner)
+                if box_ and Lm > 3 and (lean >= 0.26 or (lean >= 0.17 and Lq >= 100)) and turn_ <= 25 and Lq > 5: slight = True   # squared only at a real terminal
                 else: slight = entry is None and Lq > 30 and Lm > 15 and ((off_ < 6 and on_ and lean > math.sin(math.radians(1.0)) and lean < 0.26) or (turn_ <= 8 and lean >= 0.26))
             if abs(nb[0] - p[0]) > 0.3 and abs(nb[1] - p[1]) > 0.3 and math.dist(seq[0], p) > 0.3 and not slight:
                 el = (p[0], nb[1]) if entry == "v" or (entry is None and abs(nb[0] - p[0]) < abs(nb[1] - p[1])) else (nb[0], p[1])
@@ -1542,6 +1556,14 @@ def main():
                         pts_[j + 1]["x"], pts_[j + 1]["y"] = round(x[0] - u_[0] * HALF, 4), round(x[1] - u_[1] * HALF, 4); hit = "widened"; break
                     if j >= 1 and pts_[j - 1].get("bulge") and math.dist(x, p) < HALF + 0.3:
                         pts_[j]["x"], pts_[j]["y"] = round(x[0] + u_[0] * HALF, 4), round(x[1] + u_[1] * HALF, 4); hit = "widened"; break
+                    # a corner too close to the stem for a hop: the leg through that corner slides clear, parallel to
+                    # itself, when its far end is a corner too (Putter A1: C6 stepped 1.2 ft beside GS5700's TIE1 stem)
+                    near_ = j if math.dist(x, p) < math.dist(x, q) else j + 1; sg_ = -1 if near_ == j else 1
+                    far_ = near_ - 1 if near_ == j else near_ + 1
+                    if 0 < near_ < len(pts_) - 1 and 0 < far_ < len(pts_) - 1 and not any(pts_[t].get("bulge") for t in (near_ - 1, near_, far_)):
+                        d_ = HALF + 0.6 - math.dist(x, (pts_[near_]["x"], pts_[near_]["y"]))
+                        for t in (near_, far_): pts_[t]["x"], pts_[t]["y"] = round(pts_[t]["x"] + sg_ * u_[0] * d_, 4), round(pts_[t]["y"] + sg_ * u_[1] * d_, 4)
+                        hit = "widened"; break
                 if hit: break
             if hit: break
         if hit == "widened": continue

@@ -10,7 +10,7 @@ Fix = teach it once: a detector / dictionary entry / decor pattern (never a hand
 """
 import json, re, sys, math, argparse, os, collections
 
-ALIAS = {"SGL_PH": {"SGL_PH", "SGL_PH_FUSED"}, "SGL_PO_SW": {"SGL_SW_CL_POLE", "SGL_SW_PO_OPEN"}, "tie arrows": {"SGL_SYM_ARR_DC"}, "tie arrow": {"SGL_SYM_ARR_DC"},
+ALIAS = {"SGL_PH": {"SGL_PH", "SGL_PH_FUSED"}, "SGL_PO_SW": {"SGL_SW_CL_POLE", "SGL_SW_PO_OPEN"}, "SGL_PO_NA_SW": {"SGL_SW_CL_POLE", "SGL_SW_PO_OPEN"}, "tie arrows": {"SGL_SYM_ARR_DC"}, "tie arrow": {"SGL_SYM_ARR_DC"},
          "poles": {"SGL_PO_WD_JO_IN"}, "SGL_JBAR_3W": {"SGL_JBAR_3W"}, "SGL_JBAR_4W": {"SGL_JBAR_4W"}}
 SKIP_COMP = {"leader arrow"}                               # map decorations with no block
 

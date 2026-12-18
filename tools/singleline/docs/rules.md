@@ -51,7 +51,8 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   - A device that belongs to another circuit (e.g. GS2812 in V5091497, met by Lawrence's fused tap) is drawn by that
     circuit's own sheet, not by the first sheet that touches it. Until then ours ends on its own device (the fuse);
     when that sheet is drawn, ours ties in at its block (Kevin 2026-12-17).
-  - One SGL_SUB_SOURCE; every circuit's feeder leaves its circle edge.
+  - One SGL_SUB_SOURCE per substation; every circuit's feeder leaves its circle edge. Its name is the map's "<NAME> SUB"
+    beside the circle (Putter A1: GILBERT SUB, not Fullerton).
   - Between two drawn circuits there is no tie arrow; the line continues. Our arrow isn't drawn; the neighbour's is
     erased on our first apply. Two tie arrows are one device only on the same host: several ties share a far
     circuit's name (Richman's WEALTH at PD 0025 is not Ash's WEALTH at PD 0021).
@@ -218,7 +219,9 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   leg is SGL_LBE.
 - **Transformers and pads:**
   - An A/B pad symbol (1-phase DEDF, or with a fuse curl) is a pass-through pad: its cable comes in at A and out at B on
-    the block's two terminals, and the pad lies along its cables, upright when they come from above and below (Roma).
+    the block's two terminals. The pad lies along the axis through where its cables meet it on the map: level when they
+    meet it left and right, upright when above and below (Roma; Putter A1 P5439154, 2026-12-18). The fused A/B pad's
+    LB-ELBOWS visibility draws its elbows; no separate SGL_LBE.
   - Pad box with fuse zig-zag = SGL_TRAN_DE; elbows (LB-ELBOWS-ON) only where the map draws the double chevron on the
     pad's feed, never from the pad shape (Kevin 2026-12-08). Copy the template sample already in the wanted visibility;
     never rely on a visibility edit (G8b). Pad feed side faces its cable (D3). A TRAN_DE P# never crosses the elbows.
@@ -264,8 +267,13 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   not on a conduit to end equipment, which moves with its conduit instead (P5742958) (G24, G31). Cables ending in a
   small box from one side keep their map spacing (4 ft or more apart) across that side, and the box grows to hold them
   (Harvard X5091711). A box the map draws vault-size (16 ft+) grows to hold a turn just past it (Complex BOX?2).
+  A UG run slanting into a box stays one sloped piece when it leans 15 deg or more, or 10 deg or more over 100 ft
+  (Putter A1 C16, 11 deg for 120 ft, was squared into a 23 ft jog); shorter shallow pieces are squared.
 - **Ties:** pole-switch tie = SGL_SYM_ARR_DC at the arm end on the tie side, pointing away along the line, on the tie's
-  layer, tie name lines (the map's red text, not its red cable size) stacked at the tip; no extra tie cable. "UNKNOWN",
+  layer, tie name lines (the map's red text, not its red cable size) stacked at the tip; no extra tie cable. The arm
+  end is measured along the drawn switch, also on a slanted line (RCS 5861). Several tie arrows on one gear switch share
+  the one name block beside them (Putter GS5700: SHANK GILBERT, 32 units off). A cable corner too close to a tie stem
+  for a hop slides its short leg clear (Putter C6). "UNKNOWN",
   or a red cable size on the tie's stub (Richman 2/0 C), is the tie cable's size: read, not drawn (Ash draws none).
 - **Template defaults never survive** (D2); dynamic angles are exact radians (D7).
 

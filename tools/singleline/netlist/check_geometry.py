@@ -521,6 +521,7 @@ def main():
     for pl in P:
         for k, v in (pl.get("attrs") or {}).items():
             if v and k not in REF_ATTRS: drawn[str(v)] += 1
+        if pl["block"] == "SGL_PO_NA_SW" and (pl.get("attrs") or {}).get("RCS_Number"): drawn[f"RCS {pl['attrs']['RCS_Number']}"] += 1
     want = collections.Counter()
     NB_KL = set()                                      # devices a neighbour sheet drew: their labels are its (G20)
     for spec in a.neighbor:
@@ -533,7 +534,7 @@ def main():
             if s: want[s] += 1
     for v in vaults:
         if v not in NBV: want[v] = 1                       # a structure box printed with a vault's V# is that vault: one label
-    groups = {(D[t]["on"].split(".")[0], tuple(D[t].get("name_block") or [D[t].get("label")])) for t in D if D[t]["kind"] == "tie" and t not in R.get("by_neighbor", [])}
+    groups = {((D[t].get("on") or "").split(".")[0], tuple(D[t].get("name_block") or [D[t].get("label")])) for t in D if D[t]["kind"] == "tie" and t not in R.get("by_neighbor", [])}
     for host, nb in groups:
         for ln in nb: want[ln] += 1
     for s, n in want.items():
@@ -726,11 +727,11 @@ def main():
     for d in D.values():
         if d["kind"] != "pole_switch": continue
         sw = next((x for x in devpl[d["id"]] if x["block"] in ("SGL_SW_CL_POLE", "SGL_SW_PO_OPEN")), None)
-        ci = next((x for x in devpl[d["id"]] if x["block"] == "SGL_PO_SW"), None)
+        ci = next((x for x in devpl[d["id"]] if x["block"] in ("SGL_PO_SW", "SGL_PO_NA_SW")), None)
         if not (sw and ci): continue
         dd18 = math.dist(sw["pos"], ci["pos"])
         between = any(crosses_interior(tuple(sw["pos"]), tuple(ci["pos"]), p, q, 0.0) for p, q in [(p, q) for pts, _ in cab for p, q in zip(pts, pts[1:])])
-        if dd18 > (36.5 if between else 16.5):          # past a line in the way: up to 36 ft (QC Ash 2, PD 0087 / 0021)
+        if dd18 > (36.5 if between or ci["block"] == "SGL_PO_NA_SW" else 16.5):   # an RCS circle sits 25.7 ft off (Ash)          # past a line in the way: up to 36 ft (QC Ash 2, PD 0087 / 0021)
             add("ERROR", "G18 PS circle far", d["id"], f"{d['id']} circle is {dd18:.0f} ft from its switch")
         # and on the map's side of its switch (QC Ash 2: PD 0083 drawn above, the map has it below)
         if d.get("circle"):

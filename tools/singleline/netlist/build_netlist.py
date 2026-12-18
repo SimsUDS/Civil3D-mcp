@@ -150,7 +150,15 @@ def main():
 
     # ================================================================ devices (symbols first)
     for s in INV.get("subs", []):
-        dev("SUB", "sub", s["c_ref"], label="FULLERTON SUB", r=s["r"]); term("SUB", "bus", s["c_ref"], s["r"] + 2.0)
+        # the sub's name as the map prints it beside the circle ("GILBERT" over "SUB": Putter A1); Fullerton otherwise
+        sub_t = min((l for l in TXT if re.fullmatch(r"(\w+ )?SUB", l["text"].strip()) and dist(l["c_ref"], s["c_ref"]) < 40),
+                    key=lambda l: dist(l["c_ref"], s["c_ref"]), default=None)
+        nm_ = sub_t["text"].strip() if sub_t else "FULLERTON SUB"
+        if sub_t and " " not in nm_:
+            up_ = min((l for l in TXT if 2 < sub_t["c_ref"][1] - l["c_ref"][1] < 7 and abs(l["c_ref"][0] - sub_t["c_ref"][0]) < 8
+                       and re.fullmatch(r"[A-Z]+", l["text"].strip())), key=lambda l: sub_t["c_ref"][1] - l["c_ref"][1], default=None)
+            nm_ = f"{up_['text'].strip()} SUB" if up_ else "FULLERTON SUB"
+        dev("SUB", "sub", s["c_ref"], label=nm_, r=s["r"]); term("SUB", "bus", s["c_ref"], s["r"] + 2.0)
     for si, sw in enumerate(INV.get("switches", [])):
         did = sw["name"] or f"SW?{si + 1}"
         dev(did, "gear_switch", sw["c_ref"], label=did, ways=sw["ways"], type=sw.get("type"), vault=sw.get("vault"),
@@ -395,8 +403,10 @@ def main():
     # pole switch arms / bars: short strokes near the switch circle or its line point; the switch sits where they are
     for did in [d for d in inline if devices[d]["kind"] == "pole_switch"]:
         d = devices[did]; anchors = [tuple(d["pos"]), tuple(d["circle"])]; mids = []
+        # an RCS circle is bigger, with its LD box under it: its bars sit further off (Putter A1 RCS 5861, 27 units)
+        reach_ = PS_REACH if any(plen(r["pts"]) < PS_ARM_LEN and all(min(dist(e, q) for q in anchors) < PS_REACH for e in (r["pts"][0], r["pts"][-1])) for r in runs) else 32.0
         for r in list(runs):
-            if plen(r["pts"]) < PS_ARM_LEN and all(min(dist(e, q) for q in anchors) < PS_REACH for e in (r["pts"][0], r["pts"][-1])):
+            if plen(r["pts"]) < PS_ARM_LEN and all(min(dist(e, q) for q in anchors) < reach_ for e in (r["pts"][0], r["pts"][-1])):
                 runs.remove(r); symbol_runs.append({"run": r["src"], "why": f"arms of {did}"})
                 mids.append(((r["pts"][0][0] + r["pts"][-1][0]) / 2, (r["pts"][0][1] + r["pts"][-1][1]) / 2))
         cen = (sum(m[0] for m in mids) / len(mids), sum(m[1] for m in mids) / len(mids)) if mids else None
@@ -1095,7 +1105,9 @@ def main():
     for d in devices.values():
         if d["kind"] != "tie": continue
         b = min(blocks_, key=lambda b: min(dist(d["pos"], l["c"]) for l in b), default=None)
-        if b and min(dist(d["pos"], l["c"]) for l in b) <= 30:
+        if b and 30 < min(dist(d["pos"], l["c"]) for l in b) <= 40 and any(x_.get("name_block") == [l["text"] for l in b] and (x_.get("on") or "").split(".")[0] != (d.get("on") or "").split(".")[0] for x_ in devices.values()):   # ties on one switch share it
+            b = None                                       # a farther block another tie already took
+        if b and min(dist(d["pos"], l["c"]) for l in b) <= 40:   # 40: Putter A1's SHANK GILBERT sits 32 off GS5700's arrows
             nm = b[0]["text"]
             if nm != d.get("label"): notes.append(f"{d['id']}: tie name {nm} (read {d.get('label')})")
             d["label"] = nm; d["name_block"] = [l["text"] for l in b]
@@ -1107,6 +1119,10 @@ def main():
                  key=lambda t: dist(t["c_ref"], d["pos"]), default=None)
         if t_ and dist(t_["c_ref"], d["pos"]) <= 15:
             d["tie_size"] = t_["text"]; notes.append(f"{d['id']}: tie cable size {t_['text']} (not drawn)")
+    for d in [d for d in devices.values() if d["kind"] == "tie" and not d.get("name_block")]:   # ties on one switch share
+        host_ = (d.get("on") or "").split(".")[0]                                                  # one name (Putter GS5700)
+        mate_ = next((x_ for x_ in devices.values() if x_["kind"] == "tie" and x_.get("name_block") and host_ and (x_.get("on") or "").split(".")[0] == host_), None)
+        if mate_: d["label"], d["name_block"] = mate_["label"], list(mate_["name_block"]); notes.append(f"{d['id']}: tie name {mate_['label']} shared on {host_}")
     net_text_claims = sorted({l["text"] for b in blocks_ for l in b})
     # ---- census block names win for the device inside their symbol
     for comps, rb in census_hits:

@@ -1404,13 +1404,51 @@
    "block": "SGL_TRAN_FUSED",
    "note": "fuse and ground hanging off a cable",
    "seen": "p3 Roma 2026-12-18"
+  },
+  "16x28|w0.48|black,red|l54c0r0|S": {
+   "kind": "block",
+   "block": "SGL_PO_NA_SW",
+   "note": "RCS circle (RCS 5861) with its N / LD boxes: a remote-controlled pole switch",
+   "seen": "p6 Putter A1 2026-12-18"
+  },
+  "17x17|w0|purple|l48c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SUB_SOURCE",
+   "note": "substation circle (Gilbert Sub)",
+   "seen": "p6 Putter A1 2026-12-18"
+  },
+  "14x18|w0,0.48|black,red|l38c40r1|F": {
+   "kind": "composite",
+   "block": "SGL_SW_5W_RAM + SGL_CAP",
+   "note": "5-way gear switch, red tie ways, an open way grounded (GS5700)",
+   "seen": "p6 Putter A1 2026-12-18"
+  },
+  "5x21|w0,0.36,0.48|black|l31c32r1|F": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "thin 2-way PME, elbows both ends (PME4599)",
+   "seen": "p6 Putter A1 2026-12-18"
+  },
+  "9x10|w0.12,0.48|black|l19c48r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse and ground (P5439154)",
+   "seen": "p6 Putter A1 2026-12-18"
+  },
+  "6x9|w0.12|black|l5c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "sheet match flag (B1)",
+   "seen": "p6 Putter A1 2026-12-18"
   }
  },
  "decor_text": [
   "^[1-9]( ?[1-9])*$",
   "^[RAGTLB]$",
   "^PS$",
-  "^UNKNOWN$"
+  "^UNKNOWN$",
+  "^(N|LD)$",
+  "^[AB][1-3]$"
  ],
  "_about_decor_text": "Regexes for map text that is decoration of a symbol, not a label. Added only when a reviewer confirms the text carries no device information (2026-12-07, Lawrence)."
 }

@@ -346,7 +346,7 @@ for r in sw_labels:
 # BS switches: a circle on the line (Ash: SGL_SW_3W when the map letters its T / L / R legs, SGL_BURD_SW_FUSED when a
 # fuse curve is drawn inside it; BS0184 / BS3970 / BS6094 / BS4066). Rotation from the T leg or the cable axis
 inv["bs_switches"] = []
-_ps_circ = [c_ for c_, rad in circles_big if any(math.dist(r["c"], c_) < rad and re.match(r"(PD|PS|RSR)", r["text"]) for r in black)]
+_ps_circ = [c_ for c_, rad in circles_big if any(math.dist(r["c"], c_) < rad and re.match(r"(PD|PS|RSR|RCS)", r["text"]) for r in black)]
 _bs_used = set()
 for r in bs_labels:
     cands = [(math.dist(c_, r["c"]), i, c_, rad) for i, (c_, rad) in enumerate(circles_big)
@@ -387,7 +387,7 @@ if inv["switch_failures"]: print("switch names with no switch:", " ".join(inv["s
 for c_, rad in circles_big:
     t_in = [r for r in black if math.dist(r["c"], c_) < rad]
     words = " ".join(r["text"] for r in sorted(t_in, key=lambda r: r["c"][1]))
-    m = re.match(r"(PD|PS)\s*(\d{3,4})", words)
+    m = re.match(r"(PD|PS|RCS)\s*(\d{3,4})", words)          # RCS 5861: a remote-controlled pole switch (Putter A1)
     if not m: continue
     ln = nearest_line(c_, rad + 12 * K)
     # on every sheet the switch is where its X or "| |" is drawn, not on whichever run passes nearest the circle
