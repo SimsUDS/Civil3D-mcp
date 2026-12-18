@@ -18,7 +18,7 @@ echo "== rule checks";  python -W ignore $NL/check_netlist.py $OUT/${SHEET}_netl
 echo "== coverage";     python -W ignore $NL/check_coverage.py $OUT/${SHEET}_netlist.json $TEXT $OUT/${SHEET}_census.json --to-ref "$TOREF" \
                           --pdf "$PDF" --page $PAGE --crops $OUT/${SHEET}_review/unexplained --json $OUT/${SHEET}_coverage.json || fail=1
 python -W ignore $NL/review_netlist.py $OUT/${SHEET}_netlist.json "$PDF" $PAGE "$TOREF" $OUT/${SHEET}_review --dpi 220 ${GOLDEN:+--golden $GOLDEN} > /dev/null
-python -W ignore $NL/draft_netlist.py $OUT/${SHEET}_netlist.json $JOB --origin $ORIGIN ${ERASE:+--erase $ERASE} --tie-layers "$TIE_LAYERS" ${NEIGHBOR:+--neighbor $NEIGHBOR} ${ROADS:+--roads $ROADS} | tail -n +1
+python -W ignore $NL/draft_netlist.py $OUT/${SHEET}_netlist.json $JOB --origin $ORIGIN ${ERASE:+--erase $ERASE} ${LINK:+--link} --tie-layers "$TIE_LAYERS" ${NEIGHBOR:+--neighbor $NEIGHBOR} ${ROADS:+--roads $ROADS} | tail -n +1
 echo "== what was drawn"; python -W ignore $NL/check_draft.py $OUT/${SHEET}_netlist.json ${JOB%.json}.report.json $OUT/${SHEET}_census.json                           --to-ref "$TOREF" --tie-layers "$TIE_LAYERS" --json $OUT/${SHEET}_draftcheck.json || fail=1
 echo "== drawn geometry"; python -W ignore $NL/check_geometry.py $OUT/${SHEET}_netlist.json $JOB --json $OUT/${SHEET}_geomcheck.json ${NEIGHBOR:+--neighbor $NEIGHBOR} ${ROADS:+--roads $ROADS} || fail=1
 echo "== known answers"

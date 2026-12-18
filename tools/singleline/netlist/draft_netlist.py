@@ -67,6 +67,7 @@ def simplify(pts, tol):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("net"); ap.add_argument("out")
     ap.add_argument("--origin", required=True); ap.add_argument("--erase")
+    ap.add_argument("--link", action="store_true", help="a staged sheet moving into the main frame: also retire neighbour tie arrows")
     ap.add_argument("--tie-layers", default="{}", help="JSON {tie circuit name: CIRCUIT-n layer} from the sheet config")
     ap.add_argument("--roads", action="append", default=[], help="roads report(s): labels keep off the road lines")
     ap.add_argument("--neighbor", action="append", default=[],
@@ -334,6 +335,7 @@ def main():
     order = {"pri_meter": 1, "pole_switch": 2, "blf": 2, "tie": 3, "fuse": 4, "tap_tran": 4, "capbank": 4, "cap_ground": 4, "elbow": 4, "fi": 5, "tap": 5}
     WAYPT = {}                                           # "<switch>.way<n>" -> drawn terminal point
     RSR_L = []                                           # (edge, end, terminal) of cables into a recloser: drawn as an L
+    NB_POLE_PTS = []                                     # poles the neighbour drew that our cables meet
     VAULT = collections.defaultdict(list)                # vault number -> corner points of its equipment (one box each)
     VMEM = collections.defaultdict(list)
     TIEGRP = set(); SNAP = []; STUB = {}; TAPS = []; STEMS = []; CORNERF = {}; COVER = {}
@@ -360,6 +362,20 @@ def main():
                 if next(e for e in E if e["id"] == eid).get("meter_lead"): continue
                 th_ = math.radians(snap90(away(eid, k), 45)); setp(eid, k, (ip[0] + 8.0 * math.cos(th_), ip[1] + 8.0 * math.sin(th_)))
             for i_, n_ in enumerate(d.get("notes") or []): text(n_, (ip[0], ip[1] - 12.5 - 5.2 * i_))
+            continue
+        if d["id"] in OWNED and kd in ("box", "pothead", "pole") and not (kd == "box" and lab in VNUMS):
+            # the neighbour drew it (linking, Kevin 2026-12-18): nothing of ours is drawn, our cables end on its block
+            o_ = OWNED[d["id"]]; P0 = tuple(o_["pos"])
+            if kd == "box":
+                fp_ = footprint(o_); cc_ = ((fp_[0] + fp_[2]) / 2, (fp_[1] + fp_[3]) / 2)
+                for eid, k, tn in conns: setp(eid, k, cc_)
+            elif kd == "pothead":
+                r_ = o_.get("rot") or 0; L_ = 16.1 if o_["block"] == "SGL_PH_FUSED" else 10.5
+                tip_ = (P0[0] + L_ * math.cos(math.radians(r_)), P0[1] + L_ * math.sin(math.radians(r_)))
+                for eid, k, tn in conns: setp(eid, k, tip_ if tn == "apex" else P0)
+            else:
+                for eid, k, tn in conns: setp(eid, k, P0)
+                NB_POLE_PTS.append(P0)                         # a pole the neighbour drew: our line passes it 7 ft off
             continue
         if kd == "pole":
             ins("SGL_PO_WD_JO_IN", c)
@@ -1280,23 +1296,52 @@ def main():
         u_ = ((b_[0] - a_[0]) / L_, (b_[1] - a_[1]) / L_)
         sp = sorted(((x[0] - a_[0]) * u_[0] + (x[1] - a_[1]) * u_[1]) for x in (p_, q_))
         s0, s1 = max(0.0, sp[0] - 3.0), min(L_, sp[1] + 3.0)
-        if s1 - s0 < 100: return None      # a shared route, not a short stretch by a crossing (Royer's 35 / 83 ft beside Ash's
-                                            # corners near (830, 26000) were triaged as they are, 2026-12-17)
-        if (k_ == 0 and s0 < 10) or (k_ + 1 == len(P_) - 1 and s1 > L_ - 10): return None     # near a terminal end
+        at_nbp = lambda z: any(math.dist(z, q) < 0.5 for q in NB_POLE_PTS + list(OUR_POLES))   # a pole on the shared route moves with it
+        # a shared route, not a short stretch by a crossing (Royer's 35 / 83 ft beside Ash's corners near (830, 26000) were
+        # triaged as they are, 2026-12-17); a route broken at poles the neighbour drew counts whole (linking: Hunt beside
+        # Richman on 85574E - 4403252E)
+        if s1 - s0 < 100 and not (s1 - s0 >= 15 and (at_nbp(a_) or at_nbp(b_)) and SHARED.get(pi_cur[0], 0) >= 100): return None
+        if (k_ == 0 and s0 < 10 and not at_nbp(a_)) or (k_ + 1 == len(P_) - 1 and s1 > L_ - 10 and not at_nbp(b_)): return None     # near a terminal end
         return s0, s1, a_, u_, L_
     def _shift(i_, k_, st_, disp):
         """move the stretch st_ of segment k_ by the vector disp, stepping out square at its ends"""
         P_, B_ = _pts(i_); s0, s1, a_, u_, L_ = st_; b_ = P_[k_ + 1]
         head, tail = s0 < 3.0, s1 > L_ - 3.0
-        if (head and k_ == 0) or (tail and k_ + 1 == len(P_) - 1): return False            # a terminal end stays put
+        nbp_ = lambda z: any(math.dist(z, q) < 0.5 for q in NB_POLE_PTS + list(OUR_POLES))
+        if (head and k_ == 0 and not nbp_(a_)) or (tail and k_ + 1 == len(P_) - 1 and not nbp_(b_)): return False   # a terminal end stays put
+                                                                                     # (not at a pole the neighbour drew)
         sh = lambda pt: (pt[0] + disp[0], pt[1] + disp[1]); at = lambda s__: (a_[0] + u_[0] * s__, a_[1] + u_[1] * s__)
         mid = [sh(a_) if head else sh(at(s0)), sh(b_) if tail else sh(at(s1))]
         new = P_[:k_] + ([] if head else [a_, at(s0)]) + mid + ([] if tail else [at(s1), b_]) + P_[k_ + 2:]
         m_n = len(new) - len(P_[:k_]) - len(P_[k_ + 2:])
         nb = B_[:k_] + [None] * (m_n - 1) + [B_[k_ + 1]] + B_[k_ + 2:]   # the point replacing b_ keeps its bulge
         creates[i_]["points"] = [dict({"x": round(x, 4), "y": round(y, 4)}, **({"bulge": bb} if bb else {})) for (x, y), bb in zip(new, nb)]
+        # one of our poles at a moved end goes with the line, once, and every other cable of ours ending there follows it
+        for z_, moved_ in ((a_, head), (b_, tail)):
+            q_ = next((q for q in OUR_POLES if math.dist(q, z_) < 0.5), None)
+            if not moved_ or q_ is None or q_ in POLE_MOVED: continue
+            POLE_MOVED[q_] = disp; move_dev_block(OUR_POLES[q_], *disp)
+            for i2 in OURS():
+                if i2 == i_: continue
+                pts2 = creates[i2]["points"]
+                for qq in (pts2[0], pts2[-1]):
+                    if math.dist((qq["x"], qq["y"]), q_) < 0.5: qq["x"], qq["y"] = round(qq["x"] + disp[0], 4), round(qq["y"] + disp[1], 4)
         warnings.append(f"{creates[i_].get('linetype')} run moved {math.hypot(*disp):.1f} ft off the neighbour's cable along it ({s1 - s0:.0f} ft)")
         return True
+    OUR_POLES = {tuple(x["pos"]): x for x in PLACE if x["block"] == "SGL_PO_WD_JO_IN" and D.get(x["dev"] or "", {}).get("kind") == "pole"} if NB_CAB else {}
+    POLE_MOVED = {}
+    SHARED, pi_cur = collections.Counter(), [None]       # ft of our cables lying along each neighbour cable (within SEP)
+    for i in OURS():
+        P_, B_ = _pts(i)
+        for k in range(len(P_) - 1):
+            a_, b_ = P_[k], P_[k + 1]; L0 = math.dist(a_, b_)
+            if B_[k] or L0 < 1: continue
+            for p_, q_, pi_ in NBS:
+                M_ = math.dist(p_, q_); w_ = ((q_[0] - p_[0]) / M_, (q_[1] - p_[1]) / M_); Nn = (-w_[1], w_[0])
+                if abs(((b_[0] - a_[0]) * w_[0] + (b_[1] - a_[1]) * w_[1]) / L0) < 0.995: continue
+                if max(abs((z[0] - p_[0]) * Nn[0] + (z[1] - p_[1]) * Nn[1]) for z in (a_, b_)) >= SEP - 0.5: continue
+                sp = sorted(((z[0] - p_[0]) * w_[0] + (z[1] - p_[1]) * w_[1]) for z in (a_, b_))
+                SHARED[pi_] += max(0.0, min(sp[1], M_) - max(sp[0], 0.0))
     for _ in range(12) if NBS else []:
         moved = False
         for i in OURS():
@@ -1306,7 +1351,7 @@ def main():
                     M_ = math.dist(p_, q_); w_ = ((q_[0] - p_[0]) / M_, (q_[1] - p_[1]) / M_); Nn = (-w_[1], w_[0])
                     a_, b_ = P_[k], P_[k + 1]; L0 = math.dist(a_, b_)
                     if L0 < 15 or abs(((b_[0] - a_[0]) * w_[0] + (b_[1] - a_[1]) * w_[1]) / L0) < 0.995: continue
-                    st = _stretch(i, k, p_, q_)
+                    pi_cur[0] = pi_; st = _stretch(i, k, p_, q_)
                     if not st: continue
                     off = lambda pt: (pt[0] - p_[0]) * Nn[0] + (pt[1] - p_[1]) * Nn[1]   # across the neighbour's cable
                     st_end = lambda s__: (st[2][0] + st[3][0] * st[0 if s__ == 0 else 1], st[2][1] + st[3][1] * st[0 if s__ == 0 else 1])
@@ -1325,7 +1370,7 @@ def main():
                             if om * on >= 0 or abs(om) >= SEP + 12: continue
                             sp_ = sorted(((x[0] - p_[0]) * w_[0] + (x[1] - p_[1]) * w_[1]) for x in (c_, d_))
                             if min(sp_[1], M_) - max(sp_[0], 0.0) < 60: continue
-                            stm = _stretch(j, m, p_, q_)
+                            pi_cur[0] = pi_; stm = _stretch(j, m, p_, q_)
                             if stm and (best is None or abs(om) < abs(best[2])): best = (j, m, om, stm)
                     if best:
                         # where the neighbour's cable goes on: 20 ft along its pieces before p_ and after q_
@@ -1355,6 +1400,21 @@ def main():
                             m_ = st_end(0); sides = [off(x) - off(m_) for x in _ours_near(m_, i)]
                             sg = -1 if sum(1 for v in sides if v < -1) > sum(1 for v in sides if v > 1) else 1
                         dl = sg * SEP - (min(o0, o1) if sg > 0 else max(o0, o1))
+                        # the side clear of the neighbour's blocks wins (Hunt beside Richman: PD 6397's circle hangs under the line)
+                        def hits_nb(dl_):                      # the neighbour's blocks on that side of its whole cable, 15 ft out
+                            NP_ = NBP[pi_]; sd_ = 1 if dl_ > 0 else -1; n_ = 0
+                            for x_ in NB_PL:
+                                if not x_["block"].startswith(("SGL_PO_SW", "SGL_PH", "SGL_BOX", "SGL_SW_", "SGL_TRAN", "SGL_PMH")): continue
+                                fp_ = footprint(x_); cx_ = ((fp_[0] + fp_[2]) / 2, (fp_[1] + fp_[3]) / 2)
+                                for g0, g1 in zip(NP_, NP_[1:]):
+                                    Lg = math.dist(g0, g1)
+                                    if Lg < 1: continue
+                                    ug = ((g1[0] - g0[0]) / Lg, (g1[1] - g0[1]) / Lg); t_ = (cx_[0] - g0[0]) * ug[0] + (cx_[1] - g0[1]) * ug[1]
+                                    o_ = (cx_[0] - g0[0]) * Nn[0] + (cx_[1] - g0[1]) * Nn[1]
+                                    if -3 <= t_ <= Lg + 3 and 1.0 < o_ * sd_ < 15: n_ += 1; break
+                            return n_
+                        dl2 = -sg * SEP - (min(o0, o1) if -sg > 0 else max(o0, o1))
+                        if hits_nb(dl) > hits_nb(dl2): dl = dl2
                         if not _shift(i, k, st, (Nn[0] * dl, Nn[1] * dl)): continue
                     moved = True; break
                 if moved: break
@@ -1821,7 +1881,9 @@ def main():
     if a.erase:
         q = json.load(open(a.erase)); ents = q.get("entities") or q.get("result", {}).get("entities", [])
         erase = [e["handle"] for e in ents]
-    if RET_H and not a.erase: erase += RET_H              # a redraw (--erase) comes after these are gone already
+    # a redraw (--erase) comes after these are gone already; a staged sheet linked into the main frame (--link) erases its
+    # staged copy and retires the neighbours' arrows to it in the same apply (Kevin 2026-12-18: stage, then link)
+    if RET_H and (not a.erase or a.link): erase += RET_H
     job = {"version": 1, "creates": creates, "copies": copies, "edits": edits, "erase": erase}
     json.dump(job, open(a.out, "w"), indent=1)
     JOINED = sorted(d["id"] for d in D.values() if d["kind"] == "tie" and not any(x["dev"] == d["id"] for x in PLACE))
