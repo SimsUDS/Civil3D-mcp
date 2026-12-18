@@ -239,7 +239,9 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   PMH5981 = PME_05 r270). PME_01 deep 2-way box vs PME_05 thin.
 - **Fuses, BLF, TAP:** a fuse squiggle with a BF number = SGL_BLF on the line, run broken at ±5.4 ft. The BF number in a
   stack (up to 18 units off) is the BLF's, not an unfused pothead's beside it, and its rating ("20A") is not a cable size.
-  An empty BLF side next to an empty pothead side joins straight to it (Roma BLF3 / 1005365E). Pothead with fuse
+  An empty BLF side next to an empty pothead side joins straight to it (Roma BLF3 / 1005365E). A BLF with no line through it
+  lies along the drop from the pothead above it (Putter B1 BF00047). A pole number printed right over the BF number
+  heads its stack, unless it is the pothead's own number (then the pothead heads it, Roma). Pothead with fuse
   (FD) = SGL_PH_FUSED. A fuse the map draws at a corner of a way's cable hangs from that corner of the drawn cable, and
   the cable runs unbroken from the terminal (Kevin 2026-12-08, GS2898 way 1; replaces an "in line" rule; G4). A way the
   map shows with a fuse at the terminal gets SGL_TRAN_FUSED r270. A TAP's X crossing point sits on the conduit and joins
@@ -269,6 +271,8 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   (Harvard X5091711). A box the map draws vault-size (16 ft+) grows to hold a turn just past it (Complex BOX?2).
   A UG run slanting into a box stays one sloped piece when it leans 15 deg or more, or 10 deg or more over 100 ft
   (Putter A1 C16, 11 deg for 120 ft, was squared into a 23 ft jog); shorter shallow pieces are squared.
+  A step is pulled inside a box only when the run carries on square past it; a step onto a sloped piece stays
+  outside (Putter B1 V5202157).
 - **Ties:** pole-switch tie = SGL_SYM_ARR_DC at the arm end on the tie side, pointing away along the line, on the tie's
   layer, tie name lines (the map's red text, not its red cable size) stacked at the tip; no extra tie cable. The arm
   end is measured along the drawn switch, also on a slanted line (RCS 5861). Several tie arrows on one gear switch share

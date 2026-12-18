@@ -339,7 +339,8 @@ def main():
     BLF_POLE = {}; BLF_POLE_OF = {}                        # a BLF on a pothead's pole: that pole number heads its stack
     for b_ in (x for x in D.values() if x["kind"] == "blf"):
         ph_ = min((x for x in D.values() if x["kind"] == "pothead" and x.get("label")), key=lambda x: math.dist(x["pos"], b_["pos"]), default=None)
-        if ph_ and math.dist(ph_["pos"], b_["pos"]) * S <= 40: BLF_POLE[ph_["id"]] = b_["id"]; BLF_POLE_OF[b_["id"]] = ph_["label"]
+        if ph_ and math.dist(ph_["pos"], b_["pos"]) * S <= 40 and not b_.get("structure"):   # a pole number the map prints
+            BLF_POLE[ph_["id"]] = b_["id"]; BLF_POLE_OF[b_["id"]] = ph_["label"]              # over the BF heads it (Putter B1)
     VNUMS = {d_["vault"] for d_ in D.values() if d_.get("vault")}
     ELB_ON = {d_["on"].split(".")[0] for d_ in D.values() if d_["kind"] == "elbow" and d_.get("on")}
 
@@ -684,7 +685,7 @@ def main():
                 if d.get("label2"):                            # the note under the circle (LOAD BREAK, Ash PS 6367)
                     pc_ = (c[0] + nv[0] * sd * 13.0, c[1] + nv[1] * sd * 13.0); text(d["label2"], (pc_[0], pc_[1] - 15.5))
             elif kd == "blf":                                  # one stack (block_conventions V5092568 / BF07957)
-                stack = [BLF_POLE_OF.get(d["id"])] + [lab, d.get("amps")]
+                stack = [BLF_POLE_OF.get(d["id"]) or d.get("structure")] + [lab, d.get("amps")]
                 for dy_, s_ in zip((5.7, 10.6, 15.1), stack):
                     if s_: text(s_, (c[0] - 6.8 + CW * len(s_) / 2, c[1] - dy_ - H / 2))
             elif lab: text(lab, (c[0] + 14, c[1] - 14))
@@ -1010,6 +1011,10 @@ def main():
                     for ax in (0, 1):                                  # ax: the run's axis (0 = level, 1 = upright)
                         o = 1 - ax
                         if abs(a_[o] - c0[o]) > 0.3 or abs(s_[ax] - a_[ax]) > 0.2: continue
+                        # only where the run carries on square past the step: a step onto a sloped piece stays outside
+                        # (Putter B1 V5202157: the run slopes 5 ft over 67 ft on to S5202156)
+                        n_ = P_[k + 2 * dirn] if 0 <= k + 2 * dirn < len(P_) else None
+                        if n_ is not None and abs(n_[o] - s_[o]) > 0.2: continue
                         # a conduit on to end equipment stays as drawn: the pad / dot moves with its straight conduit
                         # instead (Kevin 2026-12-17, P5742958 beyond X5742957)
                         far_ = P_[-1] if dirn > 0 else P_[0]

@@ -538,7 +538,12 @@ for q in s_curves:
     if any(math.dist(q, c_) < rad + 6 * K for c_, rad in meter_circles) or not inside(ref(q)): continue
     if any(math.dist(q, t_) < 7 * K for t_ in _tri_pg): continue              # a fused pothead's fuse, not a BLF
     ln = nearest_line(q, 3 * K)
-    inv["blfs"].append({"c_ref": ref(q), "line_dir": math.degrees(math.atan2(ln[3][1] - ln[2][1], ln[3][0] - ln[2][0])) if ln else 0.0})
+    dir_ = math.degrees(math.atan2(ln[3][1] - ln[2][1], ln[3][0] - ln[2][0])) if ln else 0.0
+    if not ln:                                     # no line through it: it hangs between a pothead and the line below
+        t_ = min(_tri_pg, key=lambda t_: math.dist(q, t_), default=None)   # (Putter B1 BF00047 under 1171784E)
+        if t_ and math.dist(q, t_) < 20 * K:
+            a_, b_ = ref(q), ref(t_); dir_ = math.degrees(math.atan2(b_[1] - a_[1], b_[0] - a_[0]))
+    inv["blfs"].append({"c_ref": ref(q), "line_dir": dir_})
 # 3e. substations: the big purple circle, named by the words printed beside it (FULLERTON / SUB, GILBERT / SUB)
 inv["subs"] = []
 for d in D:

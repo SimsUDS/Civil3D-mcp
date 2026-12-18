@@ -294,6 +294,12 @@ def main():
                     x_["fd"] = None; notes.append(f"{x_['id']}: {devices[did]['label']} is {did}'s number")
         amp = [t for t in TXT if re.fullmatch(r"\d{1,3}A", t["text"]) and dist(t["c_ref"], b["c_ref"]) < 15]
         if amp: devices[did]["amps"] = min(amp, key=lambda t: dist(t["c_ref"], b["c_ref"]))["text"]
+        if bf:                                             # the pole number printed right over the BF number heads the stack
+            bt_ = min(bf, key=lambda t: dist(t["c_ref"], b["c_ref"]))          # (Putter B1: 1204103E / BF00047 / 25A, no pole symbol)
+            pn_ = [t for t in TXT if re.fullmatch(r"\d{6,7}[EH]", t["text"]) and abs(t["c_ref"][0] - bt_["c_ref"][0]) < 5 and 2 < bt_["c_ref"][1] - t["c_ref"][1] < 6]
+            # (not a pothead's own number: that pothead heads the stack already, Roma 4392837E / BF06810)
+            if pn_ and not any(x_["kind"] == "pothead" and x_.get("label") == pn_[0]["text"] for x_ in devices.values()):
+                devices[did]["structure"] = pn_[0]["text"]
     # capacitor banks: red kVAR number + red letter (F/A/S) + equipment / structure numbers (rule 2: from the symbol text)
     red = [t for t in TXT if t.get("fill") == [1.0, 0.0, 0.0] and in_poly(t["c_ref"], cloud)]
     KIND = {"F": "Fixed", "A": "Automatic", "S": "Switched"}
@@ -1363,6 +1369,8 @@ def main():
             if e[key] in OVR.get("dead_end", {}): notes.append(f"{e['id']}: {e[key]} is a dead end by override: {OVR['dead_end'][e[key]]}"); e[key] = "D" + e[key][1:]
     for did_, on_ in OVR.get("device_on", {}).items():  # a person: the symbol hangs on this terminal (map read wrongly)
         if did_ in devices: devices[did_]["on"] = on_["on"]; notes.append(f"{did_} on {on_['on']} by override: {on_['why']}")
+    for d in devices.values():                            # a second label that is its own rating, read again (Putter BF00047 25A)
+        if d.get("label2") and d["label2"] in (d.get("amps"), d.get("structure")): d.pop("label2")
     net = {"sheet": a.sheet, "circuit": a.circuit, "frame": "ref", "ft_per_unit": FT, "cloud": [list(p) for p in cloud],
            "devices": devices, "edges": edges,
            "junctions": {k: list(v) for k, v in jpos.items() if any(k in (e["a"], e["b"]) for e in edges) or any(k in b for b in bonds)},

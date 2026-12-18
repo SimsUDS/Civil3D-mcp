@@ -1440,6 +1440,30 @@
    "block": null,
    "note": "sheet match flag (B1)",
    "seen": "p6 Putter A1 2026-12-18"
+  },
+  "1x5|w0.48|other|l1c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad line at the sheet edge",
+   "seen": "p7 Putter B1 2026-12-18"
+  },
+  "5x13|w0,0.12,0.48|black|l25c16r1|F": {
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE",
+   "note": "fused pad with the elbow chevron on its feed (P5438907)",
+   "seen": "p7 Putter B1 2026-12-18"
+  },
+  "3x10|w0,0.48,0.72|black|l20c0r2|F": {
+   "kind": "block",
+   "block": "SGL_BLF",
+   "note": "fuse loop on the line at a pole (BF00047)",
+   "seen": "p7 Putter B1 2026-12-18"
+  },
+  "5x7|w0,0.72|black|l10c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead triangle with its tail (1171784E)",
+   "seen": "p7 Putter B1 2026-12-18"
   }
  },
  "decor_text": [
