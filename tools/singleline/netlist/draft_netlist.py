@@ -894,7 +894,7 @@ def main():
             if "." in jn or not jn.startswith("J"): continue
             src = (P_[ik]["x"], P_[ik]["y"]); dst = (P_[tk]["x"], P_[tk]["y"])
             for c_ in creates:
-                if c_ is creates[ci] or c_.get("type") != "polyline": continue
+                if c_ is creates[ci] or c_.get("type") != "polyline" or len(c_["points"]) < 2: continue   # one emptied before
                 for q in (c_["points"][0], c_["points"][-1]):
                     if math.dist((q["x"], q["y"]), src) < 0.05: q["x"], q["y"] = round(dst[0], 4), round(dst[1], 4)
             creates[ci]["points"] = []; break
@@ -965,6 +965,7 @@ def main():
                 for dirn in (1, -1):
                     k = ic + dirn
                     if not (0 <= k < len(P_) and 0 <= k + dirn < len(P_)): continue
+                    if k + dirn in (0, len(P_) - 1): continue      # the step's far point is a cable end (a terminal): never moves (Raybestos pothead tip)
                     a_, s_ = P_[k], P_[k + dirn]                        # a_: end of the level piece; a_ -> s_: the step
                     for ax in (0, 1):                                  # ax: the run's axis (0 = level, 1 = upright)
                         o = 1 - ax

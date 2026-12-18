@@ -66,18 +66,20 @@ def main():
     # ---- text
     claims = set()
     for d in D.values():
-        for k in ("label", "pnum", "vault", "structure", "kvar", "amps", "fd", "pole", "kva", "label2", "tie_size"):
+        for k in ("label", "pnum", "vault", "structure", "kvar", "amps", "fd", "pole", "kva", "label2", "tie_size", "pos_note"):
             if d.get(k): claims.add(str(d[k])); claims.update(str(d[k]).split())
         for l in d.get("name_block", []) + d.get("notes", []): claims.add(l)
     for e in N["edges"]:
         for l in e.get("labels", []): claims.update((l["text"], l["text"].replace(" ", "")))   # "336A" is read as 336 A
     names = set(N.get("red_name_lines", []))
+    IGN = [(o["text"], tuple(o["at"])) for o in (N.get("overrides") or {}).get("ignore_text", [])]   # a person: out of scope
     fixed = {(f["read"], tuple(f["at"])) for f in (N.get("overrides") or {}).get("text", [])}   # read by a person
     for t in json.load(open(a.text))["lines"]:
         c = t.get("c_ref")
         if not c or not in_poly(c, cloud): continue
         x = t["text"].strip()
         if any(x == r_ and math.dist(c, at_) < 3 for r_, at_ in fixed): continue
+        if any(x == r_ and math.dist(c, at_) < 3 for r_, at_ in IGN): continue
         if re.fullmatch(r"\d{5,8}F", x): x = x[:-1] + "E"     # a pole number never ends in F (a misread E)
         if t.get("fill") == [0.18, 0.18, 0.18]: continue    # street names (gray) belong to the base map
         if x in claims or any(m.match(x) for m in decor): continue

@@ -1110,6 +1110,114 @@
    "block": "SGL_PH",
    "note": "pothead (green circuit colour) (Richman p4: drawn 430/400 scale, smaller and with fewer strokes than p10)",
    "seen": "p4 Richman 2026-12-18"
+  },
+  "5x7|w0.12,0.48|black|l14c16r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_DE",
+   "note": "transformer box with fuse squiggle (P5317045)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "8x11|w0,0.48|black|l42c24r0|F": {
+   "kind": "composite",
+   "block": "SGL_JBAR_3W + SGL_LBE",
+   "note": "3-way junction bar with chevrons on its legs (Hunt J303A area)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "6x7|w0.12,0.48|black|l43c24r0|S": {
+   "kind": "composite",
+   "block": "SGL_JBAR_3W + SGL_TRAN_FUSED",
+   "note": "3-way junction bar with a fuse + ground hanging off a leg (as J573)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "25x25|w0|purple|l56c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SUB_SOURCE",
+   "note": "substation circle (Fullerton Sub)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "7x14|w0,0.48|black,green,red|l21c32r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_4W_RAM",
+   "note": "4-way gear switch, its red tie legs drawn down from the ways (GS1307; the tie arrows are their own symbol)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "7x10|w0,0.12,0.48|black,green|l32c24r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_3W_RAG",
+   "note": "3-way RAG gear switch (R A G letters, ground arrows)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "7x11|w0,0.48|black,green|l8c24r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_3W_RAM",
+   "note": "3-way gear switch in its box",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "5x8|w0.12,0.48|black|l14c16r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_DE",
+   "note": "transformer box with fuse squiggle (P5614322)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "6x8|w0,0.12,0.48|black|l17c48r1|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse curl (letters B A; Hunt P5438669), as P5445377",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "2x3|w0.48|red|l1c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "red label leader arrow tip (X5464757)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "3x5|w0.48|black|l5c0r0|S": {
+   "kind": "block",
+   "block": "SGL_LBE",
+   "note": "double chevron (elbows) on a conduit into a 1-phase dot (Hunt P5464758)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "7x21|w0.72|red|l13c0r0|S": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red fault-indicator pennant (FI06009, 600A POS.1)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "15x21|w0,0.72|green,red|l17c0r0|F": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red fault-indicator pennant with leader (FI06126)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "4x6|w0,0.72|green|l4c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green circuit colour)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "5x7|w0,0.72|green|l7c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead (green, pointing along the line)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "4x8|w0.48|red|l30c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SYM_ARR_DC",
+   "note": "red tie arrows (BERLIN, three ways)",
+   "seen": "p11 Hunt 2026-12-18"
+  },
+  "8x9|w0,0.48,0.72|black,green|l4c0r1|F": {
+   "kind": "composite",
+   "block": "SGL_BOX + SGL_PH",
+   "note": "structure box with a pothead pointing into it (V55246.. / 1748173E)",
+   "seen": "p16 Raybestos 2026-12-18"
+  },
+  "18x20|w0,0.48,0.72|black|l52c0r0|F": {
+   "kind": "composite",
+   "block": "SGL_PO_SW + SGL_PH",
+   "note": "PS circle with a pothead triangle beside it (PS 7433)",
+   "seen": "p16 Raybestos 2026-12-18"
   }
  },
  "decor_text": [

@@ -60,6 +60,12 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
     edge (G20). Guards treat it as drawn (D4, D5, G3, G5).
   - A run that leaves the sheet ends in an arrow on its own layer (`"continue"` override names the next device).
   - A structure box stays off the neighbour's cables (G20).
+- **Staging, then linking** (Kevin 2026-12-18, from Hunt on): circuits that share corridors with drawn ones (Hunt runs
+  Richman's Walnut poles) are first drawn complete and alone, each in its own staging area above the main frame
+  (origin 0, 27000 + 5000·k: Hunt k=1, Raybestos 2, Berlin 3, Complex 4, Harvard 5, Roma 6, Putter 7+), with no
+  neighbours and no merging. When every circuit is in, one linking pass places them all into the main frame together:
+  parallel corridors 7 ft apart, shared structures drawn once, crossings hopped. Lawrence, Ash, Royer and Richman stay
+  in the main frame as drawn.
 - **Registration of extra pages:** similarity transform onto page 1, seeded by shared symbols (sub circle, shared PS),
   checked by streets. Use the title-block scale (Richman 430/400). Overview/index sheets fit by streets with the sub as
   anchor. A full-size source map (Ash `00790.pdf`) replaces a small overview page: place it by shared labels and
@@ -74,7 +80,8 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   Check its `--review` sheet. A new sheet style (traced, stair-stepped text): learn mode, label each shape once at full
   resolution, skip (`~`) anything unsure. Then score the reads against a known answer and drop prototypes that give
   confident wrong digits: a "?" beats a wrong number.
-- Look-alikes accepted in device numbers: B=8, O=0, S=5, I=1, Z=2. A pole number never ends in F (F → E).
+- Look-alikes accepted in device numbers: B=8, O=0, S=5, I=1, Z=2. A pole number never ends in F (F → E). There is no
+  CS device: "CS####" is a gear switch GS#### (the reader fixes it; Hunt GS4802). J-bar names may carry a letter (J303A).
 - **Symbols:** `symbol_census.py --dict symbol_dictionary.json` labels every symbol type and lists unknown ones.
   `extract_symbols.py` / `detectors.py` find fuse zig-zags, ground taps, chevrons, TAP slashes, S-fuses, FI pennants,
   ferro. Check composite and ambiguous types against Ash before trusting a count.
@@ -105,7 +112,8 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   ring dot (filled or open) sits in the gap or on either dash, and two UG pieces across up to 12 ft (a dash gap at its
   ticks). This runs before pole switch arms are taken, so a lone dash is never read as an arm (PD 0025).
 - **Never delete a cable on a guess.** A 2-point stub is a leftover only if it is under 30 ft and its far end touches nothing.
-- Reading errors go in the sheet's overrides (`drop_runs`, `end`, `linetype`, `text`, `continue`), each with a reason.
+- Reading errors go in the sheet's overrides (`drop_runs`, `end`, `linetype`, `text`, `continue`, `drop_devices`,
+  `device_on`, `ignore_text`), each with a reason.
   Drafting conventions go in code as general rules. Never add a per-sheet special case.
 
 ## 4. Linetypes and phasing
@@ -220,7 +228,8 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   map shows with a fuse at the terminal gets SGL_TRAN_FUSED r270. A TAP's X crossing point sits on the conduit and joins
   both runs (G4). **TAP rotation = the run's angle, 0-180** (the block carries the map's slash; run + 60 leaned it the
   wrong way. Kevin's close-up 2026-12-17).
-- **Fault indicators:** SGL_OH_FI tip at the map's tip, SingleLine leader to the conduit where the map's leader lands
+- **Fault indicators:** "POS.n" printed under an FI's number means it sits on way n of the gear switch it points at
+  (Hunt FI06009 "600A POS.1" on GS1307). SGL_OH_FI tip at the map's tip, SingleLine leader to the conduit where the map's leader lands
   (bent if the map's is). STRUCTURE_NUMBER = the pole's number, empty when that number is on a PD/PS circle.
   ADAPTABLE = FI CURRENT_RATING.
 - **Capacitor banks:** red kVAR box + red letter on its leader = SGL_CAPBANK; F = Fixed, A = Automatic, S = Switched

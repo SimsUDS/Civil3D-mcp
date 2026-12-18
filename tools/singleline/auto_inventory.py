@@ -309,7 +309,7 @@ def _cap_ways(w_in):
     return out
 _boxed = [boxes[k] for k in _name_of if not _name_of[k]["text"].startswith("J")]
 for r in sw_labels:
-    if not re.fullmatch(r"J\d{3}", r["text"]): continue
+    if not re.fullmatch(r"J\d{3}[A-Z]?", r["text"]): continue      # J303A / J637A (Hunt) carry a letter
     lx, ly = r["c"]
     cand = [c_ for c_, _w in ways if abs(c_[0] - lx) < 20 * K and -4 * K < c_[1] - ly < 12 * K and not any(in_box(c_, b) for b in _boxed)]
     rows = []

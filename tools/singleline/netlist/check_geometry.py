@@ -105,6 +105,9 @@ def main():
             if bul[i - 1] or bul[i] or bul[i + 1] or math.dist(pts[i], pts[i + 1]) >= 6: continue
             if (i == 1 and math.dist(pts[0], pts[1]) <= 4) or (i + 2 == len(pts) - 1 and math.dist(pts[-1], pts[-2]) <= 4): continue   # a stub into a side terminal
             t1, t2 = dt(pts[i - 1], pts[i], pts[i + 1]), dt(pts[i], pts[i + 1], pts[i + 2])
+            # a turn inside a structure box is the map's own turn through it (G31; Raybestos V5524638: up into the box, out, down)
+            if any(fb_[0] - 0.1 <= pts[i][0] <= fb_[2] + 0.1 and fb_[1] - 0.1 <= pts[i][1] <= fb_[3] + 0.1
+                   for fb_ in [footprint(x) for x in P if x["block"] == "SGL_BOX" and not x.get("vault")]): continue
             if (t1 > 0) == (t2 > 0) and abs(math.degrees(t1 + t2)) > 150:
                 add("ERROR", "G2 hook", [round(pts[i][0], 1), round(pts[i][1], 1)], f"cable turns back round a {math.dist(pts[i], pts[i + 1]):.1f} ft piece at ({pts[i][0]:.1f},{pts[i][1]:.1f})")
     segs_i = [(i, p, q) for i, (pts, bul) in enumerate(cab) for p, q, b in zip(pts, pts[1:], bul) if not b and math.dist(p, q) > 0.5]
@@ -150,6 +153,13 @@ def main():
                 if ch > 25 or ch < 1 or any(bul[i:j]): continue
                 dev_ = max(_pd(pts[k], a_, d_) for k in range(i + 1, j))
                 if dev_ < 1.0: continue
+                # a copied arc leaves and rejoins one line: the run goes on along the chord on at least one side (an L-turn
+                # out of a way past a crossing is not a tent: Hunt GS4802 way 3)
+                cu_ = lambda u, v: (u[0] * v[0] + u[1] * v[1]) / ((math.hypot(*u) * math.hypot(*v)) or 1)
+                ch_v = (d_[0] - a_[0], d_[1] - a_[1])
+                on_line = (i > 0 and cu_((a_[0] - pts[i - 1][0], a_[1] - pts[i - 1][1]), ch_v) > 0.95) or \
+                          (j < len(pts) - 1 and cu_((pts[j + 1][0] - d_[0], pts[j + 1][1] - d_[1]), ch_v) > 0.95)
+                if not on_line: continue
                 if any(crosses_interior(a_, d_, p2, q2, 0.0) for cj, (pts2, b2) in enumerate(cab) if cj != ci_ for p2, q2 in zip(pts2, pts2[1:])):
                     add("ERROR", "G2 tent", [round(a_[0], 1), round(a_[1], 1)], f"a {ch:.0f} ft bump straddles another cable at ({a_[0]:.0f},{a_[1]:.0f}): one hop, not a copied map arc"); break
     # G23 one polyline per run: no two cables of one linetype meet end to end where no block sits (QC Ash 1)
@@ -171,7 +181,9 @@ def main():
             if h_ <= 8.5 and up_ and max(up_) - min(up_) > 4 and w_ <= max(up_) - min(up_) + 8.5: continue
             # taller only to hold a run that steps inside it, its two levels 2.5 ft clear of the walls (Richman V5565002)
             lv_ = [p[1] for pts, _ in cab for p, q in list(zip(pts, pts[1:])) + list(zip(pts[1:], pts)) if abs(p[1] - q[1]) < 0.2 and fp_[0] - 0.1 < p[0] < fp_[2] + 0.1 and fp_[1] < p[1] < fp_[3]]
-            if w_ <= 8.5 and lv_ and max(lv_) - min(lv_) > 0.5 and h_ <= max(lv_) - min(lv_) + 5.6: continue
+            if w_ <= 8.5 and lv_ and max(lv_) - min(lv_) > 0.5 and h_ <= max(lv_) - min(lv_) + 6.6: continue
+            lu_ = [p[0] for pts, _ in cab for p, q in list(zip(pts, pts[1:])) + list(zip(pts[1:], pts)) if abs(p[0] - q[0]) < 0.2 and fp_[1] - 0.1 < p[1] < fp_[3] + 0.1 and fp_[0] < p[0] < fp_[2]]
+            if h_ <= 8.5 and lu_ and max(lu_) - min(lu_) > 0.5 and w_ <= max(lu_) - min(lu_) + 6.6: continue   # an upright run's step (Raybestos V5524638)
             if max(w_, h_) > 8.5: add("ERROR", "G24 box too big", pl["dev"], f"{pl['dev']} box {w_:.1f} x {h_:.1f} ft, want 8 x 6")
     # G25 text never reads downward or upside down: its angle is within (-80, 100] (drafting rules; QC Ash 1)
     for t in T:
@@ -223,6 +235,11 @@ def main():
             tip = (pl["pos"][0] + sg * half * u[0], pl["pos"][1] + sg * half * u[1])
             hit = [(pts if math.dist(pts[0], tip) < 0.3 else pts[::-1]) for pts, _ in cab if min(math.dist(pts[0], tip), math.dist(pts[-1], tip)) < 0.3]
             if not hit and any(x["block"] == "SGL_SYM_ARR_DC" and math.dist(x["pos"], tip) < 0.3 for x in P): continue   # a tie arrow off the arm (PS 0906)
+            if not hit:                                    # a junction right at the arm tip: two joined cables turn there
+                # (Raybestos PS 7433): follow the branch that goes on straight away from the switch
+                hit = [g2 for pts, _ in cab for k in range(1, len(pts) - 1) if math.dist(pts[k], tip) < 0.3
+                       for g2 in (pts[k:], pts[k::-1]) if math.dist(g2[0], g2[1]) > 0.1
+                       and ((g2[1][0] - g2[0][0]) * u[0] + (g2[1][1] - g2[0][1]) * u[1]) * sg > 0.9 * math.dist(g2[0], g2[1])]
             if not hit and any(x["dev"] != pl["dev"] and x["block"] in ("SGL_PH", "SGL_PH_FUSED", "SGL_BOX") and
                                min(math.dist(tip, q_) for q_ in [x["pos"]] + [attach_point(x)]) < 2.0 for x in P): continue   # the next device right at the arm (Ash pothead 4346516E)
             if not hit:

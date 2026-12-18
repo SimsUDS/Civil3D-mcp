@@ -126,10 +126,13 @@ def main():
     notes = []                                             # what the builder decided that a reviewer may want to see
 
     devices, terminals = {}, []
+    DROP_DEV = OVR.get("drop_devices", {})                 # a person: the reader made a device from something that is not one
     def dev(did, kind, pos, **kw):
         d = {"id": did, "kind": kind, "pos": [round(pos[0], 3), round(pos[1], 3)], **kw}
+        if did in DROP_DEV: notes.append(f"{did} ({kind}) dropped by override: {DROP_DEV[did]}"); return d
         devices[did] = d; return d
     def term(did, name, pos, cap, col=False):
+        if did in DROP_DEV: return
         terminals.append({"pos": tuple(pos), "dev": did, "term": name, "cap": cap, "col": col})
 
     # ================================================================ devices (symbols first)
@@ -883,6 +886,19 @@ def main():
             fi_names.pop(nm, None)
     for nm, f in fi_names.items():                           # an FI whose pennant was not found: flag, do not guess
         devices[nm] = {"id": nm, "kind": "fi", "pos": f["line_ref"], "label": nm, "label_at": f["label_ref"], "on_edge": None}
+    # an FI with "POS.n" printed under its number (Hunt FI06009 "600A POS.1") sits on way n of the gear switch beside it
+    for d in [d for d in devices.values() if d["kind"] == "fi" and d.get("label_at")]:
+        pt_ = next((t for t in TXT if re.fullmatch(r"POS\.?\s?\d", t["text"]) and dist(t["c_ref"], d["label_at"]) < 10), None)
+        if not pt_: continue
+        d["pos_note"] = pt_["text"]; n_ = int(re.search(r"\d", pt_["text"]).group())
+        if d.get("on_edge"): continue
+        gs_ = min((x for x in devices.values() if x["kind"] == "gear_switch"), key=lambda x: dist(x["pos"], d["pos"]), default=None)
+        if not gs_ or dist(gs_["pos"], d["pos"]) > 25: continue
+        e_ = next((e for e in edges if f"{gs_['id']}.way{n_}" in (e["a"], e["b"])), None)
+        if e_:
+            k_ = 0 if e_["a"] == f"{gs_['id']}.way{n_}" else -1
+            d["on_edge"] = e_["id"]; d["on_point"] = [round(v, 3) for v in e_["pts"][k_]]
+            notes.append(f"{d['id']}: {pt_['text']} = way {n_} of {gs_['id']}")
         notes.append(f"{nm}: no pennant found")
 
     if a.symbols:
@@ -1061,7 +1077,7 @@ def main():
         notes.append(f"{d['id']}: cables pass through in pairs {d['pairs']}")
     # equipment outside the cloud that no cable of this sheet reaches is another job's (Royer: P5380585, P5319825)
     wired_ = {n.split(".")[0] for e in edges for n in (e["a"], e["b"])}
-    for d in [d for d in devices.values() if d["kind"] in ("transformer", "box", "pothead", "pole") and d["id"] not in wired_ and not in_poly(d["pos"], cloud)]:
+    for d in [d for d in devices.values() if d["kind"] in ("transformer", "box", "pothead", "pole", "gear_switch") and d["id"] not in wired_ and not in_poly(d["pos"], cloud)]:
         del devices[d["id"]]; notes.append(f"{d['id']}: outside the cloud and on none of its cables (not drawn)")
     # a run that leaves the sheet ends in an arrow on its own layer with "TO <next device>" / "& LOAD" (block_conventions
     # 6); the next device is on another sheet, so a person names it
@@ -1203,6 +1219,8 @@ def main():
             on_run = [q for q in RINGS if poly_proj(q, e["pts"])[0] < 1.5]
             if "." not in n and n.startswith("O") and "OH" in e.get("linetype", "") and any(dist(e["pts"][k], q) <= 10.0 for q in on_run):
                 e[key] = "D" + n[1:]; notes.append(f"{e['id']}: end {n} is a dead end on a ring pole")
+    for did_, on_ in OVR.get("device_on", {}).items():  # a person: the symbol hangs on this terminal (map read wrongly)
+        if did_ in devices: devices[did_]["on"] = on_["on"]; notes.append(f"{did_} on {on_['on']} by override: {on_['why']}")
     net = {"sheet": a.sheet, "circuit": a.circuit, "frame": "ref", "ft_per_unit": FT, "cloud": [list(p) for p in cloud],
            "devices": devices, "edges": edges,
            "junctions": {k: list(v) for k, v in jpos.items() if any(k in (e["a"], e["b"]) for e in edges) or any(k in b for b in bonds)},

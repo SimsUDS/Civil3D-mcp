@@ -15,7 +15,7 @@ python glyph_reader.py <pdf> <page0> <out.json> [--fills 0,0,0;0.18,0.18,0.18] [
                        [--learn sheet.png] [--review sheet.png [--review-n 48]] [--to-ref s,ax,ay,bx,by]
 python glyph_reader.py --label <learn.json> <glyph_dict.json> "<chars in cluster order>"   (use ~ to skip a cluster)
 """
-import json, math, sys, collections
+import json, math, re, sys, collections
 import numpy as np
 import fitz
 
@@ -344,6 +344,9 @@ def main():
             # learn from upright lines, or from any line whose reading direction is settled by its other letters
             if sc < float(arg("--learn-below", MATCH)) and len(ids) > 1 and                     ((abs(math.sin(th)) < 0.2 and math.cos(th) > 0) or (D and mean > 0.7)):
                 unknown.append((bm, feat, G[i], len(res) - 1))
+    # device-name look-alikes the glyph shapes cannot tell apart: there is no CS device, a C before S#### is a G (Hunt GS4802)
+    for r_ in res:
+        r_["text"] = re.sub(r"\bCS(\d{4})\b", r"GS\1", r_["text"])
     json.dump({"page": pi, "lines": res}, open(out, "w"), indent=1)
     known = sum(1 for r in res if "?" not in r["text"])
     print(f"{len(G)} glyphs in {len(res)} lines; fully read: {known}; unknown glyphs: {sum(r['text'].count('?') for r in res)}")
