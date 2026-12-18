@@ -25,7 +25,7 @@ SRC = {
     "SGL_JBAR_4W": "7011", "SGL_JBAR_3W": "700C", "SGL_SW_3W": "6F93", "SGL_BURD_SW_FUSED": "6F89", "SGL_PMH_PME_05": "6D83",
     "SGL_TRAN_BP": "6C9D", "SGL_PMH_PME_06": "6D8E", "SGL_PMH_PME_09": "6DA6", "SGL_PMH_PME_01": "6D58",
     "SGL_SUB_CUST_PP": "70EA", "SGL_BLF": "6B6F", "SGL_TRAN_PM": "6CE6", "SGL_TRAN_PM_1PH_DEDF_NFUSED": "6CA2",
-    "SGL_PO_NA_SW": "6C39", "SGL_SW_CL_POLE": "6BEE", ("SGL_PO_SW", "PS"): "6BD7", ("SGL_PO_SW", "PD"): "71B7", "SGL_LBE": "6D2B", "SGL_CAPBANK": "6B50", "SGL_TRAN": "6C93", "SGL_CAP": "6D36",
+    "SGL_PO_NA_SW": "6C39", ("SGL_RSR_RAR", "RSR_OPEN CONFIG. IN SERVICE"): "7340", "SGL_SW_CL_POLE": "6BEE", ("SGL_PO_SW", "PS"): "6BD7", ("SGL_PO_SW", "PD"): "71B7", "SGL_LBE": "6D2B", "SGL_CAPBANK": "6B50", "SGL_TRAN": "6C93", "SGL_CAP": "6D36",
     ("SGL_TRAN_PM_SW_FUSED", "LB-ELBOWS-ALL"): "6D13", ("SGL_TRAN_PM_SW_FUSED", "LB-ELBOWS-LEFT"): "78C3", ("SGL_TRAN_PM_SW_FUSED", "LB-ELBOWS-RIGHT"): "78CF",
 }
 TXT_SRC = "6C79"             # template Standard 3.2 text; labels are copies of it (create has no style field)
@@ -333,6 +333,7 @@ def main():
                 at[p_] = list(at.get(q_, []))
     order = {"pri_meter": 1, "pole_switch": 2, "blf": 2, "tie": 3, "fuse": 4, "tap_tran": 4, "capbank": 4, "cap_ground": 4, "elbow": 4, "fi": 5, "tap": 5}
     WAYPT = {}                                           # "<switch>.way<n>" -> drawn terminal point
+    RSR_L = []                                           # (edge, end, terminal) of cables into a recloser: drawn as an L
     VAULT = collections.defaultdict(list)                # vault number -> corner points of its equipment (one box each)
     VMEM = collections.defaultdict(list)
     TIEGRP = set(); SNAP = []; STUB = {}; TAPS = []; STEMS = []; CORNERF = {}; COVER = {}
@@ -606,7 +607,12 @@ def main():
                 gk = geo[eid] if k == 0 else geo[eid][::-1]; fr_ = next((q for q in gk if math.dist(q, me_) > 6), gk[-1])
                 turns = (abs(fr_[0] - me_[0]) > abs(fr_[1] - me_[1])) if v_ax else (abs(fr_[1] - me_[1]) > abs(fr_[0] - me_[0]))
                 axis = tn == oh_name and len(ohc) < 2 and off_ <= 1.5 and math.dist(me_, p_oh) > 3.0 and turns
-                setp(eid, k, tip if tn == tip_name else p_oh, ("v!" if v_ax else "h!") if axis else None)
+                # an overhead cable whose map line heads off toward the tip side leaves the base square to the axis first,
+                # never back along the pothead past its tip (Putter B3 4925993E: its OH line to 1574818E ran over the UG cable)
+                ua_ = (math.cos(math.radians(r)), math.sin(math.radians(r)))
+                back_ = tn == oh_name and not axis and ((fr_[0] - p_oh[0]) * ua_[0] + (fr_[1] - p_oh[1]) * ua_[1]) > 0
+                ent_ = ("v!" if v_ax else "h!") if axis else (("h" if v_ax else "v") if back_ else None)
+                setp(eid, k, tip if tn == tip_name else p_oh, ent_)
                 if tn == tip_name: STUB[(eid, k)] = (5.0 * math.cos(math.radians(r)), 5.0 * math.sin(math.radians(r)))
             if d["id"] in BLF_POLE: pass                       # its number heads the BLF's stack (block_conventions)
             elif d.get("fd"):                                  # pole number above the fuse id (map, Ash; QC5 9)
@@ -637,6 +643,8 @@ def main():
                 ins("SGL_SYM_ARR_DC", c, 270, lay=tl)
                 tie_text((c[0], c[1] - 9))
                 continue
+            if on and f"{on}.tie" in WAYPT:                    # off a recloser's tie side, pointing away (Ash RSR 6430 r180)
+                c = WAYPT[f"{on}.tie"]; ins("SGL_SYM_ARR_DC", c, 180, lay=tl); tie_text((c[0] - 40, c[1] - 2)); continue
             if on and on in D and D[on]["kind"] in ("pole_switch", "pothead"):   # beyond a pole switch / pothead
                 o = W(D[on]["pos"]); th = snap90(ang(o, c))
                 # a pole switch's tie arrow starts at the end of its arm (QC4 5: PS 0906 ROYER started 8 ft short)
@@ -661,6 +669,30 @@ def main():
                 ins("SGL_SYM_ARR_DC", c, snap90(th), lay=tl)
                 tie_text((c[0] + 6, c[1] - 8))
             elif not conns: issues.append(f"{d['id']} ({lab}): tie arrow on nothing")
+        elif kd == "pole_switch" and str(lab or "").startswith("RSR"):
+            # a recloser, as Ash drew RSR 6430: SGL_RSR_RAR r0, open in service; the line lands on its right terminal
+            # (14.4, -3.8), the tie leaves its left one (Position1, -12.27, -3.78), its pole number above, notes below
+            num = lab.replace("RSR", "").strip(); ip = (c[0] - 19.8, c[1] + 3.8)   # the line comes down just past its right edge
+            # the block (48 ft tall) slides down its line until no other cable crosses it, 2.5 ft clear (Ash keeps the
+            # row line 30 ft over RSR 6430's terminal; here the map's box sits 11 ft under it)
+            s7 = TPL["7340"]; ex7 = s7["extents"]; px7 = s7["position"]
+            rx0, rx1, ry0, ry1 = ex7["min"]["x"] - px7["x"] - 2.5, ex7["max"]["x"] - px7["x"] + 2.5, ex7["min"]["y"] - px7["y"] - 2.5, ex7["max"]["y"] - px7["y"] + 2.5
+            own_ = {eid for eid, k, tn in conns}
+            segs7 = [(p_, q_) for eid_, g_ in geo.items() if eid_ not in own_ for p_, q_ in zip(g_, g_[1:])]
+            for _ in range(80):
+                box7 = (ip[0] + rx0, ip[1] + ry0, ip[0] + rx1, ip[1] + ry1)
+                if not any(poly_hits_box([p_, q_], box7) for p_, q_ in segs7): break
+                ip = (ip[0], ip[1] - 1.0)
+            ph_, gr_ = ((d.get("rsr_amps") or "").split("/") + ["", ""])[:2]
+            at_ = {"RSR_VAL": num, "CALLOUT_RSR_VAL": num, "RAR_VAL": num, "CALLOUT_RAR_VAL": num}
+            if ph_: at_["PHASE_VAL"] = ph_
+            if gr_: at_["GRND_VAL"] = gr_
+            ins("SGL_RSR_RAR", ip, 0, dyn={"Visibility1": "RSR_OPEN CONFIG. IN SERVICE", "Position1 X": -12.2737, "Position1 Y": -3.7778}, attrs=at_)
+            WAYPT[f"{d['id']}.tie"] = (ip[0] - 12.2737, ip[1] - 3.7778)
+            for eid, k, tn in conns:
+                setp(eid, k, (ip[0] + 14.4, ip[1] - 3.8), "h"); RSR_L.append((eid, k, (ip[0] + 14.4, ip[1] - 3.8)))   # in level to its terminal (Ash)
+            if d.get("pole"): text(d["pole"], (ip[0] + 0.8, ip[1] + 24.9))
+            for i_, n_ in enumerate(d.get("notes") or []): text(n_, (ip[0] - 11.9 + CW * len(n_) / 2, ip[1] - 30.0 - 5.7 * i_))
         elif kd in ("pole_switch", "blf"):
             name = "SGL_BLF" if kd == "blf" else "SGL_SW_CL_POLE" if d.get("state") == "closed" else "SGL_SW_PO_OPEN"
             half = INLINE_HALF[name]
@@ -1546,6 +1578,18 @@ def main():
                     tc = {"x": t["pos"][0] + u_[0] * w_ + v_[0] * H / 2, "y": t["pos"][1] + u_[1] * w_ + v_[1] * H / 2}
                     if abs(tc[ax] - a_[ax]) < 6 and lo < tc[oth] < hi: t["pos"] = (t["pos"][0] + (sh if ax == "x" else 0), t["pos"][1] + (sh if ax == "y" else 0))
                 a_[ax] = round(a_[ax] + sh, 4); b_[ax] = round(b_[ax] + sh, 4)
+
+    # a cable into a recloser comes straight down past its right edge and in level to its terminal (Ash RSR 6430): an L
+    # from its other end, never the map's diagonal through the block
+    for eid, k, T_ in RSR_L:
+        ci = CIDX.get(eid)
+        if ci is None: continue
+        P_ = creates[ci]["points"]
+        if any(q.get("bulge") for q in P_): continue
+        far = P_[-1] if k == 0 else P_[0]; F_ = (far["x"], far["y"])
+        L_ = [F_, (F_[0], T_[1]), T_] if abs(F_[0] - T_[0]) > 0.3 else [F_, T_]
+        L_ = L_ if k == -1 else L_[::-1]
+        creates[ci]["points"] = [{"x": round(x, 4), "y": round(y, 4)} for x, y in L_]
 
     # ------------------------------------------------ a label's span: stretch a run that leaves the sheet (rules §7)
     # A label needs its longest label x 2.412 ft + 6 ft of straight line. Where the run is too short and one end leaves the

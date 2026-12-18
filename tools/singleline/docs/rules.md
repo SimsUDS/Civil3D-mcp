@@ -125,6 +125,15 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   symbol's own. An open end at elbow chevrons pointing into a box lands on that box. An island line that crosses a
   powered line where the map draws no hop joins it there (an unhopped crossing is a junction). A pothead's drop to the
   line (on from its base, or up out of its tip) is never a pole switch's arm.
+- **Ends across a gap** (Putter B3 2026-12-18): an open end facing another cable's end, a BLF's side or a PME's terminal
+  across up to 6 units (heading at it, or turning in at elbow chevrons) ends there; facing a BLF side that already has
+  its cable it tees into that cable; facing the side of a run up to 3 units ahead it tees into the run. A span from a
+  pole to an end that touches nothing, up to 90 ft with nothing near its tip, is where the map line stops (a dead end).
+  A piece up to 5 units across a BLF's axis from a junction to a side that already has its cable is a leg of the
+  line's hop arc. A cable that ends on a pothead from a corner another cable passes through on its way there meets
+  that cable at the corner, off the pothead's axis (Ash 4925993E: junction under the pothead, stub up to its base). A
+  cable folding back onto one device gives its far end to the next device's terminal (pothead tip to pad). A ground
+  drawn inside an A/B pad is the pad's own. Tie arrows on one switch share its name block when theirs are unread.
 - **Never delete a cable on a guess.** A 2-point stub is a leftover only if it is under 30 ft and its far end touches nothing.
 - Reading errors go in the sheet's overrides (`drop_runs`, `end`, `linetype`, `text`, `continue`, `drop_devices`,
   `device_on`, `ignore_text`, `split_runs` (cut a reader run the map draws as one stroke for two cables: Harvard run 2),
@@ -164,7 +173,8 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   sharp corners stay sharp (G9).
 - **Keep the map's heading:** no square step where the map runs diagonally (G30). Long slight-slope OH pieces stay
   sloped; an OH diagonal (15 deg or more) stays diagonal into its pole, and a conduit stays diagonal into a 1-phase dot
-  (Putter B2). A detour off the run's line and back (a squared map curve) is flattened.
+  (Putter B2). A detour off the run's line and back (a squared map curve) is flattened. An overhead cable whose map
+  line heads off toward a pothead's tip side leaves its base square to the axis first (B3 4925993E).
 - **A conduit the map draws straight is drawn straight** (Kevin 2026-12-17, P5742958): a structure box on a conduit
   leaving a pothead's tip square to the pothead sits on the DRAWN tip's line (the pothead block is longer than the map
   triangle), up to 15 ft; the run beyond it and the end equipment move with it.
@@ -262,6 +272,9 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   map shows with a fuse at the terminal gets SGL_TRAN_FUSED r270. A TAP's X crossing point sits on the conduit and joins
   both runs (G4). **TAP rotation = the run's angle, 0-180** (the block carries the map's slash; run + 60 leaned it the
   wrong way. Kevin's close-up 2026-12-17).
+- **Reclosers** (Putter B3 RSR 6430, as Ash drew it): an RSR circle is SGL_RSR_RAR "RSR_OPEN CONFIG. IN SERVICE"
+  (block_conventions). Its line lands on the open end beside the circle; its box strokes go; a free tie arrow hangs off
+  it; ratings (720A/180A) go to PHASE_VAL / GRND_VAL, its notes (LOAD BREAK, LVA N NR) and pole number are text.
 - **Fault indicators:** a red LM#### pill (line monitor, LM0560A beside RCS 0560) is drawn as an SGL_OH_FI, as Ash
   does. A pole number printed right over an FI's number is its STRUCTURE_NUMBER (Berlin 1204066E over
   RFI01347); it wins over the nearest pole. "POS.n" printed under an FI's number means it sits on way n of the gear switch it points at

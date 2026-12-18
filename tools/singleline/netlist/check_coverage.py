@@ -66,7 +66,7 @@ def main():
     # ---- text
     claims = set()
     for d in D.values():
-        for k in ("label", "pnum", "vault", "structure", "kvar", "amps", "fd", "pole", "kva", "label2", "tie_size", "pos_note"):
+        for k in ("label", "pnum", "vault", "structure", "kvar", "amps", "fd", "pole", "kva", "label2", "tie_size", "pos_note", "rsr_amps"):
             if d.get(k): claims.add(str(d[k])); claims.update(str(d[k]).split())
         for l in d.get("name_block", []) + d.get("notes", []): claims.add(l)
     for e in N["edges"]:

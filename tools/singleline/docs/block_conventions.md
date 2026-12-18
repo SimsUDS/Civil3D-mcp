@@ -142,9 +142,13 @@ Source: Ashsingleline.dwg, EXISTING copy. Every block was measured with block_st
 - Attributes Equipment #, Kvar, Structure # are filled. The equipment number shows above the box and the structure number below.
 - **Leader:** a diagonal SingleLine polyline from the "A" tick end to the conductor.
 
-### SGL_RSR_RAR (n = 1)
-- On the line; terminals at (14, −4) and (20, −4). The RSR circle and pole number sit above the block, and the RSR value sits below it.
-- A tie arrow leaves its side when it is a circuit tie.
+### SGL_RSR_RAR (n = 1, Ash RSR 6430)
+- Template sample per visibility (7340 = RSR_OPEN CONFIG. IN SERVICE, as Ash). Rotation 0. Line terminal (14.4, −3.8):
+  the cable comes down just past the block's right edge, at (19.8, −3.8), and in level to it (an L, never the map's
+  diagonal through the block). Tie side at Position1 (−12.27, −3.78): the tie arrow r180 there.
+- Attributes RSR_VAL, CALLOUT_RSR_VAL, RAR_VAL, CALLOUT_RAR_VAL = the number; PHASE_VAL / GRND_VAL from "720A/180A".
+- Pole number text above (−8.8, 23.3); notes under it (LOAD BREAK, LVA N NR) from (−12, −30) down. The block slides down
+  its line until no other cable crosses it (2.5 ft clear).
 
 ### SGL_PO_NA_SW / SGL_RMT_SW (RCS)
 - The RCS circle has "N" and "LD" boxes (attributes Load_Drop_Value, OPERATING_mode, RCS_Number) and is placed beside the switch.

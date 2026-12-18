@@ -535,6 +535,7 @@ def main():
         for k, v in (pl.get("attrs") or {}).items():
             if v and k not in REF_ATTRS: drawn[str(v)] += 1
         if pl["block"] == "SGL_PO_NA_SW" and (pl.get("attrs") or {}).get("RCS_Number"): drawn[f"RCS {pl['attrs']['RCS_Number']}"] += 1
+        if pl["block"] == "SGL_RSR_RAR" and (pl.get("attrs") or {}).get("RSR_VAL"): drawn[f"RSR {pl['attrs']['RSR_VAL']}"] += 1
     want = collections.Counter()
     NB_KL = set()                                      # devices a neighbour sheet drew: their labels are its (G20)
     for spec in a.neighbor:

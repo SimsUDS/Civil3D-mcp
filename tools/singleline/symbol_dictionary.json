@@ -1566,6 +1566,108 @@
    "block": "SGL_SYM_ARR_DC",
    "note": "red tie arrows under a gear switch's ways (GS4856)",
    "seen": "p8 Putter B2 2026-12-18"
+  },
+  "9x12|w0.48|black|l15c0r1|S": {
+   "kind": "composite",
+   "block": "SGL_BOX + SGL_LBE",
+   "note": "small box with elbow chevrons on its legs",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x34|w0,0.12,0.48|black|l25c48r2|F": {
+   "kind": "composite",
+   "block": "SGL_BOX + SGL_LBE + SGL_TRAN_PM_SW_FUSED",
+   "note": "J-bar box with chevrons beside a fused A/B pad (P5600xxx)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "16x19|w0.48,0.72|black|l65c0r0|S": {
+   "kind": "block",
+   "block": "SGL_RSR_RAR",
+   "note": "RSR circle (RSR 6430)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x15|w0,0.48|black|l13c0r1|F": {
+   "kind": "block",
+   "block": "SGL_RSR_RAR",
+   "note": "recloser box with its bypass (RSR 6430)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "7x15|w0,0.48|black,green,red|l9c32r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_4W_RAM",
+   "note": "4-way gear switch, red tie legs (GS4588)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "6x21|w0.36,0.48|black|l27c16r1|S": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "2-way PME with elbows both ends (PME5749)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "10x18|w0,0.12,0.48|black,red|l47c40r1|F": {
+   "kind": "composite",
+   "block": "SGL_SW_5W_RAG + SGL_CAP",
+   "note": "5-way RAG gear switch (R A G letters), grounded ways, red tie legs (GS7379)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "4x21|w0.36,0.48|black|l28c32r1|S": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "thin 2-way PME, elbows both ends (PME6061)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x20|w0,0.12,0.48|black|l24c48r1|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse and ground (P5600260)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x15|w0.12,0.48|black|l10c48r1|S": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse and ground (P5090430)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x10|w0,0.12,0.48|black|l16c32r0|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_1PH_DEDF_NFUSED",
+   "note": "upright A/B pad, no fuse",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "9x13|w0,0.12,0.48|black|l15c32r0|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "upright A/B pad with an open switch and ground",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "2x2|w0.48|red|l1c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "red leader arrowhead (a note's pointer)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "10x22|w0.72|red|l13c0r0|S": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red fault-indicator pill (FI07842)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "5x8|w0,0.12,0.36,0.72|black|l20c0r2|F": {
+   "kind": "block",
+   "block": "SGL_PH_FUSED",
+   "note": "pothead with a fuse curl (1484317E)",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "5x6|w0.12,0.48|black,red|l24c0r0|F": {
+   "kind": "composite",
+   "block": "SGL_SYM_ARR_DC + SGL_TRAN_FUSED",
+   "note": "red tie arrows under GS4588, a fuse on a way's cable",
+   "seen": "p9 Putter B3 2026-12-18"
+  },
+  "4x5|w0.48|red|l20c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SYM_ARR_DC",
+   "note": "red tie arrows under a gear switch's ways",
+   "seen": "p9 Putter B3 2026-12-18"
   }
  },
  "decor_text": [

@@ -387,7 +387,7 @@ if inv["switch_failures"]: print("switch names with no switch:", " ".join(inv["s
 for c_, rad in circles_big:
     t_in = [r for r in black if math.dist(r["c"], c_) < rad]
     words = " ".join(r["text"] for r in sorted(t_in, key=lambda r: r["c"][1]))
-    m = re.match(r"(PD|PS|RCS)\s*(\d{3,4})", words)          # RCS 5861: a remote-controlled pole switch (Putter A1)
+    m = re.match(r"(PD|PS|RCS|RSR)\s*(\d{3,4})", words)    # RSR 6430: a recloser on its line (Putter B3)          # RCS 5861: a remote-controlled pole switch (Putter A1)
     if not m: continue
     ln = nearest_line(c_, rad + 12 * K)
     # on every sheet the switch is where its X or "| |" is drawn, not on whichever run passes nearest the circle
