@@ -986,12 +986,47 @@ def main():
                         P2 = [tuple(q) for q in P2]; P3 = [P2[0]] + [q for p_, q in zip(P2, P2[1:]) if math.dist(p_, q) > 0.05]
                         c_["points"] = [{"x": round(x, 4), "y": round(y, 4)} for x, y in P3]
                         key = "Distance1" if o == 1 else "Distance2"; pl["dyn"][key] = round(nhi - nlo, 3)
-                        e_ = next((e for e in edits if e["ref"].startswith(f"{pl['cid']}:")), None)
+                        e_ = next((e for e in edits if e["ref"].startswith(f"b{pl['cid']}:")), None)
                         if e_ is not None: e_.setdefault("dynamicProperties", {})[key] = pl["dyn"][key]
                         move_dev_block(pl, *((0.0, nlo - olo) if o == 1 else (nlo - olo, 0.0)))
                         warnings.append(f"{pl['dev']}: the step past it moved inside; box {key} {pl['dyn'][key]} ft")
                         break
     box_steps()
+
+    # a cable that turns just past a small box, on a leg from its centre, turns inside it: the box grows on that side to
+    # hold the corner 2.5 ft clear (G31; Complex BOX?2: the green cable turns 8 ft off centre inside the map's 19 ft box)
+    def box_turns():
+        for pl in [x for x in PLACE if x["block"] == "SGL_BOX" and not x.get("vault") and D.get(x["dev"] or "", {}).get("kind") == "box"
+                   and not D.get(x["dev"], {}).get("pairs")]:
+            fp = list(footprint(pl)); c0 = ((fp[0] + fp[2]) / 2, (fp[1] + fp[3]) / 2); grew = False
+            dd_ = D[pl["dev"]]; mc_ = W(dd_["pos"]); mh_ = (dd_.get("w", 0) * S / 2, dd_.get("h", 0) * S / 2)   # the map's box
+            if min(mh_) * 2 < 16: continue                     # only a box the map draws vault-size (Complex BOX?2 19 ft; Ash V5476300 14 ft stays 8 x 6)
+            for c_ in [c_ for c_ in creates if c_.get("type") == "polyline" and c_.get("layer", "").startswith("CIRCUIT")]:
+                P_ = [(q["x"], q["y"]) for q in c_["points"]]
+                for j in range(len(P_)):
+                    if math.dist(P_[j], c0) > 0.6: continue
+                    for k in (j - 1, j + 1):
+                        if not (0 < k < len(P_) - 1): continue
+                        q = P_[k]                              # a corner (not a cable end) one piece from the centre
+                        ax = 0 if abs(q[1] - c0[1]) < 0.2 else 1 if abs(q[0] - c0[0]) < 0.2 else None
+                        if ax is None: continue
+                        lo_, hi_ = (fp[0], fp[2]) if ax == 0 else (fp[1], fp[3])
+                        if lo_ <= q[ax] <= hi_ or min(abs(q[ax] - lo_), abs(q[ax] - hi_)) > 12: continue
+                        # only what G31 asks for: a corner level with the map box's centre, inside its half-width
+                        if ax != 0 or abs(q[1] - mc_[1]) > 1.0 or abs(q[0] - mc_[0]) > mh_[0]: continue
+                        if q[ax] > hi_: hi_ = q[ax] + 2.5
+                        else: lo_ = q[ax] - 2.5
+                        if ax == 0: fp[0], fp[2] = lo_, hi_
+                        else: fp[1], fp[3] = lo_, hi_
+                        grew = True
+            if grew:
+                old_ll = footprint(pl)[:2]
+                pl["dyn"]["Distance2"] = round(fp[2] - fp[0], 3); pl["dyn"]["Distance1"] = round(fp[3] - fp[1], 3)
+                e_ = next((e for e in edits if e["ref"].startswith(f"b{pl['cid']}:")), None)
+                if e_ is not None: e_.setdefault("dynamicProperties", {}).update({"Distance1": pl["dyn"]["Distance1"], "Distance2": pl["dyn"]["Distance2"]})
+                move_dev_block(pl, fp[0] - old_ll[0], fp[1] - old_ll[1])
+                warnings.append(f"{pl['dev']}: grew to {pl['dyn']['Distance2']} x {pl['dyn']['Distance1']} ft to hold a turn inside it")
+    box_turns()
 
     # a way cable out of a switch in a vault the neighbour drew turns 3 ft below that vault's floor, as it does under our
     # own vaults (Richman GS4613 way 2 in the Ash sheet's V5476302 turned 0.6 ft under the floor and ran along it; Ash
@@ -1243,6 +1278,30 @@ def main():
         if not best: issues.append(f"{pl['dev']}: fuse with no drawn cable within 8 ft"); continue
         q = best[2]; dx, dy = q[0] - z[0], q[1] - z[1]
         pl["pos"] = [round(q[0], 3), round(q[1], 3)]; copies[pl["cid"]]["dx"] = round(copies[pl["cid"]]["dx"] + dx, 4); copies[pl["cid"]]["dy"] = round(copies[pl["cid"]]["dy"] + dy, 4)
+        # the fuse never lies along a cable leaving the point it hangs from: point it the square way that clears every
+        # leg there, the map's own side first (Complex FUSE2 hangs below a corner whose legs run up and right)
+        legs_ = []
+        for c_ in creates:
+            if c_.get("type") != "polyline" or not c_.get("layer", "").startswith("CIRCUIT"): continue
+            P2 = [(p_["x"], p_["y"]) for p_ in c_["points"]]
+            for k2, w2 in enumerate(P2):
+                if math.dist(w2, q) < 0.3:
+                    for k3 in (k2 - 1, k2 + 1):
+                        if 0 <= k3 < len(P2) and math.dist(P2[k3], q) > 0.3: legs_.append(math.degrees(math.atan2(P2[k3][1] - q[1], P2[k3][0] - q[0])))
+            for a_, b_ in zip(P2, P2[1:]):                      # passing straight through q
+                if min(math.dist(a_, q), math.dist(b_, q)) > 0.3 and abs((b_[0] - a_[0]) * (q[1] - a_[1]) - (b_[1] - a_[1]) * (q[0] - a_[0])) / (math.dist(a_, b_) or 1) < 0.3 \
+                   and min(a_[0], b_[0]) - 0.3 <= q[0] <= max(a_[0], b_[0]) + 0.3 and min(a_[1], b_[1]) - 0.3 <= q[1] <= max(a_[1], b_[1]) + 0.3:
+                    legs_ += [math.degrees(math.atan2(b_[1] - a_[1], b_[0] - a_[0])), math.degrees(math.atan2(a_[1] - b_[1], a_[0] - b_[0]))]
+        ang_ = lambda u, v: abs((u - v + 180) % 360 - 180)
+        r0 = pl.get("rot") or 0.0
+        if legs_ and min(ang_(r0, l_) for l_ in legs_) < 30:
+            side_ = math.degrees(math.atan2(z[1] - q[1], z[0] - q[0])) if math.dist(z, q) > 0.3 else r0   # where the map has it
+            opts = sorted([r_ for r_ in (0.0, 90.0, 180.0, 270.0) if min(ang_(r_, l_) for l_ in legs_) >= 45], key=lambda r_: ang_(r_, side_))
+            if opts:
+                pl["rot"] = opts[0]
+                e_ = next((e for e in edits if e["ref"].startswith(f"b{pl['cid']}:")), None)
+                if e_ is None: e_ = {"ref": f"b{pl['cid']}:{pl['template']}"}; edits.append(e_)
+                e_["rotationDeg"] = round(opts[0] % 360, 4)
         for t in texts:
             if t["dev"] == pl["dev"]: t["pos"] = (t["pos"][0] + dx, t["pos"][1] + dy)
 

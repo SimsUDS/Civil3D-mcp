@@ -171,6 +171,16 @@ def main():
     for k23, lst in ends23.items():
         if len(lst) == 2 and lst[0] is not lst[1] and lst[0].get("linetype") == lst[1].get("linetype") and lst[0]["layer"] == lst[1]["layer"]            and not any(math.dist(k23, b) < 1.0 for b in blk23) and not any(q.get("bulge") for c in lst for q in c["points"]):
             add("ERROR", "G23 run split", list(k23), f"two {lst[0].get('linetype')} cables meet end to end at ({k23[0]:.0f},{k23[1]:.0f}): one polyline")
+    # G0 the job applies what the report says: each placed block's dynamic sizes and rotation are the edit the job carries
+    # (Richman / Hunt boxes were resized in the report only, 2026-12-18)
+    ED_ = {e_["ref"].split(":")[0]: e_ for e_ in J.get("edits", []) if isinstance(e_.get("ref"), str)}
+    for pl in [x for x in P if x.get("cid") is not None and x.get("create") is None]:   # copies only (TAP is inserted, rules §9)
+        e_ = ED_.get(f"b{pl.get('cid')}") or {}
+        for k_, v_ in (pl.get("dyn") or {}).items():
+            if isinstance(v_, (int, float)) and abs((e_.get("dynamicProperties") or {}).get(k_, 1e9) - v_) > 1e-3:
+                add("ERROR", "G0 job differs from report", pl["dev"], f"{pl['block']} {pl['dev']}: {k_} {v_} in the report, {(e_.get('dynamicProperties') or {}).get(k_)} in the job")
+        if abs(((pl.get("rot") or 0) - (e_.get("rotationDeg") or 0) + 180) % 360 - 180) > 0.01:
+            add("ERROR", "G0 job differs from report", pl["dev"], f"{pl['block']} {pl['dev']}: rotation {pl.get('rot')} in the report, {e_.get('rotationDeg')} in the job")
     # G24 a small structure box (not a vault, no through-pairs) is 8 x 6 ft (BC SGL_BOX; QC Ash 1)
     for pl in P:
         dd = D.get(pl["dev"] or "", {})

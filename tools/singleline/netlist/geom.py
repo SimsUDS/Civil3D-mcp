@@ -244,6 +244,15 @@ def map_bends(g, max_seg=8.0, max_step=60.0, min_turn=30.0, max_turn=150.0, max_
                 d_ = dturn(g[j - 1], g[j], g[j + 1])
                 if tot and (d_ > 0) != (tot > 0) and abs(math.degrees(d_)) > 8: break      # a wobble of the map line is no bend back
                 tot += d_; L += math.dist(g[j], g[j + 1]); j += 1
+            # a bend leaves on a new heading: 10 ft out either side the run must turn at least half the bend's minimum. A
+            # slanted UG tick chained into a straight run (Complex C1 on Lemon St) leaves it on the same heading
+            if j + 1 <= n - 1:
+                pb_ = next((g[k] for k in range(i - 1, -1, -1) if math.dist(g[k], g[i]) >= 10.0), g[0])
+                pa_ = next((g[k] for k in range(j + 1, n) if math.dist(g[k], g[j]) >= 10.0), g[-1])
+                hd_ = head(g[j], pa_) - head(pb_, g[i])
+                while hd_ > math.pi: hd_ -= 2 * math.pi
+                while hd_ < -math.pi: hd_ += 2 * math.pi
+                if abs(math.degrees(hd_)) < min_turn / 2: i += 1; continue
             if min_turn <= abs(math.degrees(tot)) <= max_turn and L <= max_len and i - 1 >= 0 and j + 1 <= n - 1:
                 V = _line_x(g[i - 1], g[i], g[j], g[j + 1] if j + 1 < n else g[j])
                 if V and math.dist(V, g[i]) < max_len and math.dist(V, g[j]) < max_len:
