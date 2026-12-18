@@ -101,6 +101,24 @@ def assign(labels, symbols, reach):
     for d, li, si in pairs:
         if li in ul or si in us: continue
         ul.add(li); us.add(si); out[si] = labels[li][0]
+    # a label left without a symbol takes one whose label can step over to a free symbol within reach (Putter B2:
+    # 973381E took 973380E's pole, the nearer to both, leaving its own pole unnamed and 973380E homeless)
+    li_of = {si: li for d, li, si in pairs if si in out and labels[li][0] == out[si]}
+    for li, (nm, lp) in enumerate(labels):
+        if li in ul: continue
+        for si in sorted((si for si, sp in enumerate(symbols) if si in out and dist(lp, sp) <= reach), key=lambda si: dist(lp, symbols[si])):
+            l2 = li_of.get(si)
+            if l2 is None: continue
+            free = [s2 for s2, sp in enumerate(symbols) if s2 not in out and dist(labels[l2][1], sp) <= reach]
+            if not free: continue
+            s2 = min(free, key=lambda s2: dist(labels[l2][1], symbols[s2]))
+            out[s2] = labels[l2][0]; li_of[s2] = l2; out[si] = nm; li_of[si] = li; ul.add(li); break
+    # last: a label still homeless takes a free symbol a little past reach (a long number centred 15 units off its pole:
+    # Putter B2 4761478E); only symbols nothing else claims
+    for li, (nm, lp) in enumerate(labels):
+        if li in ul: continue
+        free = [si for si, sp in enumerate(symbols) if si not in out and dist(lp, sp) <= reach * 1.15]
+        if free: si = min(free, key=lambda si: dist(lp, symbols[si])); out[si] = nm; ul.add(li)
     return out
 
 
@@ -214,7 +232,7 @@ def main():
             apex=[round(apex[0], 3), round(apex[1], 3)], base=[round(base[0], 3), round(base[1], 3)])
         term(did, "apex", apex, CAP_PH); term(did, "base", base, CAP_PH)
     # poles = the map's pole symbols; numbers attach to them (inventory guesses + unmatched pole-number labels)
-    PNUM = re.compile(r"^(X\d{4,8}|\d{5,8})[EH]$")     # Ash 00790: H-suffix and X-prefix pole numbers (Ash drew them as poles)
+    PNUM = re.compile(r"^(?:(?:X\d{4,8}|\d{5,8})[EH]|\d{3,4}H)$")     # Ash 00790: H-suffix and X-prefix pole numbers; 689H (Putter B2)
     syms = [tuple(p) for p in EX.get("poles", [])]
     syms = [p for p in syms if not any(d["kind"] == "pothead" and d.get("label") and dist(p, d["pos"]) < 3.5 for d in devices.values())]
     ps_circle_labels = {ps.get("pole") for ps in INV.get("pole_switches", []) if ps.get("pole")}
@@ -226,7 +244,12 @@ def main():
     for txt in INV.get("unmatched_labels", []):
         if PNUM.match(txt) and txt not in named and txt not in ph_names:
             for pos in text_at.get(txt, [])[:1]: cand.append((txt, pos))
+    # a number printed right over a BF number heads that BLF's stack, not a pole of its own (Putter B2 1066768E over
+    # BF07791; Ash drew 4761478E on the pole beside it)
+    bf_heads = {t["text"] for t in TXT for b_ in TXT if re.fullmatch(r"BF\d{5}", b_["text"]) and abs(t["c_ref"][0] - b_["c_ref"][0]) < 5 and 2 < b_["c_ref"][1] - t["c_ref"][1] < 6}
+    cand = [(n, p_) for n, p_ in cand if n not in bf_heads]
     for t in TXT:                                         # every printed pole number, also those the inventory left out
+        if t["text"] in bf_heads: continue
         if t.get("fill") == [1.0, 0.0, 0.0]: continue     # red text is never a pole number (Ash 1005339E: a capbank's)
         if PNUM.match(t["text"]) and t["text"] not in named and t["text"] not in ph_names and t["text"] not in {n for n, _ in cand}:
             cand.append((t["text"], tuple(t["c_ref"])))
@@ -387,10 +410,15 @@ def main():
                     for kj in (0, -1):
                         a, b = r["pts"][ki], q["pts"][kj]
                         dab_ = dist(a, b)
-                        if dab_ > (UG_GAP if ugp else DOT_GAP): continue
+                        if dab_ > DOT_GAP: continue
+                        free_ = all(sum(1 for r2 in runs for k2 in (0, -1) if dist(r2["pts"][k2], e_) <= 1.5) == 1 for e_ in (a, b))
+                        if ugp and dab_ > UG_GAP and not free_: continue   # free ends facing: up to 5 (Putter B2 1005664E, 4.0)
                         if dab_ <= 0.3:                       # two ends touching: one stroke the reader split, if nothing
                             if sum(1 for r2 in runs for k2 in (0, -1) if dist(r2["pts"][k2], a) <= 0.6) != 2: continue   # else ends there
-                        elif not ugp and not any(min(poly_proj(d_, L_)[0] for L_ in ([a, b], r["pts"], q["pts"])) < 1.0 for d_ in DOTS): continue
+                        elif not ugp and not any(min(poly_proj(d_, L_)[0] for L_ in ([a, b], r["pts"], q["pts"])) < 1.0 for d_ in DOTS):
+                            # two dashed black pieces whose free ends face each other across a dash gap, nothing else
+                            # ending there (Putter B2: the 1/0 A line past 1005664E, a 4-unit gap at a bend)
+                            if not (free_ and not r["green"] and r["cover"] < 0.85 and q["cover"] < 0.85): continue
                         fa = next((x for x in (r["pts"] if ki == 0 else r["pts"][::-1]) if dist(x, a) >= (0.8 if dab_ <= 0.3 else 2.0)), None)   # heading from 2 units back
                         fb = next((x for x in (q["pts"] if kj == 0 else q["pts"][::-1]) if dist(x, b) >= (0.8 if dab_ <= 0.3 else 2.0)), None)
                         if fa is None or fb is None: continue
@@ -404,6 +432,16 @@ def main():
                         notes.append(f"run {q['src']}: dash joined to run {r['src']} across a ring dot")
                         del runs[j]; return True
         return False
+    # a person: two runs the reader broke at a dash gap are one line (Putter B2: the 1/0 A line bending at 1005664E, its
+    # end hooked back so no rule can see the gap)
+    for ja_, jb_, *why_ in OVR.get("join_runs", []):
+        r_ = next((r for r in runs if str(r["src"]) == str(ja_)), None); q_ = next((r for r in runs if str(r["src"]) == str(jb_)), None)
+        if not r_ or not q_: continue
+        ki_, kj_ = min(((ki, kj) for ki in (0, -1) for kj in (0, -1)), key=lambda x: dist(r_["pts"][x[0]], q_["pts"][x[1]]))
+        P = r_["pts"] if ki_ == -1 else r_["pts"][::-1]; Q = q_["pts"] if kj_ == 0 else q_["pts"][::-1]
+        if len(P) >= 3 and dist(P[-3], P[-1]) < 0.6: P = P[:-1]   # its hook's tip is the end
+        r_["pts"] = P + Q; r_["cover"] = min(r_["cover"], q_["cover"]); r_["ticks"] += q_["ticks"]; runs.remove(q_)
+        notes.append(f"run {jb_}: joined to run {ja_} by override: {why_[0] if why_ else ''}")
     while _dot_join(): pass
     symbol_runs = []
     # pole switch arms / bars: short strokes near the switch circle or its line point; the switch sits where they are
@@ -411,7 +449,18 @@ def main():
         d = devices[did]; anchors = [tuple(d["pos"]), tuple(d["circle"])]; mids = []
         # an RCS circle is bigger, with its LD box under it: its bars sit further off (Putter A1 RCS 5861, 27 units)
         reach_ = PS_REACH if any(plen(r["pts"]) < PS_ARM_LEN and all(min(dist(e, q) for q in anchors) < PS_REACH for e in (r["pts"][0], r["pts"][-1])) for r in runs) else 32.0
+        phx_ = [(tuple(x_["base"]), tuple(x_["apex"])) for x_ in devices.values() if x_["kind"] == "pothead" and x_.get("base") and x_.get("apex")]
+        def _ph_drop(r):                                   # a pothead's drop runs on along its own axis from its base
+            for b_, a_ in phx_:                            # (PS 0553 / 1204086E: 3.9 under its base)
+                ax_ = (b_[0] - a_[0], b_[1] - a_[1])
+                for e_, f_ in ((r["pts"][0], r["pts"][-1]), (r["pts"][-1], r["pts"][0])):
+                    v_ = (f_[0] - e_[0], f_[1] - e_[1])
+                    cs_ = (ax_[0] * v_[0] + ax_[1] * v_[1]) / ((math.hypot(*ax_) * math.hypot(*v_)) or 1)
+                    if dist(e_, b_) <= 4.5 and cs_ > 0.9: return True        # on down from its base
+                    if dist(e_, a_) <= 1.5 and cs_ < -0.9: return True       # or up out of its tip (to the pad over it)
+            return False
         for r in list(runs):
+            if _ph_drop(r): continue
             if plen(r["pts"]) < PS_ARM_LEN and all(min(dist(e, q) for q in anchors) < reach_ for e in (r["pts"][0], r["pts"][-1])):
                 runs.remove(r); symbol_runs.append({"run": r["src"], "why": f"arms of {did}"})
                 mids.append(((r["pts"][0][0] + r["pts"][-1][0]) / 2, (r["pts"][0][1] + r["pts"][-1][1]) / 2))
@@ -509,6 +558,33 @@ def main():
         elif t and t[2] != "pole": stubs.append({"from": sp["root"], "to": t, "why": f"spike of run {sp['run']}"})
         else: symbol_runs.append({"run": sp["run"], "why": f"spike at {[round(v, 1) for v in sp['tip']]} (symbol stroke)"})
 
+    # a 1-phase dot the line runs straight through: the line splits there onto its feed (Putter B2 P5743996: chevrons
+    # in from both sides, the dot 2.5 units over the line)
+    for d in [d for d in devices.values() if d["kind"] == "transformer" and d.get("tkind") == "1p"]:
+        trs_ = [x_ for x_ in devices.values() if x_["kind"] == "transformer" and x_ is not d]
+        if any(dist(r["pts"][k], d["pos"]) <= CAP_TRAN and all(dist(r["pts"][k], d["pos"]) <= dist(r["pts"][k], x_["pos"]) for x_ in trs_)
+               for r in runs for k in (0, -1)): continue  # a cable ends on it (a neighbour pad's end does not count: P5743994)
+        best = None
+        for r in runs:
+            pp = poly_proj(d["pos"], r["pts"])
+            if pp[0] <= 4.0 and pp[4] >= 3 and plen(r["pts"]) - pp[4] >= 3 and (best is None or pp[0] < best[0][0]): best = (pp, r)
+        if not best: continue
+        pp, r = best; i_ = pp[1]; f_ = tuple(pp[3]); orig = dict(r.get("force") or {})
+        B_ = [f_] + r["pts"][i_ + 1:]; r["pts"] = r["pts"][:i_ + 1] + [f_]
+        r["force"] = {**({0: orig[0]} if 0 in orig else {}), -1: ("dev", d["id"], "feed")}
+        runs.append(dict(r, pts=B_, src=f"{r['src']}t", force={0: ("dev", d["id"], "feed"), **({-1: orig[-1]} if -1 in orig else {})}))
+        notes.append(f"{d['id']}: the line runs through it; split onto its feed")
+    # a pad right over an empty pothead tip, with no cable of its own: the conduit between them is the symbol's (Putter B2
+    # P5093105 over 1204086E)
+    for d in [d for d in devices.values() if d["kind"] == "transformer" and d.get("tkind") not in ("1p", "1pab")]:
+        if any(dist(r["pts"][k], d["pos"]) <= CAP_TRAN and plen(r["pts"]) >= 3.5 for r in runs for k in (0, -1)): continue
+        ph_ = min((x_ for x_ in devices.values() if x_["kind"] == "pothead" and x_.get("apex") and abs(x_["apex"][0] - d["pos"][0]) < 3
+                   and 0 < x_["apex"][1] - d["pos"][1] < 16 and not any(dist(r["pts"][k], x_["apex"]) <= 1.5 and plen(r["pts"]) >= 3.5 for r in runs for k in (0, -1))),
+                  key=lambda x_: x_["apex"][1] - d["pos"][1], default=None)
+        if ph_:
+            runs.append({"pts": [tuple(ph_["apex"]), (d["pos"][0], d["pos"][1] + 4)], "src": f"link:{d['id']}", "ug": True, "ticks": 0, "green": False,
+                         "cover": 1.0, "force": {0: ("dev", ph_["id"], "apex"), -1: ("dev", d["id"], "feed")}})
+            notes.append(f"{d['id']}: fed from {ph_['id']} right under it")
     def end_map(rs):
         out = {}
         for ri, r in enumerate(rs):
@@ -674,7 +750,7 @@ def main():
     PHASE = re.compile(r"^[ABC]{1,3}[ØO0]$|^[ABC]{2,3}$")
     for t in TXT:
         s = t["text"].strip()
-        kind = "size" if SIZE.match(s) else "phase" if PHASE.match(s) else "note" if re.fullmatch(r"\d(\.\d)?KV SL( CONTROL)?", s) else None   # 2.4KV SL (Ash 00790), 6.6KV SL CONTROL (Richman)
+        kind = "size" if SIZE.match(s) else "phase" if PHASE.match(s) else "note" if re.fullmatch(r"\d(\.\d)?KV SL( CONTROL)?|V\d{2}", s) else None   # 2.4KV SL (Ash 00790), 6.6KV SL CONTROL (Richman)
         if not kind or t.get("fill") == [1.0, 0.0, 0.0]: continue
         # a fuse's rating printed in its stack (Roma BLF2 "20A") is not a cable size
         if kind == "size" and any(d_.get("amps") == s and d_["kind"] in ("blf", "fi") and dist(t["c_ref"], d_["pos"]) < 20 for d_ in devices.values()): continue
@@ -989,6 +1065,11 @@ def main():
             fi_names.pop(nm, None)
     for nm, f in fi_names.items():                           # an FI whose pennant was not found: flag, do not guess
         devices[nm] = {"id": nm, "kind": "fi", "pos": f["line_ref"], "label": nm, "label_at": f["label_ref"], "on_edge": None}
+    # an RCS circle's top box letter is its operating mode (N, A), its bottom box the load drop (LD) (Ash RCS 5861 / 0560)
+    for d in [d for d in devices.values() if d["kind"] == "pole_switch" and str(d.get("label", "")).startswith("RCS") and d.get("circle")]:
+        cx_, cy_ = d["circle"]
+        top_ = min((t for t in TXT if re.fullmatch(r"[A-Z]", t["text"]) and abs(t["c_ref"][0] - cx_) < 4 and 5 < cy_ - t["c_ref"][1] < 14), key=lambda t: cy_ - t["c_ref"][1], default=None)
+        if top_: d["rcs_mode"] = top_["text"]; notes.append(f"{d['id']}: operating mode {top_['text']}")
     # an RCS switch's boxed note carries its position: "POS 5" under "RCS1244" (Roma V5093275)
     for d in [d for d in devices.values() if d["kind"] == "gear_switch" and str(d.get("label", "")).startswith("RCS")]:
         lr_ = next((tuple(t["c_ref"]) for t in TXT if t["text"].replace(" ", "") == d["label"]), None)
@@ -1019,7 +1100,9 @@ def main():
                     dd = abs(p[0] - t["pos"][0]) + (5 if busy else 0); best = min(best or (9e9, ""), (dd, n_))
             if best is None:
                 for e, k, n, q in end_points():
-                    if dist(p, q) <= 4 and (best is None or dist(p, q) < best[0]): best = (dist(p, q), n)
+                    # (6.5 at a transformer's feed or a box: chevrons beside a dot the line runs through, Putter B2 P5743996)
+                    rch_ = 6.5 if devices.get(n.split(".")[0], {}).get("kind") in ("transformer", "box") else 4
+                    if dist(p, q) <= rch_ and (best is None or dist(p, q) < best[0]): best = (dist(p, q), n)
             if best is None:
                 for e in edges:
                     pr = poly_proj(p, e["pts"])
@@ -1063,7 +1146,7 @@ def main():
         notes[:] = [x for x in notes if not x.startswith(f"pole number {n_}:")]; notes.append(f"{tgt['id']} labelled {n_} (loose pole number)")
     # ---- a short line printed directly under a device's label is that device's second label line (P5380189 / LF;
     # Ash 00790: RO, ISOLATOR, LOAD BREAK)
-    NOTE_WORDS = {"RO", "ISOLATOR", "LOAD BREAK", "LF"}
+    NOTE_WORDS = {"RO", "ISOLATOR", "LOAD BREAK", "LF", "JBARS"}   # JBARS under each box number (Putter B2; Ash X5600261)
     # a two-word note the reader split on one baseline (Berlin PS 0177: LOAD | BREAK) is one line
     for t1 in [t for t in TXT if t["text"] == "LOAD"]:
         t2 = next((t for t in TXT if t["text"] == "BREAK" and abs(t["c_ref"][1] - t1["c_ref"][1]) < 1.2 and 0 < t["c_ref"][0] - t1["c_ref"][0] < 16), None)
@@ -1088,6 +1171,9 @@ def main():
             lp = None
             for lab in (d.get("label"), d.get("pole") if d["kind"] == "pole_switch" else None):   # PS 6367: 464100E / LOAD BREAK
                 lp = lp or next((tuple(x["c_ref"]) for x in TXT if lab and x["text"] == lab and dist(x["c_ref"], d.get("circle") or d["pos"]) < 20), None)
+            # a note word printed under a PS circle (Putter B2 PS 0181 / LOAD BREAK, 10 units under its centre)
+            if d["kind"] == "pole_switch" and t["text"] in NOTE_WORDS and d.get("circle") and abs(t["c_ref"][0] - d["circle"][0]) < 6 and 6 < t["c_ref"][1] - d["circle"][1] < 14:
+                d["label2"] = t["text"]; used.add(t["text"]); notes.append(f"{d['id']}: note {t['text']} under its circle"); break
             # a note word may also sit right over the number (Harvard "RO" over 864037E)
             if lp and abs(t["c_ref"][0] - lp[0]) < 4 and (2 < t["c_ref"][1] - lp[1] < 6 or (t["text"] in NOTE_WORDS and 2 < lp[1] - t["c_ref"][1] < 6)):
                 d["label2"] = t["text"]; used.add(t["text"]); notes.append(f"{d['id']}: second label line {t['text']}"); break
@@ -1315,6 +1401,44 @@ def main():
         if len(new) < 3: continue
         edges[:] = [e for e in edges if e["id"] not in (ea["id"], eb["id"])] + new
         tp["joins"] = [ea["id"], eb["id"]]; notes.append(f"{tp['id']}: TAP joins {ea['id']} and {eb['id']} at their crossing")
+    # an island line crossing a powered line where the map draws no hop arc joins it there: an unhopped crossing on the
+    # map is a junction (Putter B2: the 1/0 A line 973378E - 1226099E crosses the drop 667772H - 1148810E)
+    def _comps():
+        adj_ = collections.defaultdict(set); nd = lambda n: n.split(".")[0]
+        for e in edges: adj_[nd(e["a"])].add(nd(e["b"])); adj_[nd(e["b"])].add(nd(e["a"]))
+        src_ = {k for k, d in devices.items() if d["kind"] in ("sub", "tie")} | {n for n in adj_ if n.startswith("E") and n[1:2].isdigit()}
+        comp_of = {}
+        for n in adj_:
+            if n in comp_of: continue
+            st_, c_ = [n], set()
+            while st_:
+                x_ = st_.pop()
+                if x_ in c_: continue
+                c_.add(x_); st_.extend(adj_[x_] - c_)
+            for x_ in c_: comp_of[x_] = bool(c_ & src_)
+        return comp_of, nd
+    def _cross(ea, eb):
+        for p1, q1 in zip(ea["pts"], ea["pts"][1:]):
+            for p2, q2 in zip(eb["pts"], eb["pts"][1:]):
+                d_ = (q1[0] - p1[0]) * (q2[1] - p2[1]) - (q1[1] - p1[1]) * (q2[0] - p2[0])
+                if abs(d_) < 1e-9: continue
+                u = ((p2[0] - p1[0]) * (q2[1] - p2[1]) - (p2[1] - p1[1]) * (q2[0] - p2[0])) / d_
+                v = ((p2[0] - p1[0]) * (q1[1] - p1[1]) - (p2[1] - p1[1]) * (q1[0] - p1[0])) / d_
+                if 0 <= u <= 1 and 0 <= v <= 1: return (p1[0] + u * (q1[0] - p1[0]), p1[1] + u * (q1[1] - p1[1]))
+        return None
+    HOPS_ = [tuple(h["apex"]) for h in EX.get("hops", []) if isinstance(h, dict) and h.get("apex")]
+    for _ in range(20):
+        comp_of, nd = _comps(); done_ = False
+        for ea in [e for e in edges if not comp_of.get(nd(e["a"]), True)]:
+            for eb in [e for e in edges if comp_of.get(nd(e["a"]), False)]:
+                x_ = _cross(ea, eb)
+                if not x_ or any(dist(x_, h_) < 4 for h_ in HOPS_): continue
+                jk = f"JX{len(edges)}"; new = split_at(ea, x_, jk) + split_at(eb, x_, jk)
+                if len(new) < 4: continue
+                edges[:] = [e for e in edges if e["id"] not in (ea["id"], eb["id"])] + new
+                notes.append(f"{jk}: island {ea['id']} crosses {eb['id']} with no hop on the map: joined"); done_ = True; break
+            if done_: break
+        if not done_: break
     # a pothead whose overhead side touches nothing, with a pole switch right beside it on its line: the short span
     # between them is that switch's other side (QC Ash 1: PD 0010 | | 4346516E, PD 0034 | | 4346517E)
     used_n = collections.Counter(n for e in edges for n in (e["a"], e["b"]))
@@ -1359,16 +1483,53 @@ def main():
         if len(P_) > 2 and dist(P_[-1], P_[-2]) < 0.5: del P_[-2]
     seen_ = {}
     for e in list(edges):
-        if e.get("len_ft", 99) > 6: continue
+        if e.get("len_ft", 99) > 8: continue              # (8: Putter B2 J38 - J39, two 6.9 ft strokes of one step)
         key_ = frozenset((e["a"].split(".")[0], e["b"].split(".")[0]))
         if len(key_) == 2 and key_ in seen_:
             edges.remove(e); notes.append(f"{e['id']}: drops beside {seen_[key_]} (same two ends, one connection)")
         else: seen_[key_] = e["id"]
+    # a 2-way PME (census PME_05) whose printed position digits were not read: its two end points are p1 (the lower on the
+    # page) and p2 (Putter B2 PME7774: digits printed at 45 deg read as '?'; PME4599 has 1 under 2)
+    for d in [d for d in devices.values() if d["kind"] == "pme" and d.get("block_census") == "SGL_PMH_PME_05" and d.get("terms")
+              and not any(k_.startswith("p") for k_ in d["terms"]) and len(d["terms"]) > 2]:
+        ks_ = sorted(d["terms"], key=lambda k_: int(k_[3:]))
+        lo_, hi_ = ks_[0], ks_[-1]
+        p1_, p2_ = (lo_, hi_) if (d["terms"][lo_][1], -d["terms"][lo_][0]) >= (d["terms"][hi_][1], -d["terms"][hi_][0]) else (hi_, lo_)
+        ren_ = {f"{d['id']}.{p1_}": f"{d['id']}.p1", f"{d['id']}.{p2_}": f"{d['id']}.p2"}
+        for e in edges:
+            for key in ("a", "b"): e[key] = ren_.get(e[key], e[key])
+        for x_ in devices.values():
+            if x_.get("on") in ren_: x_["on"] = ren_[x_["on"]]
+        d["terms"] = {"p1": d["terms"][p1_], "p2": d["terms"][p2_]}; d["ways"] = 2
+        notes.append(f"{d['id']}: 2-way PME, ends {p1_}/{p2_} are p1/p2 (digits not read)")
+    for e in list(edges):                                 # a short cable from a device back to itself is the symbol's own
+        da_, db_ = e["a"].split(".")[0], e["b"].split(".")[0]   # stroke (Putter B2 P5743991: the dot between its two chevrons)
+        if da_ == db_ and da_ in devices and plen(e["pts"]) < 8:
+            edges.remove(e); notes.append(f"{e['id']}: {da_}'s own stroke, not a cable")
+    for e in edges:                                       # an open end at elbow chevrons pointing into a box just past them
+        for key, k in (("a", 0), ("b", -1)):              # lands on that box (Putter B2 X5649209: the run stops at the chevrons)
+            if not e[key].startswith("O"): continue
+            p_ = e["pts"][k]; q_ = e["pts"][1 if k == 0 else -2]; u_ = (p_[0] - q_[0], p_[1] - q_[1]); Lu = math.hypot(*u_) or 1
+            if not any(x_["kind"] == "elbow" and dist(x_["pos"], p_) <= 1.5 for x_ in devices.values()): continue
+            bx_ = min((x_ for x_ in devices.values() if x_["kind"] == "box" and dist(x_["pos"], p_) <= 8
+                       and ((x_["pos"][0] - p_[0]) * u_[0] + (x_["pos"][1] - p_[1]) * u_[1]) / Lu > 1.0), key=lambda x_: dist(x_["pos"], p_), default=None)
+            if not bx_: continue
+            tn_ = next((t["term"] for t in terminals if t["dev"] == bx_["id"] and t["term"] == "box"), None) or next((t["term"] for t in terminals if t["dev"] == bx_["id"]), "on")
+            notes.append(f"{e['id']}: end {e[key]} at elbows into {bx_['id']}")
+            for x_ in devices.values():                   # the chevrons there now sit on the cable into the box
+                if x_.get("on") in (e[key], e["id"]): x_["on"] = f"{bx_['id']}.{tn_}"
+            e[key] = f"{bx_['id']}.{tn_}"
     for e in edges:                                       # a person: the map line just stops here (Roma C23 east of 1005369E)
         for key in ("a", "b"):
             if e[key] in OVR.get("dead_end", {}): notes.append(f"{e['id']}: {e[key]} is a dead end by override: {OVR['dead_end'][e[key]]}"); e[key] = "D" + e[key][1:]
     for did_, on_ in OVR.get("device_on", {}).items():  # a person: the symbol hangs on this terminal (map read wrongly)
         if did_ in devices: devices[did_]["on"] = on_["on"]; notes.append(f"{did_} on {on_['on']} by override: {on_['why']}")
+    E_ = {e["id"]: e for e in edges}
+    for d in [d for d in devices.values() if d["kind"] == "elbow" and d.get("on") in E_]:   # chevrons on a cable right at its
+        e = E_[d["on"]]                                   # pad or box end sit on that end (Putter B2 ELBOW25 at P5744004)
+        for key, k in (("a", 0), ("b", -1)):
+            if devices.get(e[key].split(".")[0], {}).get("kind") in ("transformer", "box") and dist(d["pos"], e["pts"][k]) <= CAP_TRAN:
+                d["on"] = e[key]; break
     for d in devices.values():                            # a second label that is its own rating, read again (Putter BF00047 25A)
         if d.get("label2") and d["label2"] in (d.get("amps"), d.get("structure")): d.pop("label2")
     net = {"sheet": a.sheet, "circuit": a.circuit, "frame": "ref", "ft_per_unit": FT, "cloud": [list(p) for p in cloud],

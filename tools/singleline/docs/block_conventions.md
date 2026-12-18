@@ -150,7 +150,7 @@ Source: Ashsingleline.dwg, EXISTING copy. Every block was measured with block_st
 - The RCS circle has "N" and "LD" boxes (attributes Load_Drop_Value, OPERATING_mode, RCS_Number) and is placed beside the switch.
 - A pole switch whose circle reads RCS #### (Putter A1 RCS 5861, as Ash drew it): SGL_PO_NA_SW (template 6C39), rotation 0,
   centre 25.7 ft off the switch on the map's side, RCS_Number = the number, N / LD; the pole number is plain text
-  8.5 ft off the line between them. No SGL_PO_SW.
+  8.5 ft off the line between them. No SGL_PO_SW. OPERATING_mode is the letter in its top box (N, A: RCS 0560).
 - SGL_RMT_SW attributes STRUCTURE_NUMBER, RCS_ATTRIB and POS_ATTRIB show as a red boxed note ("V5093275 / RCS 1244 / POS 5") above the switch.
 
 ### PMEs (SGL_PMH_PME_xx)

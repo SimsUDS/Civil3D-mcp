@@ -101,6 +101,9 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
 - **Split at every touch:** ends that meet are one junction; a run through a junction, pole, box or pole switch is split
   there; an A→B→A spike is a stub to the terminal at its tip; an empty pothead or BLF side takes a stub from the run beside it.
 - **Symbols first, labels attach:** poles are the map's pole symbols, numbers attach one to one; no phantom devices.
+  A label left homeless takes a pole whose label can step to a free pole in reach, or a free pole up to 15% past reach
+  (Putter B2 973380E, 4761478E). A number printed right over a BF number heads that BLF's stack, not a pole. 3-digit H
+  pole numbers count (689H).
 - A cable passing through a pothead is split at tip and tail. A run cornering at a pole is on it.
 - Cables that cross inside a structure box (one along, one across) meet there as one junction (Kevin 2026-12-09, as Ash
   V5476301). Parallel through-pairs pass through without a splice (M5091494) (G28, G7).
@@ -114,7 +117,14 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
 - Bridge a collinear gap (up to 45 ft) only when a cable-size label, UG dots or a box sits in it.
 - **Dashes of one run join** (Richman 2026-12-18): two collinear dash ends of one colour join across up to 15 ft when a
   ring dot (filled or open) sits in the gap or on either dash, and two UG pieces across up to 12 ft (a dash gap at its
-  ticks). This runs before pole switch arms are taken, so a lone dash is never read as an arm (PD 0025).
+  ticks). This runs before pole switch arms are taken, so a lone dash is never read as an arm (PD 0025). Two dashed
+  pieces whose free ends face each other with nothing else there join across up to 15 ft without a dot (Putter B2).
+  A gap the reader hooked so no rule can see it is joined by the sheet's `join_runs` override.
+- **Lines through symbols** (Putter B2 2026-12-18): a 1-phase dot a line runs straight through splits the line onto its
+  feed; a pad right over an empty pothead tip is fed from it. A short stroke from a device back to itself is the
+  symbol's own. An open end at elbow chevrons pointing into a box lands on that box. An island line that crosses a
+  powered line where the map draws no hop joins it there (an unhopped crossing is a junction). A pothead's drop to the
+  line (on from its base, or up out of its tip) is never a pole switch's arm.
 - **Never delete a cable on a guess.** A 2-point stub is a leftover only if it is under 30 ft and its far end touches nothing.
 - Reading errors go in the sheet's overrides (`drop_runs`, `end`, `linetype`, `text`, `continue`, `drop_devices`,
   `device_on`, `ignore_text`, `split_runs` (cut a reader run the map draws as one stroke for two cables: Harvard run 2),
@@ -143,7 +153,7 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   "Check in GeoView" table. Kevin's answer goes into the sheet's known answers, citing GeoView.
 - Phase labels (AØ, BCØ…) are drawn only where the map prints them, read like other text. Never inferred. A printed
   phase label sets its piece's phase count, also on a solid ringed run (CØ = SGL-OH1PHwN, Harvard C3).
-- "2.4KV SL" and "6.6KV SL CONTROL" are run notes on their run, not devices.
+- "2.4KV SL", "6.6KV SL CONTROL" and "V23" (printed under a phase label, Putter B2; Ash draws it as text) are run notes on their run, not devices.
 
 ## 5. Conductor geometry
 - **Every cable ends exactly on a block terminal** (way, junction leg, PME terminal, transformer feed, pothead, pole).
@@ -152,7 +162,9 @@ guards are in `../netlist/README.md`. Superseded generator-era notes are in `his
   Douglas-Peucker 2.5 ft, no piece under 3 ft (G2). Straight runs are a single segment so UG dots show.
 - **Arcs, not chords** (Kevin 2026-12-07): where the map rounds a UG corner, draw a tangent arc of the map's radius;
   sharp corners stay sharp (G9).
-- **Keep the map's heading:** no square step where the map runs diagonally (G30). Long slight-slope OH pieces stay sloped.
+- **Keep the map's heading:** no square step where the map runs diagonally (G30). Long slight-slope OH pieces stay
+  sloped; an OH diagonal (15 deg or more) stays diagonal into its pole, and a conduit stays diagonal into a 1-phase dot
+  (Putter B2). A detour off the run's line and back (a squared map curve) is flattened.
 - **A conduit the map draws straight is drawn straight** (Kevin 2026-12-17, P5742958): a structure box on a conduit
   leaving a pothead's tip square to the pothead sits on the DRAWN tip's line (the pothead block is longer than the map
   triangle), up to 15 ft; the run beyond it and the end equipment move with it.
@@ -197,7 +209,9 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
 - **PD/PS circles:** SGL_PO_SW, Visibility1 PD or PS as printed. About 13 ft beside its switch on the map circle's side,
   sliding up to 24 ft to clear lines and its own number (G18, G27). Notes (LOAD BREAK, RO, ISOLATOR) go under it, once
   per printed instance; a note the reader split on one baseline (LOAD | BREAK) is one line, and a note word may sit
-  right over the number (Harvard RO over 864037E). A PS/PD circle's pole number is never labelled again.
+  right over the number (Harvard RO over 864037E) or up to 14 units under the circle (Putter B2 LOAD BREAK). A PS/PD
+  circle's pole number is never labelled again. A pole switch slides up to 3 ft along its line, its tie arrow with it,
+  to give a label on the span beside it room, when its other side has room.
 - **Gear switches and vaults:** laid out only by `vault_builder.py` (Ash's 41 vaults) / the netlist drafter; never by hand.
   - SGL_BOX vault round the switch(es); V# above the roof, GS# and ways inside; the block draws its own way numbers.
   - Way cables leave straight down from their terminals, in map order, and turn below the floor, nested; with a tie the
@@ -236,7 +250,8 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   - A transformer hung on a way hangs DOWN from a short UG conduit as long as the map's stem, below the way's elbow;
     never turned away to dodge a cable (G4). SGL_TRAN attaches at its insertion point.
 - **PME:** type follows the terminal layout (PME4619 = PME_06, PME0223 = PME_09, PME4737 = PME_01 LB-ELBOWS-ON (Kevin 2026-12-17: Ash's RIGHT was wrong),
-  PMH5981 = PME_05 r270). PME_01 deep 2-way box vs PME_05 thin.
+  PMH5981 = PME_05 r270). PME_01 deep 2-way box vs PME_05 thin. A PME_05 whose digits were not read (printed at 45
+  deg) has its two ends p1 (lower on the page) and p2, matched to the block in order along its axis (PME7774).
 - **Fuses, BLF, TAP:** a fuse squiggle with a BF number = SGL_BLF on the line, run broken at ±5.4 ft. The BF number in a
   stack (up to 18 units off) is the BLF's, not an unfused pothead's beside it, and its rating ("20A") is not a cable size.
   An empty BLF side next to an empty pothead side joins straight to it (Roma BLF3 / 1005365E). A BLF with no line through it
@@ -247,7 +262,8 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
   map shows with a fuse at the terminal gets SGL_TRAN_FUSED r270. A TAP's X crossing point sits on the conduit and joins
   both runs (G4). **TAP rotation = the run's angle, 0-180** (the block carries the map's slash; run + 60 leaned it the
   wrong way. Kevin's close-up 2026-12-17).
-- **Fault indicators:** a pole number printed right over an FI's number is its STRUCTURE_NUMBER (Berlin 1204066E over
+- **Fault indicators:** a red LM#### pill (line monitor, LM0560A beside RCS 0560) is drawn as an SGL_OH_FI, as Ash
+  does. A pole number printed right over an FI's number is its STRUCTURE_NUMBER (Berlin 1204066E over
   RFI01347); it wins over the nearest pole. "POS.n" printed under an FI's number means it sits on way n of the gear switch it points at
   (Hunt FI06009 "600A POS.1" on GS1307). SGL_OH_FI tip at the map's tip, SingleLine leader to the conduit where the map's leader lands
   (bent if the map's is). STRUCTURE_NUMBER = the pole's number, empty when that number is on a PD/PS circle.
@@ -261,7 +277,9 @@ Block choice lives in one table (`netlist/blocks.py`); terminals and offsets in 
 - **Other symbols** (Ash-confirmed): "S" in triangle = SGL_SIG_CRI; quartered circle = SGL_FERRO; "C" in circle =
   SGL_SUB_CUST_PP; "T/L/R" circle = SGL_SW_3W (LTR-UP); circle with fuse curve = SGL_BURD_SW_FUSED (+ its own SGL_TRAN).
 - **Substation:** one SGL_SUB_SOURCE, name beside the circle; a small square on the circle is part of the sub.
-- **Structure boxes:** sit ON their cable, widened to hold two parallel runs (G24, G7); a cable that turns inside the box
+- **Structure boxes:** JBARS printed under a box's number is drawn under it (Ash X5600261). Elbows into a box sit at its
+  wall on that cable. A box grown for a turn a later pass removed goes back to 8 x 6.
+- **Structure boxes (layout):** sit ON their cable, widened to hold two parallel runs (G24, G7); a cable that turns inside the box
   on the map turns inside the drawn box (G31); a jog inside a box moves out; a cable end inside a box is finished. Small
   boxes 8 × 6. Box labels on the side the map shows. Through-pairs cross the box on lanes at the map's own spacing when
   it is wider than 2.5 ft (Richman V5734617: 350 JCN and 1/0 JCN 8 ft apart). A short step (up to 8 ft) just past a

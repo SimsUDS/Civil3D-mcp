@@ -447,6 +447,9 @@ def main():
             hd_ = [snap90(away(eid, k), 45) for eid, k, tn in conns]; la_ = W(d["label_at"]) if d.get("label_at") else None
             if lab and la_ and 90 in hd_ and abs(la_[0] - c[0]) > abs(la_[1] - c[1]) and (0 if la_[0] > c[0] else 180) not in hd_:
                 text(lab, (c[0] + (1 if la_[0] > c[0] else -1) * (w / 2 + 1.5 + CW * len(lab) / 2), c[1]))
+                if re.fullmatch(r"[A-Z]+", d.get("label2") or ""): text(d["label2"], (c[0] + (1 if la_[0] > c[0] else -1) * (w / 2 + 1.5 + CW * len(d["label2"]) / 2), c[1] - 4.3))
+            elif lab and re.fullmatch(r"[A-Z]+", d.get("label2") or ""):   # its note under its number: X5743989 / JBARS (Ash X5600261)
+                text(lab, (c[0], c[1] + h / 2 + 7.8)); text(d["label2"], (c[0], c[1] + h / 2 + 3.5))
             elif lab: text(lab, (c[0], c[1] + h / 2 + 3.5))
         elif kd == "gear_switch" and d["id"] in OWNED and OWNED[d["id"]]["block"] in TERM:
             # the neighbour drew this switch (and its vault): our way cables end on its block's ways, same numbering
@@ -476,7 +479,9 @@ def main():
                 if i < len(tw): setp(eid, k, tw[i], "v")
                 else: issues.append(f"{d['id']} {tn}: block has {len(tw)} ways")
             top = footprint(PLACE[-1])[3]
-            text(lab, (c[0], top + 1.0 + H / 2))                # above the switch (QC4 7), inside its vault
+            if re.fullmatch(r"[A-Z]+", d.get("label2") or ""):   # its note between its number and the switch (GS4856 / JBARS)
+                text(lab, (c[0], top + 5.3 + H / 2)); text(d["label2"], (c[0], top + 1.0 + H / 2))
+            else: text(lab, (c[0], top + 1.0 + H / 2))          # above the switch (QC4 7), inside its vault
             if d.get("vault"): VMEM[d["vault"]].append(d["id"])
         elif kd == "pme":
             # PME type from its ways (block_conventions): 2 ways thin = PME_05 (lying: r270), 2 ways deep = PME_01,
@@ -496,6 +501,10 @@ def main():
                 for n_ in names_:
                     j = min(range(len(T)), key=lambda j: math.dist(mn[n_], bn[j]))
                     if math.dist(mn[n_], bn[j]) <= 0.35: match[n_] = j
+                if len(terms) == 2 and len(T) == 2 and len(match) < 2:   # a 2-way PME drawn slanted: its two ends in order
+                    u_ = (T[1][0] - T[0][0], T[1][1] - T[0][1])            # along the block's axis (Putter B2 PME7774 at 35 deg)
+                    pr_ = sorted(names_, key=lambda n_: terms[n_][0] * u_[0] + terms[n_][1] * u_[1])
+                    match = {pr_[0]: 0, pr_[1]: 1}
             anchor = next(((n_, j) for n_, j in sorted(match.items(), key=lambda x: x[1])), None)
             if anchor: ip = (terms[anchor[0]][0] - T[anchor[1]][0], terms[anchor[0]][1] - T[anchor[1]][1])
             else: ip = (c[0] - (T[0][0] + T[-1][0]) / 2, c[1] - (T[0][1] + T[-1][1]) / 2)
@@ -678,7 +687,7 @@ def main():
                 if (lab or "").startswith("RCS"):              # an RCS circle with its N / LD boxes, 25.7 ft off the line,
                     num = lab.replace("RCS", "").strip()        # the pole number between it and the switch (Ash RCS 5861)
                     ins("SGL_PO_NA_SW", (c[0] + nv[0] * sd * 25.7, c[1] + nv[1] * sd * 25.7), 0,
-                        attrs={"RCS_Number": num, "OPERATING_mode": "N", "Load_Drop_Value": "LD"})
+                        attrs={"RCS_Number": num, "OPERATING_mode": d.get("rcs_mode") or "N", "Load_Drop_Value": "LD"})
                     if d.get("pole"): text(d["pole"], (c[0] + nv[0] * sd * 8.5, c[1] + nv[1] * sd * 8.5))
                     continue
                 ins("SGL_PO_SW", (c[0] + nv[0] * sd * 13.0, c[1] + nv[1] * sd * 13.0), dyn={"Visibility1": vis, **POLE_NO_POS(d)}, attrs={"DEVICE_NUMBER": num, "POLE_NUMBER": d.get("pole") or ""})
@@ -734,6 +743,15 @@ def main():
                     # at the dot's edge, turned AWAY from the dot: the chevrons then lie on the cable pointing at it (Kevin
                     # 2026-12-17, P5742958; Ash r180 there). Turned toward it they sat inside the dot and got shoved 6 ft off.
                     q_ = TP[eid_k][0]; ins("SGL_LBE", q_, ang(W(host["pos"]), q_)); continue
+            if host.get("kind") == "box":                    # chevrons into a box: at its wall on that cable, turned away
+                bpl_ = next((x for x in PLACE if x["dev"] == host["id"] and x["block"] == "SGL_BOX"), None)   # (Ash X5600261)
+                ek_ = [(eid, k) for eid, k, tn in at.get(host["id"], [])]
+                if bpl_ and ek_:
+                    eid, k = min(ek_, key=lambda x_: min(math.dist(c, q) for q in geo[x_[0]]))
+                    fp_ = footprint(bpl_); bc_ = ((fp_[0] + fp_[2]) / 2, (fp_[1] + fp_[3]) / 2)
+                    th_ = snap90(away(eid, k)); u_ = (math.cos(math.radians(th_)), math.sin(math.radians(th_)))
+                    hw_ = (fp_[2] - fp_[0]) / 2 if abs(u_[0]) > 0.5 else (fp_[3] - fp_[1]) / 2
+                    ins("SGL_LBE", (bc_[0] + u_[0] * hw_, bc_[1] + u_[1] * hw_), th_); continue
             p = WAYPT.get(on)
             ins("SGL_LBE", p or c, 270 if p else 0)              # on a way / leg: pointing down out of it (Ash J496 r270)
         elif kd == "cust_sub":
@@ -888,7 +906,23 @@ def main():
                 # (10 degrees on a long diagonal: Putter A1 C16 slants 11 degrees for 120 ft into BOX?3 and was squared
                 # into a 23 ft jog; C6's shorter 12 degree piece beside it stays squared, clear of C9's corner)
                 if box_ and Lm > 3 and (lean >= 0.26 or (lean >= 0.17 and Lq >= 100)) and turn_ <= 25 and Lq > 5: slight = True   # squared only at a real terminal
-                else: slight = entry is None and Lq > 30 and Lm > 15 and ((off_ < 6 and on_ and lean > math.sin(math.radians(1.0)) and lean < 0.26) or (turn_ <= 8 and lean >= 0.26))
+                else:
+                    # a 1-phase dot takes its conduit at any angle: the map's diagonal into it stays (Putter B2 P5744004)
+                    dot_ = D.get((e["a"] if k == 0 else e["b"]).split(".")[0], {}).get("block") == "SGL_TRAN_BP"
+                    slight = entry is None and Lq > 30 and Lm > 15 and ((off_ < 6 and on_ and lean > math.sin(math.radians(1.0)) and lean < 0.26) or (turn_ <= 8 and lean >= 0.26))
+                    if dot_ and not slight and Lq > 30:            # (the map's heading over 15 ft, its first piece is short)
+                        gm_ = g_map if k == 0 else g_map[::-1]; o2 = next((q for q in gm_ if math.dist(q, gm_[0]) >= 15), None)
+                        if o2:
+                            m2 = (o2[0] - gm_[0][0], o2[1] - gm_[0][1]); L2 = math.hypot(*m2)
+                            t2 = abs((math.degrees(math.atan2(m2[1], m2[0]) - math.atan2(nb[1] - p[1], nb[0] - p[0])) + 180) % 360 - 180)
+                            slight = min(abs(m2[0]), abs(m2[1])) / L2 >= 0.26 and t2 <= 12
+            if not slight and entry is None and "UG" not in e["linetype"] and Lq > 30:
+                # an overhead line the map runs on a diagonal stays diagonal into its pole too (Putter B2: the 1/0 A lines
+                # crossing at 973381E were squared into L steps 20 to 46 ft off the map)
+                o0, o1 = (g_map[0], g_map[1]) if k == 0 else (g_map[-1], g_map[-2])
+                m_ = (o1[0] - o0[0], o1[1] - o0[1]); Lm = math.hypot(*m_)
+                turn_ = abs((math.degrees(math.atan2(m_[1], m_[0]) - math.atan2(nb[1] - p[1], nb[0] - p[0])) + 180) % 360 - 180)
+                if Lm > 15 and min(abs(m_[0]), abs(m_[1])) / Lm >= 0.26 and turn_ <= 8: slight = True
             if abs(nb[0] - p[0]) > 0.3 and abs(nb[1] - p[1]) > 0.3 and math.dist(seq[0], p) > 0.3 and not slight:
                 el = (p[0], nb[1]) if entry == "v" or (entry is None and abs(nb[0] - p[0]) < abs(nb[1] - p[1])) else (nb[0], p[1])
                 if math.dist(el, nb) > 0.3: seq.insert(1, el)
@@ -1039,6 +1073,7 @@ def main():
 
     # a cable that turns just past a small box, on a leg from its centre, turns inside it: the box grows on that side to
     # hold the corner 2.5 ft clear (G31; Complex BOX?2: the green cable turns 8 ft off centre inside the map's 19 ft box)
+    GROWN = []
     def box_turns():
         for pl in [x for x in PLACE if x["block"] == "SGL_BOX" and not x.get("vault") and D.get(x["dev"] or "", {}).get("kind") == "box"
                    and not D.get(x["dev"], {}).get("pairs")]:
@@ -1067,7 +1102,7 @@ def main():
                         else: fp[1], fp[3] = lo_, hi_
                         grew = True
             if grew:
-                old_ll = footprint(pl)[:2]
+                old_ll = footprint(pl)[:2]; GROWN.append((pl, dict(pl["dyn"]), tuple(old_ll)))
                 pl["dyn"]["Distance2"] = round(fp[2] - fp[0], 3); pl["dyn"]["Distance1"] = round(fp[3] - fp[1], 3)
                 e_ = next((e for e in edits if e["ref"].startswith(f"b{pl['cid']}:")), None)
                 if e_ is not None: e_.setdefault("dynamicProperties", {}).update({"Distance1": pl["dyn"]["Distance1"], "Distance2": pl["dyn"]["Distance2"]})
@@ -1523,6 +1558,30 @@ def main():
         P_ = creates[ci]["points"]
         if len(P_) < 2 or any(q.get("bulge") for q in P_): continue
         if max(math.dist((a_["x"], a_["y"]), (b_["x"], b_["y"])) for a_, b_ in zip(P_, P_[1:])) >= need: continue
+        # a pole switch at one end slides along its line, away from the span, when its other side has room (Putter B2
+        # PS 0181: its arm left '4/0 A' 0.8 ft short; the line beyond runs on to the tie arrow)
+        short_ = need - max(math.dist((a_["x"], a_["y"]), (b_["x"], b_["y"])) for a_, b_ in zip(P_, P_[1:]))
+        slid_ = False
+        for key, ix, nx in (("a", 0, 1), ("b", -1, -2)):
+            sw_ = str(e[key]).split(".")[0]
+            if short_ > 3.0 or D.get(sw_, {}).get("kind") != "pole_switch": continue
+            pe, pn = (P_[ix]["x"], P_[ix]["y"]), (P_[nx]["x"], P_[nx]["y"]); L_ = math.dist(pe, pn)
+            if L_ < 0.5: continue
+            u_ = ((pe[0] - pn[0]) / L_, (pe[1] - pn[1]) / L_); dlt = short_ + 0.5; mv = (u_[0] * dlt, u_[1] * dlt)
+            oth = [(f["id"], k2) for f in E for k2, n2 in ((0, f["a"]), (-1, f["b"])) if f["id"] != e["id"] and str(n2).split(".")[0] == sw_ and CIDX.get(f["id"]) is not None]
+            ok_ = True
+            for fid, k2 in oth:                          # the other side's first piece keeps 3 ft and has no label of its own
+                Q_ = creates[CIDX[fid]]["points"]; q0, q1 = (Q_[0], Q_[1]) if k2 == 0 else (Q_[-1], Q_[-2])
+                if math.dist((q0["x"], q0["y"]), (q1["x"], q1["y"])) < dlt + 3 or next((f for f in E if f["id"] == fid), {}).get("labels"): ok_ = False
+            if not ok_ or any(q.get("bulge") for q in P_): continue
+            hung_ = {x_["id"] for x_ in D.values() if (x_.get("on") or "").split(".")[0] == sw_}   # its tie arrow moves too
+            for pl_ in [x for x in PLACE if x["dev"] == sw_ or x["dev"] in hung_]: move_dev_block(pl_, *mv)
+            for wk_ in [k_ for k_ in WAYPT if k_.split(".")[0] == sw_]: WAYPT[wk_] = (WAYPT[wk_][0] + mv[0], WAYPT[wk_][1] + mv[1])
+            P_[ix]["x"], P_[ix]["y"] = round(pe[0] + mv[0], 4), round(pe[1] + mv[1], 4)
+            for fid, k2 in oth:
+                Q_ = creates[CIDX[fid]]["points"]; q0 = Q_[0] if k2 == 0 else Q_[-1]; q0["x"], q0["y"] = round(q0["x"] + mv[0], 4), round(q0["y"] + mv[1], 4)
+            warnings.append(f"{sw_}: slid {dlt:.1f} ft along its line to give '{max(labs_, key=len)}' its span"); slid_ = True; break
+        if slid_: continue
         for key, ix, nx in (("a", 0, 1), ("b", -1, -2)):
             if not str(e[key]).startswith("E"): continue
             pe, pn = (P_[ix]["x"], P_[ix]["y"]), (P_[nx]["x"], P_[nx]["y"]); L_ = math.dist(pe, pn)
@@ -1685,6 +1744,23 @@ def main():
             creates.remove(c2); done_ = True; break
         if not done_: break
     for pl, obj in _cobj: pl["create"] = next(i for i, c_ in enumerate(creates) if c_ is obj)   # indices after the joins
+
+    # a box grown for a turn that a later pass took away goes back to its size (Putter B2 X5639870: its three cables
+    # end at its old centre, nothing turns inside the 8.8 ft box)
+    for pl, dyn0, ll0 in GROWN:
+        fp = footprint(pl); turn_ = False
+        for c_ in [c_ for c_ in creates if c_.get("type") == "polyline" and c_.get("layer", "").startswith("CIRCUIT")]:
+            P_ = [(q["x"], q["y"]) for q in c_["points"]]
+            for a_, b_, d_ in zip(P_, P_[1:], P_[2:]):
+                if not (fp[0] < b_[0] < fp[2] and fp[1] < b_[1] < fp[3]): continue
+                u_, v_ = (b_[0] - a_[0], b_[1] - a_[1]), (d_[0] - b_[0], d_[1] - b_[1])
+                if abs(math.degrees(math.atan2(u_[0] * v_[1] - u_[1] * v_[0], u_[0] * v_[0] + u_[1] * v_[1]))) >= 30: turn_ = True
+        if turn_: continue
+        ll_ = footprint(pl)[:2]; pl["dyn"].update(dyn0)
+        e_ = next((e for e in edits if e["ref"].startswith(f"b{pl['cid']}:")), None)
+        if e_ is not None: e_.setdefault("dynamicProperties", {}).update({k_: dyn0[k_] for k_ in ("Distance1", "Distance2") if k_ in dyn0})
+        move_dev_block(pl, ll0[0] - ll_[0], ll0[1] - ll_[1])
+        warnings.append(f"{pl['dev']}: back to {dyn0.get('Distance2')} x {dyn0.get('Distance1')} ft (no turn left inside it)")
 
     # texts -> copies of the template Standard text
     s_ = TPL[TXT_SRC]

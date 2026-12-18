@@ -152,7 +152,7 @@ def main():
                 a_, d_ = pts[i], pts[j]; ch = math.dist(a_, d_)
                 if ch > 25 or ch < 1 or any(bul[i:j]): continue
                 dev_ = max(_pd(pts[k], a_, d_) for k in range(i + 1, j))
-                if dev_ < 1.0: continue
+                if dev_ < max(1.0, 0.12 * ch): continue         # a gentle bend is no copied arc (Putter B2 C140: 1.8 ft off 24 ft)
                 # a copied arc leaves and rejoins one line: the run goes on along the chord on at least one side (an L-turn
                 # out of a way past a crossing is not a tent: Hunt GS4802 way 3)
                 cu_ = lambda u, v: (u[0] * v[0] + u[1] * v[1]) / ((math.hypot(*u) * math.hypot(*v)) or 1)
@@ -194,6 +194,17 @@ def main():
             if w_ <= 8.5 and lv_ and max(lv_) - min(lv_) > 0.5 and h_ <= max(lv_) - min(lv_) + 6.6: continue
             lu_ = [p[0] for pts, _ in cab for p, q in list(zip(pts, pts[1:])) + list(zip(pts[1:], pts)) if abs(p[0] - q[0]) < 0.2 and fp_[1] - 0.1 < p[1] < fp_[3] + 0.1 and fp_[0] < p[0] < fp_[2]]
             if h_ <= 8.5 and lu_ and max(lu_) - min(lu_) > 0.5 and w_ <= max(lu_) - min(lu_) + 6.6: continue   # an upright run's step (Raybestos V5524638)
+            # grown to hold a cable's turn inside it, on its centre line, 2.5 ft clear of the wall it grew past (the drafter's
+            # box_turns: Roma X5557942, Putter B2 X5744003 / X5639870)
+            c24 = ((fp_[0] + fp_[2]) / 2, (fp_[1] + fp_[3]) / 2); turned = False
+            for pts, _ in cab:
+                for a_, b_, c_ in zip(pts, pts[1:], pts[2:]):
+                    if not (fp_[0] < b_[0] < fp_[2] and fp_[1] < b_[1] < fp_[3]): continue
+                    u_, v_ = (b_[0] - a_[0], b_[1] - a_[1]), (c_[0] - b_[0], c_[1] - b_[1])
+                    if abs(math.degrees(math.atan2(u_[0] * v_[1] - u_[1] * v_[0], u_[0] * v_[0] + u_[1] * v_[1]))) < 30: continue
+                    if (w_ <= 8.5 and abs(b_[0] - c24[0]) < 1.0 and 1.9 <= min(b_[1] - fp_[1], fp_[3] - b_[1]) <= 3.1) or \
+                       (h_ <= 8.5 and abs(b_[1] - c24[1]) < 1.0 and 1.9 <= min(b_[0] - fp_[0], fp_[2] - b_[0]) <= 3.1): turned = True
+            if turned: continue
             if max(w_, h_) > 8.5: add("ERROR", "G24 box too big", pl["dev"], f"{pl['dev']} box {w_:.1f} x {h_:.1f} ft, want 8 x 6")
     # G25 text never reads downward or upside down: its angle is within (-80, 100] (drafting rules; QC Ash 1)
     for t in T:
@@ -286,6 +297,8 @@ def main():
                 if (kk == 0 and inside(p)) or (kk == len(pts) - 2 and inside(q)): continue
                 if host_terms and any(math.dist(pts[0], t) < 0.2 or math.dist(pts[-1], t) < 0.2 for t in host_terms): continue
                 if pl["block"] in ("SGL_PO_WD_JO_IN", "SGL_TRAN_BP") and (inside(p) or inside(q)): continue   # lines pass through poles
+                # elbows at a box's wall sit on the final approach into that box (Putter B2 X5649209; Ash X5600261)
+                if pl["block"] == "SGL_LBE" and D.get(hosted_of.get(pl["dev"] or "", ""), {}).get("kind") == "box" and kk in (0, len(pts) - 2): continue
                 if poly_hits_box([p, q], inner):
                     add("ERROR", "G11 cable through a block", pl["dev"], f"a cable passes through {pl['block']} of {pl['dev']} near ({(p[0] + q[0]) / 2:.0f},{(p[1] + q[1]) / 2:.0f})"); break
     # G19 a cable crosses a tie arrow on its line, a hop plus 2 ft clear of the filled head (Kevin 2026-12-08: the
@@ -461,7 +474,7 @@ def main():
     for d in D.values():
         if d["kind"] not in HOSTED: continue
         on = d.get("on") or ""; host = on.split(".")[0]
-        if d["kind"] == "elbow" and D.get(host, {}).get("kind") == "transformer": continue
+        if d["kind"] == "elbow" and D.get(host, {}).get("kind") in ("transformer", "box", "pothead"): continue   # chevrons into it
         pls = [x for x in P if x["dev"] == d["id"] and x["block"] in ("SGL_CAP", "SGL_LBE", "SGL_TRAN_FUSED", "SGL_TRAN")]
         if not pls: add("ERROR", "G4 hosted symbol", d["id"], f"{d['id']} on {on}: not drawn"); continue
         pl = pls[0]; ap = attach_point(pl)

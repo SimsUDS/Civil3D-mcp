@@ -519,7 +519,7 @@ for i, dt in enumerate(DOTS):
     if i not in used_dots: inv["transformers"].append({"name": "", "kind": "1p", "c_ref": dt["c_ref"], "label_ref": None, "elbows": dt["elbows"]})
 # 3c. fault indicators: the red FI number (its red pill and leader point at the line)
 for r in TX:
-    if r["fill"] in ([1.0, 0.0, 0.0], [0.0, 0.0, 0.0]) and re.fullmatch(r"R?FI[\d?]{5}", r["text"]) and inside(r["c_ref"]):
+    if r["fill"] in ([1.0, 0.0, 0.0], [0.0, 0.0, 0.0]) and re.fullmatch(r"R?FI[\d?]{5}|LM\d{4}[A-Z]?", r["text"]) and inside(r["c_ref"]):
         ln = nearest_line(r["c"], 25 * K)
         inv["fis"].append({"name": r["text"], "label_ref": r["c_ref"], "line_ref": ref(ln[1]) if ln else None})
 # 3d. primary meters (green "M" circle) and line fuses (S-curves away from a meter)

@@ -188,6 +188,24 @@ def clean_run(g, short=3.0):
                 k = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1]
                 g[i:i + 2] = [(a[0] + u[0] * k, a[1] + u[1] * k)]; changed = True; break
         if changed: continue
+        # a detour: the run steps more than 3 ft off its line and comes back within 3 ft before carrying on along it
+        # (Putter B2 C140: a map curve into PME7774 squared into a 25 ft tent over the cable beside it)
+        for i in range(2, len(g) - 2):
+            a0, a, b, c, d = g[i - 2], g[i - 1], g[i], g[i + 1], g[i + 2]
+            L = math.dist(a0, a)
+            if L < 1e-6: continue
+            u = ((a[0] - a0[0]) / L, (a[1] - a0[1]) / L); n_ = (-u[1], u[0])
+            lat = lambda q: (q[0] - a[0]) * n_[0] + (q[1] - a[1]) * n_[1]
+            Lcd = math.dist(c, d)
+            zig = lat(b) * lat(c) < 0 and abs(lat(c)) < 6          # out one side, back past the line to the other
+            if Lcd < 1e-6 or abs(lat(b)) <= 3 or (abs(lat(c)) >= 3 and not zig) or math.dist(a, c) > 15: continue
+            if ((d[0] - c[0]) * u[0] + (d[1] - c[1]) * u[1]) / Lcd < 0.9: continue
+            if abs(lat(c)) < 3:
+                k = (c[0] - a[0]) * u[0] + (c[1] - a[1]) * u[1]
+                g[i:i + 2] = [(a[0] + u[0] * k, a[1] + u[1] * k)]
+            else: del g[i]                                          # a zigzag: the outward corner goes
+            changed = True; break
+        if changed: continue
         # short pieces
         for i in range(len(g) - 1):
             b, c = g[i], g[i + 1]

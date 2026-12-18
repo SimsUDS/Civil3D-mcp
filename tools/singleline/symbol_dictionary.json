@@ -1464,6 +1464,108 @@
    "block": "SGL_PH",
    "note": "pothead triangle with its tail (1171784E)",
    "seen": "p7 Putter B1 2026-12-18"
+  },
+  "4x5|w0.48|black|l5c0r0|S": {
+   "kind": "block",
+   "block": "SGL_LBE",
+   "note": "double chevron on a conduit into a 1-phase dot",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "5x5|w0.48|black|l5c0r0|S": {
+   "kind": "block",
+   "block": "SGL_LBE",
+   "note": "double chevron on a conduit into a 1-phase dot",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "3x7|w0.48,0.72|black|l17c0r0|S": {
+   "kind": "block",
+   "block": "SGL_BLF",
+   "note": "fuse curl on the line at a pole",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "0x3|w0.48|other|l1c0r0|S": {
+   "kind": "ignore",
+   "block": null,
+   "note": "railroad line",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "10x10|w0.48|black|l10c0r1|S": {
+   "kind": "composite",
+   "block": "SGL_BOX + SGL_LBE",
+   "note": "small box with elbow chevrons on its legs",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "9x9|w0.48|black|l5c0r1|S": {
+   "kind": "composite",
+   "block": "SGL_BOX + SGL_LBE",
+   "note": "small slanted box with an elbow into a 1-phase dot",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "6x6|w0.48|blue|l3c0r0|S": {
+   "kind": "block",
+   "block": "SGL_SIG_CRI",
+   "note": "blue 'S' triangle",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "9x10|w0.36,0.48|black|l18c32r1|S": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "slanted 2-way PME with elbows (PME7774)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "10x19|w0,0.36,0.48,0.72|black|l41c32r1|F": {
+   "kind": "composite",
+   "block": "SGL_PMH_PME_05 + SGL_LBE",
+   "note": "2-way PME, elbows (beside a P56 pad)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "7x18|w0,0.48|black,green,red|l10c40r1|F": {
+   "kind": "block",
+   "block": "SGL_SW_5W_RAM",
+   "note": "5-way gear switch, red tie legs down from the ways (GS4856)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "6x21|w0,0.12,0.48,0.72|black|l26c16r1|F": {
+   "kind": "composite",
+   "block": "SGL_TRAN_DE + SGL_LBE + SGL_PH",
+   "note": "fused pad over elbows and a pothead",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "9x20|w0,0.12,0.48|black|l21c48r1|F": {
+   "kind": "block",
+   "block": "SGL_TRAN_PM_SW_FUSED",
+   "note": "A/B pad with a fuse and ground (P5649210)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "16x18|w0.72|red|l13c0r0|S": {
+   "kind": "block",
+   "block": "SGL_OH_FI",
+   "note": "red line-monitor pill LM0560A beside RCS 0560 (Ash draws it as SGL_OH_FI, FI_NUMBER LM0560A)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "5x5|w0,0.12,0.36,0.72|black|l20c0r2|F": {
+   "kind": "block",
+   "block": "SGL_PH_FUSED",
+   "note": "pothead with a fuse curl under it",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "4x6|w0,0.12,0.36,0.72|black|l20c0r2|F": {
+   "kind": "block",
+   "block": "SGL_PH_FUSED",
+   "note": "pothead with a fuse curl under it (1204093E)",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "4x6|w0,0.72|black|l4c0r0|F": {
+   "kind": "block",
+   "block": "SGL_PH",
+   "note": "pothead triangle",
+   "seen": "p8 Putter B2 2026-12-18"
+  },
+  "4x11|w0.48|red|l40c0r0|F": {
+   "kind": "block",
+   "block": "SGL_SYM_ARR_DC",
+   "note": "red tie arrows under a gear switch's ways (GS4856)",
+   "seen": "p8 Putter B2 2026-12-18"
   }
  },
  "decor_text": [
